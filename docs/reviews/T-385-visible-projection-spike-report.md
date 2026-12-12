@@ -1,11 +1,11 @@
 # T-385 — факты и матрица VisibleProjection (спайк, не независимое ревью)
 
 Дата: 2026-12-12. Исполнитель: primary Kimi K3.1 Pro.
-**Текущий вердикт: DECISION INCOMPLETE; независимые ревизии кругов 1/2/3 — NO-GO
-(1/5/0, 3/2/2 и 4/0/1), круг 4 — DECISION INCOMPLETE (3 blocker/1 major).
-Legacy-матрица — 49/49 PASS; новые State token+scroll feasibility gates — 5/5 PASS,
-объединённый прогон — 54/54, 0 failures/skips.** Этот файл —
-воспроизводимый отчёт спайка; независимые ревью оформляются отдельно.
+**Текущий вердикт: GO — R-REVIEW-IND круг 11, 0 blocker/0 major/0 minor.
+Обязательный runtime-контур зелёный: полный legacy+State прогон — 122/122 PASS,
+0 failures/errors/skips.** ADR-0027 `accepted` отдельным ADR R-REVIEW-IND круг 2
+(0/0/0); T-385 done, следующая задача T-386. Этот файл — воспроизводимый отчёт спайка;
+независимые ревью оформляются отдельно.
 
 ## 1. Фактическая база Compose
 
@@ -326,3 +326,143 @@ State scroll gate 1/1 (`build/T-385-state-scroll-review-fixes.log`) и общи�
 update/commit/cancel и числовой memory-budget остаются NOT-RUN. Следующий круг —
 полная State-матрица и эти два бюджета, затем связанные editor guards и повторное
 R-REVIEW-IND. ADR/этапы 3–5 по-прежнему запрещены; Outline не восстанавливать.
+
+## 10. Полная State-матрица, real composing и memory gate (2026-12-12)
+
+Добавлены test-only `StateVisibleProjectionSpikeHarness/Test`,
+`StateRealImeProjectionSpikeTest` и `StateProjectionMemorySpikeTest`. Production,
+зависимости и write-path не изменялись. State-адаптер использует только public
+`InputTransformation`, `TextFieldState`, `state.edit`, `ScrollState` и `snapshotFlow`:
+transformation связывает фактические same-frame `originalText/originalSelection` в
+цепочку live-команд, а public observer читает `state.composition` и компилирует ровно
+один терминальный source edit. Внешне доставленный candidate остаётся
+`EXTERNAL_OBSERVER → RejectStale`.
+
+### 10.1 Матрица и реальный ввод
+
+- Полная State safe-edit/IME/a11y/visibility/bytes/large-save матрица — **50/50 PASS**;
+  State real IME/a11y/handwriting/Compose-key — **11/11 PASS**; stage-paired memory —
+  **2/2 PASS**. Вместе с token 4/4 и scroll 5/5 это **72 State-проверки**. Общий
+  legacy+State прогон — **122/122 PASS, 0 failures/errors/skips**,
+  `build/T-385-full-spike-matrix-round10-fixes.log` + сохранённый XML.
+- После финального уточнения trace origin и исправлений круга 7 затронутые State
+  классы повторены: State+legacy edit harness **87/87**
+  (`build/T-385-review-round10-fixes.log`), real IME 11/11 и memory 2/2;
+  итоговый общий набор — 122/122.
+- Gboard English/Unexpected Keyboard direct commit, Gboard delete, selection-storm,
+  TalkBack ACTION_SET_TEXT и оба handwriting gesture повторены именно на State.
+  Для обязательной настоящей composing-сессии тест идемпотентно включает Korean
+  (두벌식) через настоящий Gboard Settings на disposable AVD и делает raw touch по
+  клавишам. Последовательность ㅂ → 바 → 박 даёт минимум два composing update:
+  source/dirty/undo остаются неизменными, visibility отложена. Space завершает ввод
+  ровно одним source edit/undo; delayed candidate отклонён, следующий ㅋ принят.
+  Отдельный cancel через реальные Delete возвращает 바 → ㅂ → base: ноль source
+  edits/undo, deferred visibility применяется, следующий live ввод принят.
+  Логи — `build/T-385-state-real-composing-korean-commit-pass.log`,
+  `build/T-385-state-real-composing-korean-cancel.log`, финальный класс —
+  `build/T-385-state-real-ime-after-clamp.log`. На свежем `pm clear` Gboard тест
+  дополнительно ждёт фактический `Opening pack for language ko`, чтобы не принять
+  commit-only fallback до загрузки HMM за composing; оба fresh сценария PASS —
+  `build/T-385-state-real-composing-fresh-pack-ready-v2.log` и
+  `build/T-385-state-real-composing-fresh-cancel-pack-ready.log`.
+- Unexpected Keyboard 2.2.1 не публикует Android composition. Владелец принял
+  capability-уточнение AC-3: помимо direct commit, real Compose + e + ' даёт `é`
+  ровно одной правкой, повторный Compose отменяет IME-internal последовательность
+  без правки; оба пути сохраняют SECRET и не выдаются за Android composing session
+  (`stateUnexpectedKeyboardComposeSequence_commitOnlyPathPreservesHiddenSource`,
+  `stateUnexpectedKeyboardComposeSequence_cancelMakesNoSourceEdit`).
+- Real-keyboard круг выявил новый краевой случай: если deferred visibility скрывала
+  логический caret, следующий отдельный IME Space мог быть перенаправлен в начало
+  проекции. Исправление выбирает ближайшую видимую границу и помечает clamp; первая
+  следующая текстовая команда делает reveal+reject до source mutation, а explicit
+  selection очищает clamp. Регресс
+  `stateEditAfterVisibilityClamp_revealsAndRejectsInsteadOfRedirectingCaret` и обе
+  реальные Korean-сессии зелёные.
+- R-REVIEW-IND круг 7 нашёл ещё два дефекта. **B-1:** pending commit с token N мог
+  пройти после view-only reissue N+1 и записать source до post-check. Теперь первый
+  queued token сверяется с внешней generation, а `compileVisibleEdit` до mutation
+  требует текущие projection/base/source; следующие same-frame команды остаются
+  принятыми через base-chain. Регресс
+  `statePendingCommit_beforeObserverThenProjectionReissue_isRejectedBeforeMutation`
+  получает RejectStale без исключения/source edit. **B-2:** chunk shift всегда ставил
+  selection Zero; теперь canonical absolute selection clamp'ится в новый source window
+  с сохранением направления и байт-в-байт совпадает, когда run сохранён. Регресс
+  `stateChunkShifts_preserveRetainedCanonicalSelectionForwardBackwardAndDeferred`
+  покрывает forward, backward и deferred resume. Добавлен также accepted forward
+  replacement целиком внутри одного run; connected-команда контракта содержит все
+  State classes.
+- R-REVIEW-IND круг 8 закрыл ещё три границы. Pending transformation хранит public
+  original `state.composition`: даже если observer видит только terminal State,
+  composing suffix компилируется один раз, empty commit — нулём edits, а легитимный
+  direct prefix сохраняется отдельной логической правкой. Регрессы —
+  `stateSameFrameCompositionCommit_isSingleEditAndAppliesDeferredVisibility`,
+  `stateSameFrameCompositionEmptyCommit_isCancelWithoutDirtyOrUndo` и
+  `stateSameFrameDirectEditThenCompositionCommit_preservesBothLogicalEdits`.
+  Reversed selection больше не переворачивается при chunk reissue; обе directional
+  матрицы покрывают forward/backward/deferred shifts. Selection вне следующего
+  chunk fail-closed отклоняет shift, поэтому следующий ввод остаётся в исходной
+  позиции, а не перенаправляется в clamped edge. Наконец, `sourceToVisible`
+  обрабатывает `sourceEndExclusive` каждого run; round-trip и same-visible reissue
+  сохраняют forward/reversed selection на не последнем run.
+- R-REVIEW-IND круг 9 подтвердил необходимость единого пути независимо от observer
+  scheduling. `prepareCompositionBase` теперь используется и при observer внутри
+  composition, и при terminal conflation: direct prefix сначала становится ordinary
+  edit, composing suffix — отдельной атомарной правкой; manual cancel восстанавливает
+  base ПОСЛЕ prefix, поэтому committed `A` не теряется. Regressions проверяют оба
+  timing, nonempty commit, cancel и следующий live key. Аварийный
+  `reissueCurrentProjection` больше не имеет собственного unsafe mapping: directional
+  affinity и сохранение порядка концов совпадают с обычным visibility reissue.
+  Реальные stale callback tests требуют неизменных source/edit/undo и точных
+  forward/reversed selection на границе непоследнего run.
+- R-REVIEW-IND круг 10 нашёл скрытый delete при сохранённой END-affinity. Теперь
+  insertion — единственный путь, где joint affinity выбирает сторону. Непустой
+  deletion/replacement обязан целиком принадлежать одному containing run; оба source
+  offset вычисляются арифметически из этого run и сохраняют длину visible diff.
+  Поэтому Backspace `[7,8)` удаляет только source `b`, а не `SECRET\nb`. В State и
+  legacy `nextProjection` и candidate consistency проверяются до присваивания source,
+  editCount, dirty или undo; post-mutation guard больше не является линией защиты.
+
+### 10.2 Числовой memory-budget S-029 §6/AC-6
+
+Канонический oracle — stage-paired editor-attributable retained heap и PSS в том
+же процессе. После одного cold warmup выполняются **пять measured циклов**. Baseline
+— короткий prefix того же документа с той же visible-геометрией; он выполняет те же
+open, typing, selection, rendered fold/unfold, scroll и точный save, что и large.
+Large source создаётся только после baseline, pre-edit String/expected save bytes не
+удерживаются в settled-замере. Каждый stage сохраняет before → continuous max-during
+(monitor 5 мс) → immediately-after → три settled-after-GC samples. По принятому
+владельцу протоколу budget — `median(large − sameStageBaseline) ≤ 3 × sourceBytes`.
+
+| Сценарий | Source bytes | Бюджет 3× | Median heap open | Median heap save | Median PSS диапазон по stages | Вердикт |
+|---|---:|---:|---:|---:|---:|---|
+| 400 КиБ giant fold | 409 237 | 1 227 711 | **393 216** | **393 216** | 360 448…458 752 | PASS |
+| ≥1 МиБ giant fold | 1 156 038 | 3 468 114 | **1 142 784** | **1 138 864** | 1 175 552…1 323 008 | PASS |
+
+PSS измеряется public `Debug.getPss()` с явным KiB→bytes. Все raw positive/negative
+deltas и baseline spread опубликованы. 5/5 либо воспроизводимое 4/5 превышение при
+малом baseline spread — FAIL; paired median выше budget — тоже FAIL. В финальном
+прогоне **все 12 stage PSS verdicts — paired-median PASS**; единичные emulator
+outliers остаются видимыми и не становятся отдельным per-sample бюджетом по явному
+решению владельца. Transient peaks не получили выдуманный лимит, но обязательны как
+артефакты: каждый stage возвращается к settled heap в бюджете, paired heap/PSS не
+имеют монотонного роста между циклами.
+
+Полные baseline/large before/peak/after/settled серии, paired summaries и PSS verdicts
+— `build/T-385-state-memory-stage-paired-final-probes.log`; 2/2 входят в общий
+122/122. Абсолютный PSS не используется как критерий согласно S-029/ADR-0020.
+
+### 10.3 Остальные обязательные гейты
+
+- JVM `:core:editor:test :app:testDebugUnitTest` — core **481/481**, app
+  **1346/1346**, 0 failures/skips (`build/T-385-state-full-unit.log` + XML),
+  `scripts/check.sh` — **Result: SUCCESS** (`build/T-385-round8-check-final.log`).
+- Существующие editor guards — **134/134 PASS, 0 failures/skips**
+  (`build/T-385-state-full-editor-guards.log` + XML).
+- Maestro `00,90` — **PASS=2/FAIL=0**, встроенный check-90 FAIL=0
+  (`build/T-385-state-full-maestro-90.log`). Standalone check-90 повторил известный
+  environmental `device offline` при adb restart (testing-flaky §44); повтор —
+  **FAIL=0** (`build/T-385-state-full-check-90-retry.log`).
+
+Все авторские обязательные проверки выполнены без SKIP/NOT-RUN. Независимый круг 11
+дал **GO 0/0/0**, ADR-ревью круг 2 — **ACCEPT 0/0/0**. ADR-0027/DECISIONS accepted,
+T-385 done; production-возобновление — T-386. Outline не восстанавливается.

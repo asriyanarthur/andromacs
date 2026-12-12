@@ -1,0 +1,112 @@
+# T-387: State VisibleProjection в существующем Editor
+
+- **ID:** T-387
+- **Статус:** `todo`
+- **Milestone:** M87 (S-066, этап 4a)
+- **Спека/ADR:** [S-066](../specs/S-066-editor-only-org-buffer.md),
+  [ADR-0027](../adr/0027-editor-only-visible-projection.md)
+- **Движок (R-ENGINE):** `нативно/Kotlin + существующий Rust parser`; новых deps нет.
+- **Зависимости:** от T-386; на T-388.
+
+## Цель и текущая база
+
+Подключить T-386 к существующему windowed Editor через public
+`BasicTextField(TextFieldState, scrollState=…)`, сохранив один EditorBuffer и текущий
+save/undo/MC/narrowing путь. Legacy `TextFieldValue` captured-token protocol в новую
+projection не переносится.
+
+Текущие точки:
+
+- `app/src/main/.../feature/editor/EditorScreen.kt`: legacy `TextFieldValue`,
+  `fieldValue`/`rememberSaveable` около 1333–1356 и window sync около 4035+.
+- `EditorViewModel.kt`: `EditorWindowState`, `onWindowTextChanged` (823),
+  `onTextChanged` (741), `onSelectionChanged` (2176),
+  `onWindowScrolledToLine` (3389). Эти абсолютные VM-контракты сохранить либо явно
+  адаптировать, не создавая god-VM.
+
+## Файлы
+
+- `app/src/main/java/com/example/andromacs/feature/editor/EditorScreen.kt`,
+  `EditorViewModel.kt`.
+- Новый узкий `app/src/main/java/com/example/andromacs/feature/editor/StateVisibleProjectionAdapter.kt`.
+- JVM: `app/src/test/.../EditorViewModelWindowScrollTest.kt`, `EditorViewModelTest.kt`.
+- Новые production instrumented классы `app/src/androidTest/.../feature/editor/EditorStateProjectionTest.kt`,
+  `EditorStateProjectionImeTest.kt` (real Gboard Korean + UK Compose, TalkBack и
+  handwriting) и `EditorStateProjectionMemoryTest.kt`.
+- Instrumented: `app/src/androidTest/.../EditorScreenStateTest.kt`,
+  `EditorWindowedScrollTest.kt`, `EditorWindowedNarrowedTest.kt`,
+  `EditorTouchSelectionTest.kt`, `EditorMultiCursor*Test.kt` и новые профильные State tests.
+- Spike package остаётся test-only источником регрессов, не production dependency.
+
+## Acceptance criteria
+
+- **AC-1.** Public State/InputTransformation/ScrollState, без внешнего verticalScroll,
+  private API, собственного InputConnection/LazyColumn и feature-toggle.
+- **AC-2.** Live same-frame/stale/direct-prefix/composition/cancel идентичны T-386;
+  visibility deferral и следующий live key работают на whole/windowed документах.
+  Narrowing при активном MC/composition выполняет `finish composing → exit MC →
+  apply visibility`; скрытых активных MC-целей нет, следующий ввод даёт один видимый edit.
+- **AC-3.** Absolute point/mark/reversed selection, real handles, TalkBack/handwriting
+  и visible TextLayoutResult не регрессируют; semantics/autofill содержат только окно.
+  Copy через fold joint возвращает exact canonical source range включая hidden bytes,
+  без decoration и без изменения point/folds. Ordinary cross-run kill/cut сначала
+  reveal+reject; retry после reveal и paste имеют exact source/clipboard/point oracle.
+- **AC-4.** Chunk threshold/single-flight/anchor/counter-scroll и retained selection;
+  outside-chunk selection fail-closed, следующий edit не перенаправляется.
+- **AC-5.** Narrowing/BEGV/EGV, search/replace, dirty/undo/redo, Back/kill,
+  explicit save/conflict используют существующие пути. MC fan-out — только общий batch
+  API + hidden/stale guards; fold/narrow/sparse не оставляют скрытых активных целей.
+  Folding UI пока отсутствует; Org parity — T-388.
+- **AC-6.** 400 КиБ/≥1 МиБ profile без FATAL/ANR/binder overflow; latency бюджеты PASS.
+  После cold warmup пять stage-paired циклов имеют median retained heap и PSS delta
+  ≤3× file на каждом stage; signed raw deltas/spread/continuous before/peak/after/
+  settled и leak/post-stage assertions опубликованы. Полный source не попадает в binder.
+- **AC-7.** JVM + все именованные ниже instrumented/real IME/memory классы, check.sh,
+  visual light/dark и R-REVIEW-IND зелёные; debug deploy выполнен. Обязательные
+  SKIP/NOT-RUN запрещены; каждая команда сохраняет XML/log в `build/T-387-*`.
+
+## Проверки
+
+```bash
+. scripts/env.sh
+./gradlew :app:testDebugUnitTest :core:editor:test
+adb -s emulator-5554 push test-fixtures/org/large-400k.org \
+  /data/local/tmp/andromacs-t385-large-400k.org
+T387_STATE_GUARDS='com.example.andromacs.feature.editor.EditorStateProjectionTest,com.example.andromacs.feature.editor.EditorStateProjectionImeTest,com.example.andromacs.feature.editor.EditorStateProjectionMemoryTest,com.example.andromacs.feature.editor.EditorScreenStateTest,com.example.andromacs.feature.editor.EditorWindowedScrollTest,com.example.andromacs.feature.editor.EditorWindowedNarrowedTest,com.example.andromacs.feature.editor.EditorTouchSelectionTest,com.example.andromacs.feature.editor.EditorMultiCursorTest,com.example.andromacs.feature.editor.EditorMultiCursorWindowedTest,com.example.andromacs.feature.editor.EditorMultiCursorPerfTest,com.example.andromacs.feature.editor.EditorMarkKillRingTest,com.example.andromacs.feature.editor.EditorRegionMotionTest'
+ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class="$T387_STATE_GUARDS"
+# EditorStateProjectionImeTest обязан содержать fresh Gboard Korean update/commit/cancel,
+# UK direct + Compose-key commit/cancel, TalkBack и handwriting exact source/hidden/caret.
+# EditorStateProjectionMemoryTest исполняет полный AC-6 protocol; превышение median = FAIL.
+./scripts/check.sh
+./scripts/visual-sanity.sh
+```
+
+Каждый AC сопоставляется с XML/log соответствующего класса; mutation controls для hidden
+MC fan-out, UK Compose, canonical copy/kill и paired median >3× обязаны делать команду
+красной.
+
+## Запреты
+
+Нет второго Editor/Outline renderer, нового write-path/save autosave, собственного IME,
+parser-per-keystroke, полного source в semantics и соседнего рефакторинга вне контракта.
+
+## Dogfood-чек-лист
+
+1. Открыть большой файл → видимое окно, обычный ввод без скрытых изменений.
+2. Сделать выделение вперёд/назад → scroll через chunks сохраняет диапазон и позицию.
+3. Во время composing прокрутить через window threshold и выполнить narrowing → после
+   terminal+MC-exit reissue применяется один раз, composition/selection не теряются.
+4. Выполнить undo/redo и явный save → байты файла и конфликт-путь как прежде.
+5. Проверить narrowing + поиск + MC → нет невидимого ввода/выхода за bounds.
+
+## Точка возобновления
+
+Старт после T-386 done и ADR accepted. Любой No-Go интеграции исправляется fix-forward;
+Outline/B/C не восстанавливаются.
+
+## История изменений
+
+| Дата | Что изменилось |
+|---|---|
+| 2026-12-12 | Создан контракт после GO T-385; primary Kimi K3.1 Pro |

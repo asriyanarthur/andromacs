@@ -36,6 +36,7 @@
 | 2026-12-06 | Emacs обязателен и всегда включён: встроенный движок запускается безусловно, выбора «использовать или нет» нет (флаг `emacs_engine_enabled` и его UI убираются реализацией — спека не написана); перфоманс всегда включённого движка — отложенный вопрос (OQ-051); зависимость — только через контракт `EmacsEngine`; Rust-ядро остаётся единственным источником модели | [0024](adr/0024-emacs-mandatory-and-always-on.md) | accepted |
 | 2026-12-10 | Multiple cursors: fan-out на модели (`MultiCursorState` + batch `replaceRanges`), `BasicTextField` остаётся view master-курсора (mc-адаптер IME — contained-шаг к этапу 2 P-006); режим MC, четыре дефолтные клавиши пакета, лимит 1000, undo run-once; без новых зависимостей, elisp не копируется | [0025](adr/0025-multiple-cursors-fanout.md) | accepted |
 | 2026-12-10 | occur-edit: batch apply на `C-c C-c` (вместо живого переноса Emacs), цель — открытый буфер редактора или mirror-файл через save-pipeline CAS; content guard all-or-nothing; `C-c C-k` abort (наше добавление); newline обрезается, строки не склеиваются | [0026](adr/0026-occur-edit-batch-apply.md) | accepted |
+| 2026-12-12 | Editor-only VisibleProjection: `EditorBuffer` — источник истины; public `BasicTextField(TextFieldState, scrollState=…)`, source/visible runs, observer-invariant composition, containing-run edits, reveal+reject и fail-closed selection/chunk guards; B/C и Outline не fallback | [0027](adr/0027-editor-only-visible-projection.md) | accepted (ADR R-REVIEW-IND круг 2, 0/0/0) |
 
 ## Отменённые/пересмотренные решения
 

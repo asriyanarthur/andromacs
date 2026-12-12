@@ -1,0 +1,112 @@
+# T-388: Folding, sparse и structural parity в editor-only
+
+- **ID:** T-388
+- **Статус:** `todo`
+- **Milestone:** M87 (S-066, этап 4b)
+- **Спека/ADR:** [S-066](../specs/S-066-editor-only-org-buffer.md) §3/§5/§6,
+  [ADR-0027](../adr/0027-editor-only-visible-projection.md)
+- **Движок (R-ENGINE):** `нативно/Kotlin + существующий Rust parser`;
+  Emacs-sidecar сохраняет текущую org-query/capture/refile/export роль.
+- **Зависимости:** от T-387; на T-389.
+
+## Цель и текущая база
+
+Закрыть временные пробелы T-384: folding/sparse/reveal, STARTUP/persistence, ссылки и
+структурные команды работают прямо в Editor, без отдельного Outline.
+
+Текущие примитивы:
+
+- `core/parser/.../FoldingState.kt`: `FoldingKey(startLine,level)`, collapsed/toggle/
+  collapseAll/expandAll/visible.
+- `OutlinePresentation.kt`: `OutlineTree.flatten`; `StartupFolding.kt`;
+  `FoldingStatePersistence.kt` (`andromacs-folding.el`); `OrgDocument.kt`.
+- `app/.../feature/mx/MxCommands.kt`: ORG_CYCLE/ORG_MATCH_SPARSE_TREE/ORG_QUERY/
+  ORG_SHOW_SUBALL/OUTLINE_HIDE_SUBALL зарегистрированы, но `EditorScreen.kt:2151–2156`
+  сейчас даёт `editor_mx_not_ready`.
+- `core/keys/.../Keymap.kt` + `Keymaps`; parity guard `EditorKeymapParityTest`.
+
+## Файлы
+
+- `core/parser/.../FoldingState.kt`, `StartupFolding.kt`, `FoldingStatePersistence.kt`
+  только при необходимости расширения anchors/persistence; semantics сохранить.
+- `app/src/main/.../feature/editor/EditorScreen.kt`, `EditorViewModel.kt`, новый узкий
+  `EditorFoldingController.kt`; `feature/mx/MxCommands.kt`, `core/keys/.../Keymap.kt`.
+- Тесты `core/parser/.../FoldingStateTest.kt`, `FoldingStatePersistenceTest.kt`,
+  `StartupFoldingTest.kt`, `OutlineTreeTest.kt`; app `MxCommandsTest`,
+  `EditorKeymapParityTest`, новые instrumented `EditorFoldingProjectionTest`,
+  `EditorSparseProjectionTest`, `EditorStructuralEditTest` и
+  `EditorOccurNavigationProjectionTest`.
+- Изменённые/новые Maestro flows с обязательной R-TRACE.
+
+## Acceptance criteria
+
+- **AC-1.** Tab/Shift+Tab и M-x org-cycle/global cycle на заголовке/в разрешённом Org
+  контексте; table и ordinary-editor bindings сохраняются. Decoration вне field, point
+  на видимом заголовке, folding не меняет source/dirty/undo. Перед fold обязателен
+  `finish composing → exit MC → apply visibility`; следующий live key даёт один видимый
+  edit, скрытых активных MC-целей нет.
+- **AC-2.** Sparse tree — visibility той же projection; навигация/occur/find к hidden
+  match делает targeted reveal и не раскрывает второй диапазон. Перед sparse действует
+  тот же composing→MC-exit→visibility порядок; late/hidden MC edit отклоняется до mutation.
+- **AC-3.** STARTUP и `.el` folding применяются при open/clean reload; ручные toggles не
+  перезаписываются dirty-parse; ambiguous anchors раскрываются; narrowing не сохраняется
+  между процессами.
+- **AC-4.** Folding anchors пересчитываются по edit deltas + title/level. Parse вне main,
+  latest-wins по editCount; обычный ввод не ждёт parser, folding-only не запускает parse.
+- **AC-5.** narrow/widen, org-open-at-point, TODO/planning/properties/ID/clocking работают
+  от point на текущем EditorBuffer: одна команда = dirty + один undo; диск меняется только
+  explicit save. Refile сохраняет существующую семантику. Copy через fold joint копирует
+  exact canonical source range включая hidden bytes без «…»; ordinary kill/cut сначала
+  reveal+reject. Explicit Org delete/move hidden subtree по свежему parse даёт один batch/
+  undo, stale parse отклоняется, point/reveal соответствуют ADR-0027 §5.
+- **AC-6.** Keymap↔M-x registry parity; временный `editor_mx_not_ready` для перечисленных
+  команд удалён. MC/search/occur/narrowing и composition guards T-387 зелёные; fan-out
+  только через общий batch+hidden/stale guard, скрытых активных целей после visibility нет.
+- **AC-7.** Unit, все именованные ниже instrumented классы, точечные Maestro + check.sh +
+  visual light/dark + R-REVIEW-IND + debug deploy зелёные без обязательных SKIP/NOT-RUN.
+  Новые flows прогнаны автором до гейта; каждый AC имеет XML/log `build/T-388-*`.
+
+## Проверки
+
+```bash
+. scripts/env.sh
+./gradlew :core:parser:test :core:keys:test :app:testDebugUnitTest
+T388_ORG_GUARDS='com.example.andromacs.feature.editor.EditorFoldingProjectionTest,com.example.andromacs.feature.editor.EditorSparseProjectionTest,com.example.andromacs.feature.editor.EditorStructuralEditTest,com.example.andromacs.feature.editor.EditorOccurNavigationProjectionTest,com.example.andromacs.feature.editor.EditorFindReplaceTest,com.example.andromacs.feature.editor.EditorNarrowedYankTest,com.example.andromacs.feature.editor.EditorMxCommandsTest,com.example.andromacs.feature.editor.EditorMultiCursorTest'
+ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class="$T388_ORG_GUARDS"
+./scripts/check.sh
+.maestro/run.sh --device emulator-5554 --only 00,<новые-и-затронутые>
+```
+
+Новые instrumented классы обязаны включать headline/table/plain Tab contexts, fold/sparse
+при composing+MC (observer in composition и same-frame), canonical copy/kill и hidden
+subtree delete/move со stale-parse/point/reveal oracles. Mutation каждого guard делает
+опубликованную команду красной.
+
+Для новых flows в task добавить письменную трассировку fixture/screen после каждого
+состояния; fixture-правки требуют Fixture-Check.
+
+## Запреты
+
+Нет Outline route/read-only UI, second write-path, file-backed structural fallback поверх
+dirty EditorBuffer, god-ViewModel, parser-per-point/keystroke и скрытого widen.
+
+## Dogfood-чек-лист
+
+1. Tab/Shift+Tab на `home.org` → folding без изменения dirty/undo.
+2. Sparse/search → targeted reveal, ordinary typing после него безопасен.
+3. Переоткрыть файл → STARTUP/ручные folds восстановлены по правилам.
+4. TODO/planning/property под point → dirty + один undo, до save диск неизменен.
+5. Ссылка/narrow/widen/M-x → единый point и отсутствие отдельного Outline.
+6. При MC и активном composing запросить fold/narrow/sparse → после terminal MC выходит,
+   скрытых целей нет, следующий ввод меняет только один видимый source range.
+
+## Точка возобновления
+
+Старт после T-387 done. Полный гейт и владельческий AC-7 — только T-389.
+
+## История изменений
+
+| Дата | Что изменилось |
+|---|---|
+| 2026-12-12 | Создан контракт после GO T-385; primary Kimi K3.1 Pro |

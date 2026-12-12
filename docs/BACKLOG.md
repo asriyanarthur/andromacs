@@ -19,7 +19,10 @@
 
 | Задача | Суть | Спека | Статус |
 |---|---|---|---|
-| [T-385](tasks/T-385-visible-projection-spike.md) | State token+scroll feasibility PASS; нужна полная State-матрица + real composing/cancel + memory-budget | S-066 | in-progress |
+| [T-386](tasks/T-386-visible-projection-core.md) | Чистая VisibleProjection + projected-edit compiler | S-066/ADR-0027 | todo |
+| [T-387](tasks/T-387-editor-state-projection-integration.md) | Public TextFieldState/ScrollState в существующем Editor | S-066/ADR-0027 | todo |
+| [T-388](tasks/T-388-editor-folding-sparse-structural-parity.md) | Folding/sparse/reveal/STARTUP + structural/M-x parity | S-066/ADR-0027 | todo |
+| [T-389](tasks/T-389-m87-full-gate-dogfood.md) | Полный регресс M87 + deploy + owner dogfood | S-066/ADR-0027 | todo |
 
 > **P-012/S-066 `accepted` 2026-12-12:** [editor-only без Outline](proposals/P-012-unified-file-buffer.md).
 > Один редактируемый Org-буфер; folding, narrowing и структурные команды — прямо
@@ -156,6 +159,10 @@ M75 (T-303) закрыт 2026-12-05 («принимаю»);
 M73 (S-054) и M74 (T-302) — [архив](history/milestones/README.md).
 
 ## Закрытые пакеты (указатели, без деталей)
+
+- **T-385 / ADR-0027** (VisibleProjection State спайк и архитектура) — done 2026-12-12:
+  GO R11 0/0/0, ADR R2 ACCEPT 0/0/0; [task](tasks/T-385-visible-projection-spike.md),
+  [ADR](adr/0027-editor-only-visible-projection.md). Следующий этап — T-386.
 
 - **T-380 / P-010** (outline без верхних панелей, нижняя status line с
   ⌨/✎/⤢, сужением/mark) — закрыто 2026-12-11 («принимаю»); независимое

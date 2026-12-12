@@ -1,7 +1,7 @@
 # T-385: VisibleProjection — обязательный Go/No-Go спайк на editor-only дереве
 
 - **ID:** T-385
-- **Статус:** `in-progress` 2026-12-12 (после подтверждения Dogfood T-384)
+- **Статус:** `done` 2026-12-12 (спайк GO R11; ADR-0027 accepted ADR R-REVIEW-IND круг 2)
 - **Milestone:** M87 (P-012/S-066, этап 2)
 - **Связь со спецификацией:** [S-066](../specs/S-066-editor-only-org-buffer.md)
   §5/§7, [P-012](../proposals/P-012-unified-file-buffer.md) §5,
@@ -84,11 +84,17 @@ non-identity VisualTransformation) — только falsification-control. C и 
   emoji/surrogate/combining/RTL, copy/cut/paste. Неоднозначная правка даёт
   reveal+reject: bytes/dirty/undo/скрытый текст неизменны; повтор после reveal
   редактирует только видимый run. B получает отдельные фактические выводы.
-- **AC-3 (IME/selection).** Gboard/Unexpected Keyboard commit, composing update/
-  commit/cancel, hardware Backspace/Delete, taps/drag/handles, setSelection и
-  ACTION_SET_TEXT/SET_SELECTION не оставляют невидимый caret/скрытый ввод. Старый
-  callback по identity/editCount/projection отброшен; selection-only echo и
-  restartInput не зацикливаются. TextLayoutResult соответствует visible offsets.
+- **AC-3 (IME/selection).** Gboard commit и настоящие Android composing update/
+  commit/cancel; Unexpected Keyboard commit и его IME-internal Compose-key
+  commit/cancel; hardware Backspace/Delete, taps/drag/handles, setSelection и
+  ACTION_SET_TEXT/SET_SELECTION не оставляют невидимый caret/скрытый ввод.
+  **Уточнение владельца 2026-12-12:** Unexpected Keyboard 2.2.1 не публикует
+  Android `composition` на обычном и Compose-key путях (только `commitText`), поэтому
+  для него capability-based PASS — direct commit + Compose + e + ' → `é` и отмена
+  повторным Compose без source edit; это не подмена Android composition, которая
+  обязательна и проверяется на Gboard Korean. Старый callback по
+  identity/editCount/projection отброшен; selection-only echo и restartInput не
+  зацикливаются. TextLayoutResult соответствует visible offsets.
 - **AC-4 (visibility/bytes).** Fold/unfold/reveal и view-only window shift не
   меняют source/dirty/undo; активная composition откладывает fold/window reissue
   на whole и windowed документах. Narrowing/BEGV/EGV, CRLF, BOM, final/no-final
@@ -97,7 +103,11 @@ non-identity VisualTransformation) — только falsification-control. C и 
 - **AC-5 (large/perf).** 400 КиБ fixture и synthetic ≥1 МБ, включая один giant
   folded subtree: открытие, fold/unfold, typing, selection, scroll и save без
   FATAL/ANR/binder overflow; собраны latency/autofill/memory факты и сравнение с
-  docs/11/ADR-0020. Полный source не публикуется в semantics/autofill.
+  docs/11/ADR-0020. Полный source не публикуется в semantics/autofill. По решению
+  владельца 2026-12-12 retained heap/PSS используют cold warmup + пять stage-paired
+  циклов и median deltas ≤3× file; воспроизводимое PSS-превышение 5/5 или 4/5 при
+  малом baseline spread — FAIL, raw outliers публикуются, отдельного transient peak
+  limit нет.
 - **AC-6 (decision).** Все обязательные строки матрицы имеют reproducible test/
   artifact и PASS/FAIL. Отчёт формулирует однозначный Go только при полном S-066
   §7 критерии. При любом скрытом edit/private API/недетерминированном diff/
@@ -118,7 +128,7 @@ non-identity VisualTransformation) — только falsification-control. C и 
 adb -s emulator-5554 push test-fixtures/org/large-400k.org \
   /data/local/tmp/andromacs-t385-large-400k.org
 ./gradlew :app:connectedDebugAndroidTest \
-  -Pandroid.testInstrumentationRunnerArguments.class=com.example.andromacs.feature.editor.spike.SelectionHandleProjectionSpikeTest,com.example.andromacs.feature.editor.spike.VisibleProjectionSpikeTest,com.example.andromacs.feature.editor.spike.ProjectionFalsificationSpikeTest,com.example.andromacs.feature.editor.spike.RealImeProjectionSpikeTest
+  -Pandroid.testInstrumentationRunnerArguments.class=com.example.andromacs.feature.editor.spike.SelectionHandleProjectionSpikeTest,com.example.andromacs.feature.editor.spike.VisibleProjectionSpikeTest,com.example.andromacs.feature.editor.spike.ProjectionFalsificationSpikeTest,com.example.andromacs.feature.editor.spike.RealImeProjectionSpikeTest,com.example.andromacs.feature.editor.spike.StateTokenFeasibilitySpikeTest,com.example.andromacs.feature.editor.spike.StateScrollProjectionSpikeTest,com.example.andromacs.feature.editor.spike.StateVisibleProjectionSpikeTest,com.example.andromacs.feature.editor.spike.StateRealImeProjectionSpikeTest,com.example.andromacs.feature.editor.spike.StateProjectionMemorySpikeTest
 ./scripts/check.sh
 SPIKE_EDITOR_GUARDS='com.example.andromacs.feature.editor.EditorKeysTest,com.example.andromacs.feature.editor.EditorScreenStateTest,com.example.andromacs.feature.editor.EditorTouchSelectionTest,com.example.andromacs.feature.editor.EditorWindowedScrollTest,com.example.andromacs.feature.editor.EditorWindowedNarrowedTest,com.example.andromacs.feature.editor.EditorMultiCursorTest,com.example.andromacs.feature.editor.EditorMultiCursorWindowedTest,com.example.andromacs.feature.editor.EditorMultiCursorPerfTest,com.example.andromacs.feature.editor.EditorMxCommandsTest,com.example.andromacs.feature.editor.EditorFindReplaceTest,com.example.andromacs.feature.editor.EditorNarrowedYankTest,com.example.andromacs.feature.editor.EditorMarkKillRingTest,com.example.andromacs.feature.editor.EditorRegionMotionTest'
 ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest \
@@ -131,6 +141,44 @@ ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest \
 
 Каждая новая Maestro проверка (если понадобится для реальной клавиатуры) получает
 R-TRACE и авторский `--only 00,<id>`; fixtures не меняются без Fixture-Check.
+
+## Фактические артефакты и итоговый Go
+
+- **AC-1:** локальные Compose 1.10.2 AAR/classes.jar разобраны в
+  `build/spike-t385/`; фактические `javap` — `CoreTextFieldKt`,
+  `TextFieldDelegateCompanion`, `RecordingInputConnection`,
+  `FoundationRecordingInputConnection`, `CoreTextFieldSemanticsModifierNode`,
+  `TextInputServiceAndroid`, `EditProcessor`, `HandwritingGestureApi34`,
+  `StateInputPublicApi` и `StateInputInternals` (одноимённые `.javap.txt`). AAR
+  paths/hashes зафиксированы в §1–2 отчёта спайка; private/internal API в решении
+  не используются.
+- **Полная connected-команда выше:** **122/122 PASS, 0 failures/errors/skips**;
+  log `build/T-385-full-spike-matrix-round10-fixes.log`, сохранённый XML —
+  `build/T-385-full-spike-matrix-round10-fixes.xml`. Входят legacy 50 и State 72
+  (token 4, scroll 5, full safe-edit 50, real IME 11, memory 2).
+- **R-REVIEW-IND круг 10 fixes:** non-empty diff получает source offsets только из
+  фактически содержащего run; insertion-only END affinity больше не перенаправляет
+  Backspace в скрытый source. Новая projection проверяется до source/dirty/undo
+  mutation в State и legacy. Профильные 87/87 —
+  `build/T-385-review-round10-fixes.log`; итоговый full — 122/122.
+- **Real IME:** fresh `pm clear` Gboard → автоматическая установка Korean → ожидание
+  фактического `HmmDataFacilitator: Opening pack for language ko` → raw-key commit
+  и cancel оба PASS (`build/T-385-state-real-composing-fresh-pack-ready-v2.log`,
+  `build/T-385-state-real-composing-fresh-cancel-pack-ready.log`). UK real Compose
+  commit/cancel — `build/T-385-state-uk-compose-insets.log`,
+  `build/T-385-state-uk-compose-cancel.log`.
+- **Memory:** cold warmup + пять measured stage-paired циклов на каждый файл;
+  baseline выполняет те же open/typing/selection/fold-unfold/scroll/save на коротком
+  prefix того же документа. Continuous heap/PSS peaks, before/max/immediately-after/
+  settled сохраняются на каждом stage. Канонический budget — median paired deltas
+  ≤3× file для heap и PSS (решение владельца 2026-12-12); воспроизводимое PSS
+  превышение 5/5 или 4/5 при малом baseline spread — FAIL, raw positive/negative
+  outliers не скрываются. Отдельного transient peak limit нет, post-stage budget и
+  paired leak assertions обязательны. Финальные 2/2 входят в 122/122; все серии —
+  `build/T-385-state-memory-stage-paired-final-probes.log`.
+- **Остальные гейты:** core 481/481 + app JVM 1346/1346, `check.sh` SUCCESS,
+  editor guards 134/134, Maestro 00/90 PASS=2/FAIL=0 и standalone check-90 FAIL=0
+  после environmental adb-offline retry; файлы `build/T-385-state-full-*`.
 
 ## Dogfood-чек-лист
 
@@ -155,25 +203,18 @@ R-TRACE и авторский `--only 00,<id>`; fixtures не меняются �
 
 ## Точка возобновления
 
-T-384 закрыт подтверждением владельца 2026-12-12. Legacy R-REVIEW-IND NO-GO
-(1/5/0 → 3/2/2 → 4/0/1) и круг 4 DECISION INCOMPLETE (3/1/0) разобраны; legacy
-captured-token protocol — технический No-Go. Новый public State same-frame gate —
-**4/4 PASS** (два commit, post-edit selection, no-net→live Z, paired precomputed
-negative), State+ScrollState chunk/anchor/real-handle gate — **1/1 PASS**. Общий
-legacy+State прогон — **54/54**, 0 failures/skips; логи/матрица — §9 отчёта
-`T-385-visible-projection-spike-report.md`. Это feasibility, не Go: следующий круг —
-повтор полной safe-edit/IME/a11y/large-save матрицы на State, обязательные real-keyboard
-composing update/commit/cancel и числовой memory-budget, затем editor guards и новое
-R-REVIEW-IND. Production не менялся; ADR/этапы 3–5 не создавались; Outline не
-восстанавливать.
+**T-385 DONE.** Спайк принят R-REVIEW-IND круг 11 — **GO 0/0/0**
+([отчёт](../reviews/T-385-visible-projection-review-round11.md)); ADR-0027 принят
+отдельным ADR R-REVIEW-IND круг 2 — **ACCEPT 0/0/0**
+([отчёт](../reviews/T-385-adr-0027-review-round2.md)). Полный набор 122/122,
+editor guards 134/134, JVM/check.sh/00/90/check-90 и все stage-paired heap/PSS stages
+зелёные. Test-only спайк закоммичен `c71db147`; production не менялся, APK deploy/
+Dogfood не применимы по контракту.
 
-R-REVIEW-IND круг 5 (1 blocker/1 major) закрыт правками: deferred threshold/anchor
-сохраняется и автоматически возобновляется после finish с counter-scroll на новом
-layout; оба handle drag проверяют fixed edge, word-snapped visible edge и canonical
-source selection. State scroll 1/1 и общий 54/54 повторены после исправлений.
-Follow-up R-REVIEW-IND круг 6 — **0/0/0**, дефекты закрыты; verdict остаётся
-DECISION INCOMPLETE только из-за оставшихся обязательных проверок, а не дефекта
-узкого State feasibility gate.
+[ADR-0027](../adr/0027-editor-only-visible-projection.md) и DECISIONS — `accepted`;
+контракты T-386…T-389 созданы. **Возобновление — T-386**, чистая VisibleProjection и
+projected-edit compiler; production Editor подключается только в T-387. M87 остаётся
+активным до T-389 и владельческого Dogfood. Outline/B/C не восстанавливать.
 
 ## История изменений
 
@@ -186,3 +227,10 @@ DECISION INCOMPLETE только из-за оставшихся обязател
 | 2026-12-12 | State same-frame publicOrigin gate 4/4 и State+ScrollState chunk/anchor/real-handle gate 1/1 PASS; общий legacy+State 54/54. Круг 7 primary Kimi K3.1 Pro; причина круга — `дефект` legacy token model. Полная State-матрица, real composing/cancel и memory-budget ещё обязательны; Go/ADR нет |
 | 2026-12-12 | R-REVIEW-IND круг 5: DECISION INCOMPLETE 1/1/0. B-1 deferred resume и M-1 exact handle/source oracle исправлены primary Kimi K3.1 Pro; State scroll 1/1 и общий 54/54 повторены. Следующее follow-up ревью |
 | 2026-12-12 | R-REVIEW-IND круг 6: 0 blocker/0 major/0 minor; State token+scroll feasibility подтверждён статически. T-385 остаётся decision incomplete до полной State-матрицы, real composing/cancel и memory-budget |
+| 2026-12-12 | Полная State-матрица и memory gate; R-REVIEW-IND круг 7 NO-GO 2/2/0 → stale pre-guard, retained selection, connected contract и paired heap/PSS/peak oracle исправлены primary Kimi K3.1 Pro; fresh Gboard и UK Compose проверены; владелец принял capability-уточнение AC-3. Общий прогон 108/108; следует круг 8 |
+| 2026-12-12 | R-REVIEW-IND круг 8 NO-GO 3/0/0 → same-frame composition/cancel/prefix, reversed/outside selection и run-end mapping исправлены primary Kimi K3.1 Pro; stage-paired memory и paired-median PSS приняты владельцем. Профильные 49/49, общий 116/116; следует круг 9 |
+| 2026-12-12 | R-REVIEW-IND круг 9 NO-GO 2/0/0 → observer-invariant direct prefix/cancel и directional stale reissue исправлены primary Kimi K3.1 Pro; профильные State full 49/49, общий 120/120; следует круг 10 |
+| 2026-12-12 | R-REVIEW-IND круг 10 NO-GO 1/0/0 → non-empty diff закреплён за containing run, END-affinity hidden Backspace устранён в State/legacy, projection guards перенесены до mutation; профильные 87/87, общий 122/122; следует круг 11 |
+| 2026-12-12 | R-REVIEW-IND круг 11 — **GO 0/0/0**. Созданы ADR-0027 `proposed`, DECISIONS и контракты T-386…T-389; T-385 остаётся in-progress до независимого ADR-ревью |
+| 2026-12-12 | ADR-ревью круг 1 — CHANGES REQUIRED 0/3/2: добавлены MC→visibility lifecycle, canonical copy/kill/hidden Org operations, полные исполняемые T387/T388 suites и Tab/Dogfood уточнения; ожидается ADR-ревью круг 2 |
+| 2026-12-12 | ADR R-REVIEW-IND круг 2 — **ACCEPT 0/0/0**; ADR-0027/DECISIONS accepted, T-385 done. Спайк test commit `c71db147`; следующая задача T-386 |

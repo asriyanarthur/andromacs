@@ -4,8 +4,10 @@
 - **Статус:** `accepted` 2026-12-12 вместе с [P-012](../proposals/P-012-unified-file-buffer.md)
   («принимаю p-012»). Реализация разрешена той же командой после ручного
   сжатия контекста; сжатие выполнено до создания этой спеки и продуктовых правок.
-- **Milestone:** M87; этапы 0–2 — T-383…T-385. ADR и контракты этапов 3–5
-  создаются только после Go/No-Go спайка T-385.
+- **Milestone:** M87; этапы 0–5 — T-383…T-389. Спайк T-385 получил GO
+  (R-REVIEW-IND круг 11, 0/0/0); [ADR-0027](../adr/0027-editor-only-visible-projection.md)
+  `accepted` (ADR R-REVIEW-IND круг 2, 0/0/0), контракты T-386…T-389 созданы.
+  Следующая production-задача — T-386, pure projection/compiler.
 - **Движок (R-ENGINE):** `нативно/Kotlin + существующий Rust-парсер`.
   Видимость, mapping и правки принадлежат приложению; структура разбирается
   существующим Rust-ядром. Запись идёт только через EditorBuffer и действующий
@@ -161,6 +163,23 @@ Backspace/Delete, handwriting, ACTION_SET_TEXT/SET_SELECTION; taps, drag/handles
 copy/cut/paste, TalkBack, Gboard и Unexpected Keyboard; emoji/combining/RTL;
 fold joints, несколько runs, reveal, CRLF/BOM/EOF, пустой/полностью скрытый
 документ; 400 КиБ и 1 МБ, включая giant folded subtree.
+
+**Capability-уточнение владельца 2026-12-12:** настоящие Android composing
+update/commit/cancel обязательны на Gboard (в спайке — Korean 두벌식). Unexpected
+Keyboard 2.2.1 не публикует Android `composition` ни на обычных клавишах, ни на
+Compose-key пути и отправляет `commitText`; для него обязательны real direct commit
+и IME-internal Compose-key commit/cancel с exact source/hidden/caret assertions.
+Отсутствие у этого IME Android composition не объявляется SKIP и не выдаётся за
+composing session.
+
+**Memory-уточнение владельца 2026-12-12:** retained heap и PSS измеряются после
+cold warmup в пяти одинаковых stage-paired baseline→large циклах; канонический
+числовой критерий — median попарных deltas ≤3× размера файла на каждом stage.
+Для PSS сохраняются все raw positive/negative deltas; 5/5 либо воспроизводимое 4/5
+превышение при малом baseline spread — FAIL, единичные emulator outliers не
+переименовываются в отдельный per-sample бюджет. Continuous peaks обязательны как
+артефакты вместе с post-stage budget и leak assertions, но отдельного transient
+peak limit это уточнение не создаёт.
 
 **Go:** скрытые байты не меняются неоднозначными правками, composition/selection
 не теряются, echo/restart-циклов нет, матрица и действующие latency/ANR/
