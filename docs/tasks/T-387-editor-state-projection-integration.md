@@ -58,10 +58,34 @@ projection не переносится.
   включаются, ADR-0027 §5); ordinary kill/cut через compiler — reveal+reject.
 - До `select` и fold/narrow/sparse — finish/cancel composition: `select` при
   открытой сессии бросает `IllegalArgumentException` (текст tentative).
-- Тап на joint: адаптер передаёт affinity (`START`/`END`) по позиции касания.
+- Тап на joint: адаптер передаёт affinity (`START`/`END`) по позиции касания;
+  affinity действует только для collapsed caret — при выделении вставка на стыке
+  идёт со стороны run'а выделения, стык вне выделения — reveal+reject.
 - Граница документа: вставка в виртуальном конце сохраняет финальный перенос
   (семантика `replaceRanges`) — расходится с прежним оконным путем поля;
   сверить с characterization T-383, вопрос — OQ-S066-1.
+- Cancel: `cancelComposition(fieldValue, field.composition != null, source)` — до
+  сброса composition поля. Пока поле composing — composition отменяется; уже
+  закоммиченный IME текст не теряется.
+- `RewriteField` обязан завершить composition поля (по javap сборки спайка
+  `TextFieldBuffer.replace` вызывает `commitComposition` — подтвердить на устройстве
+  в `EditorStateProjectionImeTest`). Флаг composition в
+  `observe`/`requestVisibility`/`reveal` передавать реальный
+  (`state.composition != null`), не значение сессии по умолчанию.
+- `ProjectionRevealPolicy` — обязательный аргумент конструктора сессии (дефолта нет).
+  Запрос уже опубликованной видимости — no-op; реальная смена видимости в одном кадре
+  с live-командами делает их stale (не делать reissue по асинхронному parse в кадре
+  ввода).
+- Проверить на real IME (наблюдения O-1/O-2 ревью T-386): `finishComposingText` и
+  сброс composition при потере фокуса идут через `InputTransformation`; echo-команда
+  после `RewriteField`; ввод на клампнутом caret ([OQ-S066-2]).
+- Affinity (наблюдения O-6/O-7 ревью T-386): сессия хранит одно значение и меняет
+  его только в `select()`, поэтому после правок caret может оказаться на стыке с
+  прежней affinity; дефолт `START`, и point в конце заголовка при folding даёт кламп.
+  Адаптеру задавать affinity по тапу; выводить ли её ещё и из истории правок — решить
+  на dogfood T-388 вместе с [OQ-S066-2].
+
+[OQ-S066-2]: ../OPEN-QUESTIONS.md
 
 ## Acceptance criteria
 
