@@ -316,7 +316,10 @@ B-1 (deferred request терялся) исправлен сохранением 
 resume после finish и counter-scroll по новому layout; M-1 (слабый handle oracle)
 исправлен exact fixed-edge/word-boundary/canonical-source assertions. После правок
 State scroll gate 1/1 (`build/T-385-state-scroll-review-fixes.log`) и общий набор
-54/54 повторно зелёные. Требуется follow-up независимого ревью нового diff.
+54/54 повторно зелёные. Follow-up
+[R-REVIEW-IND круг 6](T-385-visible-projection-review-round6.md) — **0 blocker/0 major/
+0 minor**: оба исправления подтверждены, новых дефектов узкого State gate не найдено.
+Общий вердикт остаётся DECISION INCOMPLETE из-за обязательной оставшейся матрицы.
 
 Это **не Go**: State пока имеет только минимальные token/scroll adapters, а не повтор
 всей safe-edit/IME/a11y/large-save матрицы. Обязательные real-keyboard composing

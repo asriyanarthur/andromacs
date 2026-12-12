@@ -1,4 +1,4 @@
-# HANDOFF — точка возобновления (2026-12-12; **M87: T-383/T-384 DONE; T-385 IN-PROGRESS / DECISION INCOMPLETE**; Dogfood T-384 подтверждён; State token 4/4 + scroll 1/1, общий legacy+State 54/54 + guards 134/134 + unit 481/1346 + check.sh + 00/90/check-90 PASS; R-REVIEW-IND круг 5: deferred resume и exact handle/source oracle исправлены и повторены; следующий круг — полная State safe-edit/IME/a11y/large-save матрица + real composing/cancel + memory-budget; ADR/этапы 3–5 НЕ созданы; production не менялся; test-only код НЕ коммитится; контур остановлен (free 78%); R-DEBT = 0; Outline НЕ восстанавливать)
+# HANDOFF — точка возобновления (2026-12-12; **M87: T-383/T-384 DONE; T-385 IN-PROGRESS / DECISION INCOMPLETE**; Dogfood T-384 подтверждён; State token 4/4 + scroll 1/1, общий legacy+State 54/54 + guards 134/134 + unit 481/1346 + check.sh + 00/90/check-90 PASS; R-REVIEW-IND круги 5→6: deferred resume и exact handle/source oracle исправлены, follow-up 0/0/0; следующий круг — полная State safe-edit/IME/a11y/large-save матрица + real composing/cancel + memory-budget; ADR/этапы 3–5 НЕ созданы; production не менялся; test-only код НЕ коммитится; контур остановлен (free 78%); R-DEBT = 0; Outline НЕ восстанавливать)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md),
 > [BACKLOG.md](BACKLOG.md). **Активен M87, текущая задача T-385.**
@@ -176,7 +176,8 @@
    State+ScrollState chunk/anchor/real-handle gate **1/1 PASS**, общий legacy+State
    **54/54**. Ревью круга 5 нашло потерю deferred request и слабый handle oracle;
    оба исправлены и повторены (deferred resume автоматический после finish + новый
-   layout; fixed-edge/word-boundary/canonical-source assertions). Теперь нужна полная
+   layout; fixed-edge/word-boundary/canonical-source assertions); follow-up ревью
+   круг 6 — **0/0/0**. Теперь нужна полная
    State safe-edit/IME/a11y/large-save матрица, реальная клавиатурная composing
    update/commit/cancel-сессия и числовой editor-attributable memory-budget ≤3×
    размера файла (S-029 §6/AC-6). Затем связанные guards/гейт и R-REVIEW-IND.

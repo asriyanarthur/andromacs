@@ -171,6 +171,9 @@ R-REVIEW-IND круг 5 (1 blocker/1 major) закрыт правками: defer
 сохраняется и автоматически возобновляется после finish с counter-scroll на новом
 layout; оба handle drag проверяют fixed edge, word-snapped visible edge и canonical
 source selection. State scroll 1/1 и общий 54/54 повторены после исправлений.
+Follow-up R-REVIEW-IND круг 6 — **0/0/0**, дефекты закрыты; verdict остаётся
+DECISION INCOMPLETE только из-за оставшихся обязательных проверок, а не дефекта
+узкого State feasibility gate.
 
 ## История изменений
 
@@ -182,3 +185,4 @@ source selection. State scroll 1/1 и общий 54/54 повторены пос
 | 2026-12-12 | R-ARCH: legacy token protocol = технический No-Go; State не считается решением до парного positive/negative same-frame gate. Test-only код с M-1 остаётся в дереве, не коммитится |
 | 2026-12-12 | State same-frame publicOrigin gate 4/4 и State+ScrollState chunk/anchor/real-handle gate 1/1 PASS; общий legacy+State 54/54. Круг 7 primary Kimi K3.1 Pro; причина круга — `дефект` legacy token model. Полная State-матрица, real composing/cancel и memory-budget ещё обязательны; Go/ADR нет |
 | 2026-12-12 | R-REVIEW-IND круг 5: DECISION INCOMPLETE 1/1/0. B-1 deferred resume и M-1 exact handle/source oracle исправлены primary Kimi K3.1 Pro; State scroll 1/1 и общий 54/54 повторены. Следующее follow-up ревью |
+| 2026-12-12 | R-REVIEW-IND круг 6: 0 blocker/0 major/0 minor; State token+scroll feasibility подтверждён статически. T-385 остаётся decision incomplete до полной State-матрицы, real composing/cancel и memory-budget |
