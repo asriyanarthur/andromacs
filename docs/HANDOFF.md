@@ -1,4 +1,4 @@
-# HANDOFF — точка возобновления (2026-12-12; **M87: P-012/S-066 accepted; compaction выполнен; T-383 DONE + review PASS, T-384 IN-PROGRESS (cutover/удаление Outline), T-385 todo; production cutover ещё не начат**; коммит baseline `1bd5c41`; дерево после handoff-коммита чистое; check.sh SUCCESS, core 481/481, app JVM 1612/1612, connected 126/126; R-DEBT = 0; ADR/этапы 3–5 — после Go/No-Go; reviewer/architect наследуют модель основной сессии; тайминги/таблица хода ОТМЕНЕНЫ владельцем)
+# HANDOFF — точка возобновления (2026-12-12; **M87: T-383 DONE; T-384 CUTOVER ЗАКОММИЧЕН `5e1974a` + APK ЗАДЕПЛОЕН, ждёт DOGFOOD владельца; T-385 todo**; ревью T-384 круги 2/3 PASS 0/0/0; check.sh SUCCESS, app JVM 1346/1346, connected 303/303 + затронутые 78/78, 26 изменённых Maestro flows + check-90, visual light/dark; дерево после handoff-коммита чистое; R-DEBT = 0; ADR/этапы 3–5 — после Go/No-Go; Outline НЕ восстанавливать; тайминги/таблица хода ОТМЕНЕНЫ владельцем)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md),
 > [BACKLOG.md](BACKLOG.md). **Активен M87, текущая задача T-384.**
@@ -9,6 +9,16 @@
 > Environmental: короткий timeout → пустой failure/Process crashed на первом
 > connected тесте, холодный AVD-restart по testing-flaky п.27 дал 126/126.
 > Production и APK в T-383 не менялись; эмулятор/Gradle оставлены тёплыми для T-384.
+> **T-384 CUTOVER РЕАЛИЗОВАН (`5e1974a`, APK в реестре):** Screen.Outline/
+> Outline UI/VM/keymap/pending-row/✎ удалены; все файловые входы → Editor.
+> Shared OrgDocumentRepository и NarrowingSession перенесены; BufferRegistry без
+> Outline cache/lastView; Occur всегда возвращает Editor на exact match. Пять
+> visibility/query команд пока дают explicit refusal без изменений — это временный
+> принятый пробел, не parity. InitialFocus работает и для live VM/new intent;
+> known cross-screen writes force-reload только clean buffer (per-path
+> lastRefreshKey, НЕ route remember). Pending focus/jump очищаются при ordinary
+> reopen, explicit jumpToLine при released load сохраняется. Legacy saver view
+> tokens отклоняются. Полные доказательства и Dogfood — [T-384](tasks/T-384-editor-only-cutover.md).
 > **P-012 — ПЕРЕПИСАН 2026-12-11 В EDITOR-ONLY, ДОПОЛНЕН 2026-12-12 НЕМЕДЛЕННЫМ УДАЛЕНИЕМ; compaction выполнен, этап 0 начат:**
 > [proposal](proposals/P-012-unified-file-buffer.md). Владелец явно выбрал полный
 > отказ от Outline-представления: остаётся один редактируемый Org-буфер/экран;
@@ -162,14 +172,13 @@
 
 ## Следующие шаги (порядок)
 
-1. **M87 / T-384 in-progress:** выполнить [cutover](tasks/T-384-editor-only-cutover.md)
-   по полному инвентарю T-383 A–E: навигационные guards → shared loader/
-   NarrowingSession → Screen/AppRoot/Registry/Occur/M-x → удаление Outline и
-   rewrite/delete tests/Maestro → профильные гейты, ревью, деплой/dogfood.
-   Затем [T-385](tasks/T-385-visible-projection-spike.md) — спайк уже на
-   editor-only дереве. ADR и задачи этапов 3–5 — после Go/No-Go. Не возвращать
-   Outline при дефектах/No-Go; чинить fix-forward. Сборка/оставшиеся тесты и
-   защита `.org` обязательны даже при принятых временных UI-регрессиях.
+1. **M87 / T-384 ждёт Dogfood:** владельцу выполнить 7 пунктов чек-листа
+   [T-384](tasks/T-384-editor-only-cutover.md) на свежем APK (реестр деплоев).
+   После подтверждения отметить AC-7 и начать
+   [T-385](tasks/T-385-visible-projection-spike.md) на editor-only дереве;
+   ADR/этапы 3–5 — после Go/No-Go. При любом дефекте — fix-forward, Outline не
+   восстанавливать. Временно folding/sparse/org-query дают явный отказ; это не
+   финальный parity и не разрешение закрыть M87.
 2. Если владелец выбирает другой пакет, кандидаты: OQ-S065-4…7, D-1 (фокус
    поля), OQ-S062-2. Жалоба на потерю импульса fling (T-376 m-2) → отдельная
    prefetch-задача, без counter-scroll во время fling.
@@ -181,6 +190,12 @@
 
 ## Подводные камни (проверено этой сессией)
 
+- **T-384:** (1) previous refresh key — в per-path VM, потому что route-local
+  remember умирает под Properties/Refile/Versions; (2) Mx palette — отдельное
+  окно, Maestro тапает описание, не testTag; (3) Back после M-x может сначала
+  гасить IME: flows используют ограниченный repeat while `editor-text`, а не
+  вслепую два Back; (4) pending jump имеет provenance: ordinary navigation
+  очищает route-target, но не explicit `jumpToLine` при released load.
 - **T-378:** (1) ревьюер-субагент в этой конфигурации БЕЗ shell (`permission
   denied`) — ревью статическое по файлам; прогоны гейтов верифицирует
   primary, оговорка — в отчёте ревью. (2) Гонка «тап подъёма IME → сразу

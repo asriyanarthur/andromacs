@@ -139,7 +139,12 @@ editor test.
   [круг 2](../reviews/T-384-editor-only-cutover-review-round2.md) PASS 0/0/0 после
   fixes, [круг 3](../reviews/T-384-editor-only-cutover-review-round3.md) PASS 0/0/0
   после разделения pending jump origin. Реальная route-disposal проверка —
-  EditorRouteRefreshTest (clean reload + dirty no-reload). Деплой — следующий шаг.
+  EditorRouteRefreshTest (clean reload + dirty no-reload).
+- **Деплой:** `5e1974a` собран после коммита на чистом дереве; APK
+  `/Users/asriyanarthur/all/projects/2021-01-01 progs/andromacs-app-debug-arm64-v8a.apk`,
+  49 554 885 Б, sha256 `95b81415beaf8735b6bd1b1378232f2e2c9eb8821a7a7fff4827567aa1416dc5`.
+  Источник/копия имеют одинаковый sha256; строка — в реестре deployments.
+  **AC-7 ожидает Dogfood владельца.**
 
 ## Самопроверка AC (до ревью)
 
@@ -197,10 +202,10 @@ private Compose API, deps, release build, fixture edits, autosave, file deletion
 
 ## Точка возобновления
 
-Cutover реализован; 1346 JVM, 303 connected (+78 затронутых после последнего
-delta), 26 shared flows + check-90 и visual light/dark зелёные. Независимое ревью
-завершено PASS на кругах 2 и 3. Следующее: коммит чистого пакета → debug-деплой →
-Dogfood владельца. T-385 начинать после этого; Outline не восстанавливать.
+Cutover закоммичен `5e1974a` и APK задеплоен (совпадающий sha256 в записи выше).
+Все гейты и ревью зелёные. Точка ожидания — Dogfood владельца по пунктам ниже;
+T-385 не начат, M87 не закрыт. После подтверждения отметить AC-7 и начать спайк;
+Outline при любом дефекте не восстанавливать, только fix-forward.
 
 ## История изменений
 
