@@ -52,8 +52,11 @@ enum class ProjectionRevealReason {
     /** A replaced selection starts or ends on a joint. */
     DIFF_TOUCHES_JOINT,
 
-    /** The edit position has no source counterpart. */
-    UNMAPPED,
+    /**
+     * An insertion sits on a joint that the active selection does not touch:
+     * with a selection the side is the side of the selection, and there is none.
+     */
+    INSERTION_AWAY_FROM_SELECTION,
 }
 
 /**
@@ -133,14 +136,15 @@ sealed interface ProjectionCompileResult {
  *
  * The rules, all checked before anything is returned that could mutate:
  *
- * - an insertion inside a run is one edit; a collapsed insertion on a joint
- *   uses the explicit caret affinity to choose its side;
+ * - an insertion inside a run is one edit; on a joint a collapsed insertion
+ *   uses the explicit caret affinity to choose its side, and with a selection
+ *   the side is the one the selection lies on;
  * - a non-empty change must lie inside the one run that contains it; both
  *   source offsets are computed from that run and keep the visible length;
  * - a change that leaves its run, starts or ends on a joint, comes from a
  *   caret on a joint (Backspace/Delete), from a selection covering hidden
- *   bytes, or from a caret that a visibility change has moved, is a
- *   [ProjectionCompileResult.Reveal];
+ *   bytes, from a caret that a visibility change has moved, or is an insertion
+ *   on a joint away from the selection, is a [ProjectionCompileResult.Reveal];
  * - hidden bytes are never part of the edit; the projection that follows is
  *   verified against the source the edit will produce before it is returned.
  *
@@ -183,9 +187,10 @@ class VisibleProjectionEditCompiler {
             // Do not redirect the next command to an unrelated fold edge.
             return ProjectionCompileResult.Reveal(ProjectionRevealReason.CARET_CLAMPED)
         }
-        if (!previousSelection.collapsed &&
-            base.selectionCrossesHidden(base.toAbsoluteSelection(previousSelection, caretAffinity, fallback))
-        ) {
+        // The one run the active selection lies in: `null` when it is collapsed
+        // or covers hidden bytes.
+        val selectionRun = if (previousSelection.collapsed) null else base.containingRun(previousSelection.min, previousSelection.max)
+        if (!previousSelection.collapsed && selectionRun == null) {
             return ProjectionCompileResult.Reveal(ProjectionRevealReason.SELECTION_CROSSES_HIDDEN)
         }
 
@@ -201,14 +206,22 @@ class VisibleProjectionEditCompiler {
         val sourceStart: Int
         val sourceEnd: Int
         if (oldStart == oldEnd) {
-            // Only an insertion uses the affinity, and only on a joint does it matter.
-            val run = base.runAtVisible(oldStart, caretAffinity)
-                ?: return ProjectionCompileResult.Reveal(ProjectionRevealReason.UNMAPPED)
-            val offset = base.visibleToSource(oldStart, caretAffinity)
-                ?: return ProjectionCompileResult.Reveal(ProjectionRevealReason.UNMAPPED)
+            // Where an insertion goes is a question only on a joint; everywhere
+            // else a single run contains the position. On a joint a collapsed
+            // caret uses its explicit affinity. With a selection the side is the
+            // run the selection lies in — the affinity is for collapsed
+            // insertions only (ADR-0027 §5) — and a joint the selection does
+            // not touch has no side at all.
+            val run = when {
+                previousSelection.collapsed -> base.runAtVisible(oldStart, caretAffinity)
+                !base.isInternalVisibleJoint(oldStart) -> base.runAtVisible(oldStart, ProjectionAffinity.START)
+                oldStart == selectionRun!!.visibleStart || oldStart == selectionRun.visibleEnd -> selectionRun
+                else -> return ProjectionCompileResult.Reveal(ProjectionRevealReason.INSERTION_AWAY_FROM_SELECTION)
+            }
+            checkNotNull(run) { "no run owns the visible position $oldStart of $base" }
             editedRunIndex = base.runs.indexOf(run)
-            sourceStart = offset
-            sourceEnd = offset
+            sourceStart = run.sourceStart + (oldStart - run.visibleStart)
+            sourceEnd = sourceStart
         } else {
             // Insertion-only affinity must never redirect Backspace at the next
             // run's start into hidden source: a deletion belongs to its run.
@@ -225,9 +238,7 @@ class VisibleProjectionEditCompiler {
             editedRunIndex = base.runs.indexOf(run)
             sourceStart = run.sourceStart + (oldStart - run.visibleStart)
             sourceEnd = run.sourceStart + (oldEnd - run.visibleStart)
-            if (sourceEnd - sourceStart != oldEnd - oldStart) {
-                return ProjectionCompileResult.Reveal(ProjectionRevealReason.UNMAPPED)
-            }
+            check(sourceEnd - sourceStart == oldEnd - oldStart) { "a range of one run keeps its length" }
         }
 
         // The field and the source must agree where the edit happens.
@@ -365,7 +376,12 @@ sealed interface ProjectionEffect {
      */
     data class ApplySourceEdit(val edit: EditorBuffer.RangeEdit) : ProjectionEffect
 
-    /** Replace the whole text of the field and set its selection (view-only: no source edit). */
+    /**
+     * Replace the whole text of the field and set its selection (view-only:
+     * no source edit). The rewritten field has no composition anymore — the
+     * owner has to make sure of that —, and the session publishes the state
+     * of a call that returns this effect on that assumption.
+     */
     data class RewriteField(val text: String, val selection: ProjectionSelection) : ProjectionEffect
 
     /** Move the selection of the field, text unchanged (view-only). */

@@ -253,6 +253,51 @@ class EditorBufferReplaceRangesTest {
     }
 
     @Test
+    fun `a trailing empty line without an ending edits like the terminated form`() {
+        // T-386 (review MIN-3): the line API can leave `["a", ""]` + `[LF, null]`,
+        // which renders as "a\n". An insertion at the virtual end used to drop
+        // the line break there, while the terminated form kept it.
+        val phantom = EditorBuffer.fromText("a").insertLine(1, "")
+        assertEquals("a\n", phantom.editableText())
+        assertTrue(!phantom.endsWithNewline)
+        val canonical = EditorBuffer.fromText("a\n")
+        val edits = listOf(
+            EditorBuffer.RangeEdit(2, 2, "X"),
+            EditorBuffer.RangeEdit(2, 2, "X\nY"),
+            EditorBuffer.RangeEdit(1, 2, ""),
+            EditorBuffer.RangeEdit(0, 2, "replacement"),
+            EditorBuffer.RangeEdit(0, 0, ">"),
+        )
+        for (edit in edits) {
+            val expected = canonical.replaceRanges(listOf(edit))
+            val out = phantom.replaceRanges(listOf(edit))
+            assertEquals(expected.editableText(), out.editableText(), "$edit")
+            assertContentEquals(expected.toBytes(), out.toBytes(), "$edit")
+            assertEquals(expected.endsWithNewline, out.endsWithNewline, "$edit")
+        }
+        // The line-ending style, the BOM and the dirty baseline are those of the buffer.
+        val crlfPhantom = EditorBuffer.fromBytes(bom + "a\r\nb".toByteArray()).insertLine(2, "")
+        assertEquals("a\nb\n", crlfPhantom.editableText())
+        val out = crlfPhantom.replaceRanges(listOf(EditorBuffer.RangeEdit(4, 4, "X")))
+        assertContentEquals(bom + "a\r\nb\r\nX\r\n".toByteArray(), out.toBytes())
+        assertTrue(out.endsWithNewline)
+        assertTrue(out.isDirty)
+        // A zero-width empty edit is still the identity: no form is materialized.
+        assertSame(phantom, phantom.replaceRanges(listOf(EditorBuffer.RangeEdit(2, 2, ""))))
+    }
+
+    @Test
+    fun `replaceRanges does not serialize the buffer it is called on`() {
+        // The seam has to be read on the instance the edit was applied to.
+        val text = "line of text that is long enough to matter\n".repeat(20_000)
+        val before = EditorBuffer.fromText(text)
+        val after = before.replaceRanges(listOf(EditorBuffer.RangeEdit(500_100, 500_100, "X")))
+        assertEquals(0, before.textBuildCount, "the edited buffer was serialized")
+        assertEquals(0, after.textBuildCount, "the new buffer was serialized")
+        assertEquals("X", after.text().substring(500_100, 500_101))
+    }
+
+    @Test
     fun `bytes outside edits are identical — large doc`() {
         val lines = List(500) { "line $it payload" }
         val b = buffer(lines.joinToString("\n") + "\n")

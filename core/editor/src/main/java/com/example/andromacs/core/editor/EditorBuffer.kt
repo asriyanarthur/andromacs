@@ -656,6 +656,15 @@ class EditorBuffer private constructor(
         // sorted/non-overlap preconditions intact.
         val effective = edits.filter { it.start != it.end || it.replacement.isNotEmpty() }
         if (effective.isEmpty()) return this
+        // A trailing empty line without an ending only says that the line
+        // before it is terminated — the same bytes as the terminated form
+        // (`sameEditableText`) — and the line API can leave it behind. Edits
+        // go through the terminated form, so that the result never depends
+        // on how the text got here (T-386): only in that form does a
+        // document that renders with a final newline also have one.
+        if (!endsWithNewline && lines.size > 1 && lines.last().isEmpty()) {
+            return withState(lines = lines.dropLast(1), endings = endings.dropLast(1)).replaceRanges(edits)
+        }
         val starts = IntArray(lines.size + 1)
         var acc = 0
         for (index in lines.indices) {
