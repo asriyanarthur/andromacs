@@ -1,0 +1,829 @@
+package com.example.andromacs.core.editor
+
+/*
+ * Session between the text field and the source (ADR-0027 §3–§5, T-386): the
+ * live-command chain, tokens, tentative composition, deferred visibility and
+ * the view-only operations. The mapping lives in [VisibleProjection], the
+ * edit itself is compiled by [VisibleProjectionEditCompiler]; this file only
+ * decides what a command is allowed to do and publishes the effects.
+ */
+
+/** A command admitted by the live input transformation, waiting for the observer. */
+internal data class PendingProjectionTransformation(
+    val issued: ProjectionToken,
+    val base: ProjectedValue,
+    val candidate: ProjectedValue,
+    /** Whether the field was already composing when the command was issued. */
+    val composingBefore: Boolean,
+)
+
+/** Field value and generation a composing session started from. */
+internal data class ProjectionCompositionBase(
+    val projection: VisibleProjection,
+    val value: ProjectedValue,
+    val issued: ProjectionToken,
+)
+
+/**
+ * Complete state of a [ProjectedEditSession]. It is replaced as a value and
+ * never mutated, which is what makes a failed call leave no partial edit.
+ */
+internal data class ProjectionSessionState(
+    val projection: VisibleProjection,
+    /** Text of [projection]: what the field shows whenever nothing is composing. */
+    val projectedText: String,
+    val caretAffinity: ProjectionAffinity,
+    val caretClamped: Boolean,
+    val absoluteSelection: ProjectionSelection,
+    /** Last value published to the field; while composing, the tentative value. */
+    val publicValue: ProjectedValue,
+    /** Value the next live command must be based on. */
+    val queuedValue: ProjectedValue,
+    val composing: Boolean,
+    val compositionBase: ProjectionCompositionBase?,
+    val pendingTransformations: List<PendingProjectionTransformation>,
+    val pendingVisibility: List<SourceRange>?,
+    val staleCount: Int,
+    val revealRejectCount: Int,
+    val reissueCount: Int,
+)
+
+/** Source view and effects of one session call. */
+private class Workspace(var source: CharSequence) {
+    val effects = mutableListOf<ProjectionEffect>()
+
+    /** The source after an accepted edit: a chained view, nothing is copied. */
+    fun apply(edit: EditorBuffer.RangeEdit, sourceReplacement: String) {
+        source = EditedSource(source, edit.start, edit.end, sourceReplacement)
+    }
+
+    /** The field is rewritten; an older instruction for the field is superseded. */
+    fun rewrite(text: String, selection: ProjectionSelection) {
+        while (effects.lastOrNull()?.let { it is ProjectionEffect.RewriteField || it is ProjectionEffect.MoveSelection } == true) {
+            effects.removeAt(effects.lastIndex)
+        }
+        effects += ProjectionEffect.RewriteField(text, selection)
+    }
+}
+
+private class Step(
+    val state: ProjectionSessionState,
+    val decision: ProjectionDecision,
+    /** Whether an accepted edit had to normalize the field text. */
+    val rewroteField: Boolean = false,
+)
+
+private class Prepared(val state: ProjectionSessionState, val ok: Boolean)
+
+/**
+ * Pure state machine between a text field showing a [VisibleProjection] and
+ * the source in [EditorBuffer] (ADR-0027 §3–§5, T-386 AC-3…AC-5). No Compose,
+ * no Android, no I/O; not thread-safe — one session belongs to one field on
+ * one thread.
+ *
+ * The session owns neither the source nor the field. Every call reads the
+ * current values, computes a complete transition and only then replaces its
+ * state; [ProjectionEffect]s tell the owner what to apply, in order. A call
+ * that throws leaves the state exactly as it was.
+ *
+ * The protocol mirrors the public `TextFieldState` API:
+ *
+ * 1. [requestLive], from `InputTransformation`: the command is chained to the
+ *    value the previous live command produced or refused as stale.
+ * 2. [observe], from the public-state observer, with the real source text:
+ *    the admitted commands are compiled and returned as effects. A
+ *    composition is tentative — nothing reaches the source before it ends,
+ *    and a whole session is at most one edit.
+ * 3. [select], [requestVisibility], [reveal], [cancelComposition] and
+ *    [rebase] for everything that is not field input. They never produce a
+ *    source edit.
+ *
+ * `source` is always the LF text of the buffer (`EditorBuffer.editableText`).
+ * Per call the session reads the visible text and the edited range once —
+ * never the whole document.
+ *
+ * @param bufferIdentity identifies the buffer; a token of another buffer is stale
+ * @param source initial LF source text
+ * @param visibleRanges initially visible source ranges
+ * @param initialSelection canonical selection to open with; when its position
+ *   is not visible the caret goes to the nearest run boundary
+ * @param revealPolicy visibility after a reveal+reject
+ */
+class ProjectedEditSession(
+    bufferIdentity: String,
+    source: CharSequence,
+    visibleRanges: List<SourceRange>,
+    initialSelection: ProjectionSelection = ProjectionSelection.point(0),
+    private val revealPolicy: ProjectionRevealPolicy = ProjectionRevealPolicy.ALL,
+) {
+    private val compiler = VisibleProjectionEditCompiler()
+
+    internal var state: ProjectionSessionState
+        private set
+
+    init {
+        val projection = VisibleProjection.of(bufferIdentity, 0L, 0L, source.length, visibleRanges)
+        val canonical = initialSelection.coerced(projection.sourceLength)
+        val mapped = projection.toVisibleSelection(canonical, ProjectionAffinity.START)
+        val value = if (mapped != null) {
+            ProjectedValue(projection.visibleText(source), mapped)
+        } else {
+            ProjectedValue(projection.visibleText(source), ProjectionSelection.point(projection.nearestBoundary(canonical.end).visible))
+        }
+        state = ProjectionSessionState(
+            projection = projection,
+            projectedText = value.text,
+            caretAffinity = ProjectionAffinity.START,
+            caretClamped = mapped == null,
+            absoluteSelection = if (mapped != null) canonical else projection.toAbsoluteSelection(value.selection, ProjectionAffinity.START, canonical),
+            publicValue = value,
+            queuedValue = value,
+            composing = false,
+            compositionBase = null,
+            pendingTransformations = emptyList(),
+            pendingVisibility = null,
+            staleCount = 0,
+            revealRejectCount = 0,
+            reissueCount = 0,
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // Read-only views
+    // ------------------------------------------------------------------
+
+    /** Current generation; a live command is issued with it. */
+    val token: ProjectionToken get() = state.projection.token
+
+    val projection: VisibleProjection get() = state.projection
+
+    /** Canonical selection in absolute LF offsets; `end` is the point. */
+    val absoluteSelection: ProjectionSelection get() = state.absoluteSelection
+
+    /** Text the projection shows (without a composition in progress). */
+    val visibleText: String get() = state.projectedText
+
+    /** Value last published to the field; tentative while [hasCompositionBase]. */
+    val fieldValue: ProjectedValue get() = state.publicValue
+
+    /**
+     * `true` when a visibility change moved the caret: the next edit reveals
+     * instead of typing at a position the user did not choose.
+     */
+    val caretClamped: Boolean get() = state.caretClamped
+
+    /** `true` while a composing session is open. */
+    val hasCompositionBase: Boolean get() = state.compositionBase != null
+
+    /** `true` when the last observed field state was composing. */
+    val composing: Boolean get() = state.composing
+
+    /** Visibility requested during a composition, applied once it ends. */
+    val pendingVisibility: List<SourceRange>? get() = state.pendingVisibility
+
+    /** Number of refused commands. */
+    val staleCount: Int get() = state.staleCount
+
+    /** Number of edits refused until revealed. */
+    val revealRejectCount: Int get() = state.revealRejectCount
+
+    /** Number of view-only rewrites of the field. */
+    val reissueCount: Int get() = state.reissueCount
+
+    // ------------------------------------------------------------------
+    // Input
+    // ------------------------------------------------------------------
+
+    /**
+     * Admits a command of the live input transformation.
+     *
+     * [original] is the actual `originalText`/`originalSelection` of the
+     * transformation and [candidate] its result. The command is chained to
+     * the value the previous live command produced — never to a token held by
+     * a composition — so several commands of one frame are accepted in order
+     * while anything from outside is refused. A refused command changes
+     * nothing; the caller reverts the field.
+     *
+     * @param composing whether the field was composing when the command was issued
+     */
+    fun requestLive(
+        original: ProjectedValue,
+        candidate: ProjectedValue,
+        composing: Boolean,
+    ): ProjectionDecision {
+        val current = state
+        if (original != current.queuedValue || !candidate.selection.fits(candidate.text.length)) {
+            state = current.copy(staleCount = current.staleCount + 1)
+            return ProjectionDecision.REJECT_STALE
+        }
+        state = current.copy(
+            pendingTransformations = current.pendingTransformations +
+                PendingProjectionTransformation(current.projection.token, original, candidate, composing),
+            queuedValue = candidate,
+        )
+        return ProjectionDecision.ACCEPT
+    }
+
+    /**
+     * A candidate that did not come through the live input transformation —
+     * precomputed earlier or delivered from outside — has no live origin and
+     * is always stale, even when its token and value look current.
+     */
+    fun deliverExternal(candidate: ProjectionCandidate): ProjectionDecision {
+        state = state.copy(staleCount = state.staleCount + 1)
+        return ProjectionDecision.REJECT_STALE
+    }
+
+    /**
+     * Observes the public state of the field: compiles the commands admitted
+     * since the previous call, or only follows the selection when there are
+     * none. Returns the effects to apply, in order.
+     *
+     * Refused before anything is written to the source: a source that does
+     * not match the published projection, a public text nobody projected and
+     * a command of another generation. In each case the field is put back
+     * onto the current projection.
+     *
+     * @param observed current text and selection of the field
+     * @param composing whether the field has an active composition
+     * @param source current LF text of the buffer; the caller applies the
+     *   returned effects afterwards and passes the new source to the next call
+     */
+    fun observe(
+        observed: ProjectedValue,
+        composing: Boolean,
+        source: CharSequence,
+    ): List<ProjectionEffect> {
+        val work = Workspace(source)
+        var current = state
+        val pending = current.pendingTransformations
+        current = current.copy(pendingTransformations = emptyList())
+
+        // Pre-guards (ADR-0027 §3): stale, changed projection and un-projected
+        // text are refused before any source/dirty/undo mutation.
+        val refusal = refusal(current, pending, observed, composing, work)
+        if (refusal != null) {
+            state = refusal.copy(staleCount = refusal.staleCount + 1, composing = composing)
+            return work.effects
+        }
+
+        current = if (composing) {
+            observeComposition(current, pending, observed, work)
+        } else {
+            observeWithoutComposition(current, pending, observed, work)
+        }
+        state = current.copy(composing = composing)
+        return work.effects
+    }
+
+    /** State to commit when [observe] is refused, or `null` to go on. */
+    private fun refusal(
+        current: ProjectionSessionState,
+        pending: List<PendingProjectionTransformation>,
+        observed: ProjectedValue,
+        composing: Boolean,
+        work: Workspace,
+    ): ProjectionSessionState? = when {
+        // The buffer changed without the session being told.
+        work.source.length != current.projection.sourceLength -> recover(current, work)
+
+        !observed.selection.fits(observed.text.length) -> reissueCurrent(current, observed, work)
+
+        (pending.isNotEmpty() || composing) &&
+            current.projection.visibleText(work.source) != current.projectedText -> recover(current, work)
+
+        // The public text is not what the admitted commands produced.
+        pending.isNotEmpty() && observed.text != current.queuedValue.text -> reissueCurrent(current, observed, work)
+
+        // Text nobody projected: not admitted by the input transformation.
+        pending.isEmpty() && !composing && observed.text != current.projectedText ->
+            reissueCurrent(current, observed, work)
+
+        else -> null
+    }
+
+    // ------------------------------------------------------------------
+    // Everything that is not field input: view-only
+    // ------------------------------------------------------------------
+
+    /**
+     * Moves the selection explicitly (tap, motion command, IME
+     * `setSelection`). The caret stops being clamped: the user chose it.
+     *
+     * Not allowed while a composing session is open — its text is tentative
+     * and has no source coordinates; finish or cancel it first, as for every
+     * other command of ADR-0027 §4.
+     *
+     * @param affinity side of a joint the caret is attached to, when it is on one
+     */
+    fun select(
+        selection: ProjectionSelection,
+        affinity: ProjectionAffinity = state.caretAffinity,
+    ): List<ProjectionEffect> {
+        val current = state
+        require(current.compositionBase == null) {
+            "the selection cannot be moved while a composing session is open: finish or cancel it first"
+        }
+        require(selection.fits(current.projectedText.length)) {
+            "selection $selection is outside the visible text (length ${current.projectedText.length})"
+        }
+        val effects = mutableListOf<ProjectionEffect>()
+        if (selection != current.publicValue.selection) effects += ProjectionEffect.MoveSelection(selection)
+        state = current.copy(
+            caretAffinity = affinity,
+            caretClamped = false,
+            absoluteSelection = current.projection.toAbsoluteSelection(selection, affinity, current.absoluteSelection),
+            publicValue = ProjectedValue(current.publicValue.text, selection),
+            // The next live command is based on what the field shows now.
+            queuedValue = if (current.pendingTransformations.isEmpty()) {
+                ProjectedValue(current.publicValue.text, selection)
+            } else {
+                current.queuedValue
+            },
+        )
+        return effects
+    }
+
+    /**
+     * Changes what is visible — folding, sparse tree, narrowing, window
+     * shift — without touching the source. The canonical selection is kept;
+     * when its position becomes invisible the caret goes to the nearest run
+     * boundary and the next edit reveals instead of typing there.
+     *
+     * During a composition the request is deferred until the session ends and
+     * applied exactly once then (ADR-0027 §4); a newer request replaces it.
+     *
+     * @param composing whether the field has an active composition
+     */
+    fun requestVisibility(
+        ranges: List<SourceRange>,
+        source: CharSequence,
+        composing: Boolean = state.composing,
+    ): List<ProjectionEffect> {
+        val work = Workspace(source)
+        var current = recoverIfSourceChanged(state, work)
+        if (composing || current.compositionBase != null) {
+            state = current.copy(pendingVisibility = VisibleProjection.union(ranges))
+            return work.effects
+        }
+        state = applyVisibility(current, ranges, work)
+        return work.effects
+    }
+
+    /**
+     * Makes [ranges] visible in addition to the visibility that is current or
+     * already deferred — a targeted reveal that unfolds nothing else.
+     */
+    fun reveal(
+        ranges: List<SourceRange>,
+        source: CharSequence,
+        composing: Boolean = state.composing,
+    ): List<ProjectionEffect> {
+        val base = state.pendingVisibility ?: state.projection.visibleRanges()
+        return requestVisibility(VisibleProjection.union(base + ranges), source, composing)
+    }
+
+    /** Reveals everything that is hidden. */
+    fun revealAll(
+        source: CharSequence,
+        composing: Boolean = state.composing,
+    ): List<ProjectionEffect> = requestVisibility(listOf(SourceRange(0, source.length)), source, composing)
+
+    /**
+     * Ends a composing session without committing. The field returns to the
+     * value the session started from — ordinary commands typed before it stay
+     * committed —, the generation moves on so that candidates issued during
+     * the session are refused, and a deferred visibility is applied once.
+     * No source edit.
+     */
+    fun cancelComposition(source: CharSequence): List<ProjectionEffect> {
+        val work = Workspace(source)
+        var current = recoverIfSourceChanged(state, work)
+        val base = current.compositionBase
+        if (base == null) {
+            state = current
+            return work.effects
+        }
+        current = current.copy(
+            pendingTransformations = emptyList(),
+            compositionBase = null,
+            projection = current.projection.withVersions(projectionVersion = current.projection.projectionVersion + 1),
+            publicValue = base.value,
+            queuedValue = base.value,
+            absoluteSelection = current.projection.toAbsoluteSelection(base.value.selection, current.caretAffinity, current.absoluteSelection),
+        )
+        work.rewrite(base.value.text, base.value.selection)
+        state = applyPendingVisibility(current, work)
+        return work.effects
+    }
+
+    /**
+     * Re-derives the projection after the buffer changed outside the field —
+     * Emacs command, undo/redo, M-x, reload — and brings the field to
+     * [selection]. Everything in flight (queued commands, a composing session,
+     * a deferred visibility) belonged to the previous content and is dropped.
+     *
+     * @param editCount the buffer's edit counter after the change
+     */
+    fun rebase(
+        editCount: Long,
+        source: CharSequence,
+        visibleRanges: List<SourceRange>,
+        selection: ProjectionSelection,
+    ): List<ProjectionEffect> {
+        val work = Workspace(source)
+        val current = state.copy(
+            compositionBase = null,
+            pendingTransformations = emptyList(),
+            pendingVisibility = null,
+        )
+        state = applyVisibility(current, visibleRanges, work, selection, editCount)
+        return work.effects
+    }
+
+    // ------------------------------------------------------------------
+    // Observer
+    // ------------------------------------------------------------------
+
+    /** A composition is tentative: anchor one session, never write the source. */
+    private fun observeComposition(
+        current: ProjectionSessionState,
+        pending: List<PendingProjectionTransformation>,
+        observed: ProjectedValue,
+        work: Workspace,
+    ): ProjectionSessionState {
+        val prepared = prepareCompositionBase(current, pending, observed, work)
+        if (!prepared.ok) return prepared.state
+        val anchored = prepared.state
+        val base = checkNotNull(anchored.compositionBase)
+        if (base.issued != anchored.projection.token) return reissueCurrent(anchored, observed, work)
+        return anchored.copy(publicValue = observed, queuedValue = observed)
+    }
+
+    /**
+     * Ordinary commands typed before the composition are compiled separately;
+     * then the session is anchored on their result. The same helper runs
+     * whether the observer sees the composition itself or only its end in the
+     * same frame, so the result does not depend on when the observer runs.
+     */
+    private fun prepareCompositionBase(
+        current: ProjectionSessionState,
+        pending: List<PendingProjectionTransformation>,
+        observed: ProjectedValue,
+        work: Workspace,
+    ): Prepared {
+        if (current.compositionBase != null) return Prepared(current, true)
+        if (pending.isEmpty()) {
+            return Prepared(
+                current.copy(
+                    compositionBase = ProjectionCompositionBase(current.projection, current.publicValue, current.projection.token),
+                ),
+                true,
+            )
+        }
+        val firstComposing = pending.indexOfFirst { it.composingBefore }
+        // The command whose result is the composing state: the one before the
+        // first that already saw a composition, or the last one when the
+        // observer sees the composition only afterwards.
+        val sessionStart = when {
+            firstComposing > 0 -> firstComposing - 1
+            firstComposing == 0 -> -1
+            else -> pending.lastIndex
+        }
+        val first = pending.first()
+        // Only the first command is compared with the current generation; the
+        // following ones are chained by their base value.
+        if (sessionStart < 0 || first.issued != current.projection.token) {
+            return Prepared(refusePending(current, observed, work), false)
+        }
+        var after = current
+        for (index in 0 until sessionStart) {
+            val item = pending[index]
+            if (item.base != after.publicValue) return Prepared(refusePending(after, observed, work), false)
+            val step = applyLive(after, requireCurrentToken = false, item.issued, item.base, item.candidate, work)
+            after = step.state
+            if (step.decision == ProjectionDecision.REVEAL_REJECT) return Prepared(after, false)
+            if (step.decision != ProjectionDecision.ACCEPT) return Prepared(reissueCurrent(after, observed, work), false)
+        }
+        val sessionBase = if (sessionStart == 0) pending[0].base else pending[sessionStart - 1].candidate
+        if (sessionBase != pending[sessionStart].base) return Prepared(refusePending(after, observed, work), false)
+        return Prepared(
+            after.copy(
+                compositionBase = ProjectionCompositionBase(after.projection, sessionBase, after.projection.token),
+            ),
+            true,
+        )
+    }
+
+    private fun observeWithoutComposition(
+        current: ProjectionSessionState,
+        pending: List<PendingProjectionTransformation>,
+        observed: ProjectedValue,
+        work: Workspace,
+    ): ProjectionSessionState {
+        var after = current
+        if (after.compositionBase == null && pending.any { it.composingBefore }) {
+            // A session that began and ended between two observations is
+            // anchored by the same helper and committed below as one edit.
+            val prepared = prepareCompositionBase(after, pending, observed, work)
+            if (!prepared.ok) return prepared.state
+            after = prepared.state
+        }
+
+        val base = after.compositionBase
+        if (base != null) {
+            // The session ends: base -> observed is one logical edit, whatever
+            // the IME did in between.
+            val versionBefore = after.projection.projectionVersion
+            after = after.copy(compositionBase = null)
+            val step = applyLive(after, requireCurrentToken = true, base.issued, base.value, observed, work)
+            after = step.state
+            when (step.decision) {
+                ProjectionDecision.ACCEPT -> {
+                    if (after.projection.projectionVersion == versionBefore) {
+                        // Finish or cancel with no net text still ends a generation.
+                        after = after.copy(
+                            projection = after.projection.withVersions(projectionVersion = versionBefore + 1),
+                        )
+                    }
+                    after = publish(after, if (step.rewroteField) after.publicValue else observed)
+                }
+
+                ProjectionDecision.REJECT_STALE -> after = reissueCurrent(after, observed, work)
+
+                ProjectionDecision.REVEAL_REJECT -> Unit
+            }
+            return applyPendingVisibility(after, work)
+        }
+
+        if (pending.isEmpty()) {
+            // Selection only. A selection that moved is an explicitly chosen
+            // position, no longer the place a visibility change put the caret.
+            val moved = observed.selection != after.publicValue.selection
+            return after.copy(
+                publicValue = observed,
+                queuedValue = observed,
+                caretClamped = after.caretClamped && !moved,
+                absoluteSelection = after.projection.toAbsoluteSelection(observed.selection, after.caretAffinity, after.absoluteSelection),
+            )
+        }
+
+        var index = 0
+        var normalized = false
+        while (index < pending.size) {
+            val item = pending[index]
+            val firstIsStale = index == 0 && item.issued != after.projection.token
+            if (firstIsStale || item.base != after.publicValue) {
+                after = refusePending(after, observed, work)
+                break
+            }
+            val step = applyLive(after, requireCurrentToken = false, item.issued, item.base, item.candidate, work)
+            after = step.state
+            if (step.decision != ProjectionDecision.ACCEPT) {
+                if (step.decision == ProjectionDecision.REJECT_STALE) after = reissueCurrent(after, observed, work)
+                break
+            }
+            normalized = normalized || step.rewroteField
+            index++
+        }
+        if (index == pending.size) {
+            // Every command was accepted: the field shows what they produced
+            // (or the normalized text a rewrite just ordered).
+            after = publish(after, if (normalized) after.publicValue else observed)
+        }
+        return after
+    }
+
+    /** The field now shows [value]; the next live command must be based on it. */
+    private fun publish(current: ProjectionSessionState, value: ProjectedValue): ProjectionSessionState =
+        current.copy(
+            publicValue = value,
+            queuedValue = value,
+            absoluteSelection = current.projection.toAbsoluteSelection(value.selection, current.caretAffinity, current.absoluteSelection),
+        )
+
+    // ------------------------------------------------------------------
+    // One command
+    // ------------------------------------------------------------------
+
+    /**
+     * Compiles one command against the current projection. Only the first
+     * command of a frame and the end of a composing session have to carry the
+     * current token; later commands of the same frame legitimately carry the
+     * token an accepted edit has just replaced and are chained by their base.
+     */
+    private fun applyLive(
+        current: ProjectionSessionState,
+        requireCurrentToken: Boolean,
+        issued: ProjectionToken,
+        baseValue: ProjectedValue,
+        candidate: ProjectedValue,
+        work: Workspace,
+    ): Step {
+        if ((requireCurrentToken && issued != current.projection.token) || baseValue.text != current.projectedText) {
+            return Step(current.copy(staleCount = current.staleCount + 1), ProjectionDecision.REJECT_STALE)
+        }
+        val result = compiler.compile(
+            base = current.projection,
+            baseValue = baseValue,
+            candidate = candidate,
+            source = work.source,
+            caretAffinity = current.caretAffinity,
+            caretClamped = current.caretClamped,
+            fallback = current.absoluteSelection,
+        )
+        return when (result) {
+            is ProjectionCompileResult.SelectionOnly -> Step(
+                current.copy(absoluteSelection = result.selection, caretClamped = false),
+                ProjectionDecision.ACCEPT,
+            )
+
+            is ProjectionCompileResult.Edited -> {
+                val edit = result.plan.edit
+                // The plan is complete and verified: only now is anything emitted or assigned.
+                work.effects += ProjectionEffect.ApplySourceEdit(edit)
+                work.apply(edit, result.sourceReplacement)
+                if (result.rewriteField) work.rewrite(result.value.text, result.value.selection)
+                val delta = result.plan.projection.sourceLength - current.projection.sourceLength
+                Step(
+                    current.copy(
+                        projection = result.plan.projection,
+                        projectedText = result.value.text,
+                        absoluteSelection = result.selection,
+                        caretClamped = false,
+                        publicValue = result.value,
+                        // A deferred visibility follows the edit like every other position.
+                        pendingVisibility = current.pendingVisibility?.let {
+                            VisibleProjection.remapRanges(it, edit.start, edit.end, delta)
+                        },
+                    ),
+                    ProjectionDecision.ACCEPT,
+                    rewroteField = result.rewriteField,
+                )
+            }
+
+            is ProjectionCompileResult.Reveal -> Step(
+                revealAndReject(current, work),
+                ProjectionDecision.REVEAL_REJECT,
+            )
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Visibility
+    // ------------------------------------------------------------------
+
+    /** Refuses the commands in flight as stale and puts the field back onto the projection. */
+    private fun refusePending(
+        current: ProjectionSessionState,
+        observed: ProjectedValue,
+        work: Workspace,
+    ): ProjectionSessionState = reissueCurrent(
+        current.copy(staleCount = current.staleCount + 1),
+        observed,
+        work,
+    )
+
+    /**
+     * Writes the current projection into the field. A canonical endpoint that
+     * is no longer visible keeps the field selection, clamped to the text.
+     */
+    private fun reissueCurrent(
+        current: ProjectionSessionState,
+        observed: ProjectedValue,
+        work: Workspace,
+    ): ProjectionSessionState {
+        val projection = current.projection
+        val text = projection.visibleText(work.source)
+        val absolute = current.absoluteSelection
+        val selection = projection.toVisibleSelection(absolute, current.caretAffinity) ?: run {
+            val start = projection.sourceToVisible(absolute.start, projection.anchorAffinityOf(absolute, current.caretAffinity))
+                ?: observed.selection.start.coerceIn(0, text.length)
+            val end = projection.sourceToVisible(absolute.end, projection.caretAffinityOf(absolute, current.caretAffinity))
+                ?: observed.selection.end.coerceIn(0, text.length)
+            ProjectionSelection(start, end)
+        }
+        when {
+            text != observed.text -> work.rewrite(text, selection)
+            selection != observed.selection -> work.effects += ProjectionEffect.MoveSelection(selection)
+        }
+        return current.copy(
+            absoluteSelection = projection.toAbsoluteSelection(selection, current.caretAffinity, absolute),
+            publicValue = ProjectedValue(text, selection),
+            queuedValue = ProjectedValue(text, selection),
+        )
+    }
+
+    /**
+     * Switches to [ranges] at the next projection version and shows
+     * [selection] — the current canonical selection by default. An invisible
+     * selection is replaced by the run boundary nearest to its point, and the
+     * caret is marked clamped.
+     */
+    private fun applyVisibility(
+        current: ProjectionSessionState,
+        ranges: List<SourceRange>,
+        work: Workspace,
+        selection: ProjectionSelection? = null,
+        editCount: Long = current.projection.editCount,
+    ): ProjectionSessionState {
+        val previous = current.projection
+        val next = VisibleProjection.of(
+            previous.bufferIdentity,
+            editCount,
+            previous.projectionVersion + 1,
+            work.source.length,
+            ranges,
+        )
+        val text = next.visibleText(work.source)
+        val wanted = (selection ?: current.absoluteSelection).coerced(next.sourceLength)
+        val mapped = next.toVisibleSelection(wanted, current.caretAffinity)
+        val value: ProjectedValue
+        val canonical: ProjectionSelection
+        val clamped: Boolean
+        if (mapped != null) {
+            value = ProjectedValue(text, mapped)
+            canonical = wanted
+            clamped = false
+        } else {
+            val nearest = next.nearestBoundary(wanted.end)
+            value = ProjectedValue(text, ProjectionSelection.point(nearest.visible))
+            canonical = ProjectionSelection.point(nearest.source)
+            clamped = true
+        }
+        work.rewrite(text, value.selection)
+        return current.copy(
+            projection = next,
+            projectedText = text,
+            absoluteSelection = canonical,
+            caretClamped = clamped,
+            publicValue = value,
+            queuedValue = value,
+            reissueCount = current.reissueCount + 1,
+        )
+    }
+
+    /** Applies a visibility that was deferred during a composition — once. */
+    private fun applyPendingVisibility(
+        current: ProjectionSessionState,
+        work: Workspace,
+    ): ProjectionSessionState {
+        val pending = current.pendingVisibility ?: return current
+        return applyVisibility(current.copy(pendingVisibility = null), pending, work)
+    }
+
+    /**
+     * Ambiguous edit: what the [ProjectionRevealPolicy] names becomes visible,
+     * the canonical selection is kept and the command is dropped — the user
+     * retries on visible text. No source edit. A policy that would leave the
+     * selection hidden is overridden with a full reveal, otherwise the retry
+     * could never be accepted.
+     */
+    private fun revealAndReject(
+        current: ProjectionSessionState,
+        work: Workspace,
+    ): ProjectionSessionState {
+        val cleared = current.copy(
+            compositionBase = null,
+            pendingTransformations = emptyList(),
+            pendingVisibility = null,
+            revealRejectCount = current.revealRejectCount + 1,
+        )
+        val selection = cleared.absoluteSelection.coerced(work.source.length)
+        val ranges = revealPolicy.rangesToReveal(cleared.projection, selection)
+        val revealed = VisibleProjection.of(cleared.projection.bufferIdentity, 0L, 0L, work.source.length, ranges)
+        val showsSelection = revealed.toVisibleSelection(selection, cleared.caretAffinity) != null
+        return applyVisibility(
+            cleared,
+            if (showsSelection) ranges else ProjectionRevealPolicy.ALL.rangesToReveal(cleared.projection, selection),
+            work,
+            selection,
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // Consistency
+    // ------------------------------------------------------------------
+
+    /**
+     * The source does not match the published projection: the buffer changed
+     * without the session being told. Fail closed — drop everything in flight
+     * and rebuild the projection from the source of truth, so that no command
+     * is ever compiled against text it was not issued for.
+     */
+    private fun recover(
+        current: ProjectionSessionState,
+        work: Workspace,
+    ): ProjectionSessionState = applyVisibility(
+        current.copy(compositionBase = null, pendingTransformations = emptyList()),
+        current.projection.visibleRanges(),
+        work,
+        current.absoluteSelection,
+    )
+
+    private fun recoverIfSourceChanged(
+        current: ProjectionSessionState,
+        work: Workspace,
+    ): ProjectionSessionState =
+        if (work.source.length == current.projection.sourceLength) current else recover(current, work)
+}
