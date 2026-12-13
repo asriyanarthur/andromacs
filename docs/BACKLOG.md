@@ -25,6 +25,11 @@
 | [T-391](tasks/T-391-find-last-match-clamped-at-end.md) | **Баг:** последний матч поиска не поднимается на 10% от верха (S-043 FR-5, OQ-S066-3) | S-043/S-066 | todo |
 | [T-392](tasks/T-392-maestro-drawer-file-lookup.md) | **Harness:** детерминированный выбор файла drawer без сохранённого scroll/overscroll | S-020/S-022 | todo |
 
+> **Кандидат без номера (2026-12-13, dogfood T-387):** набор в большом файле
+> тормозит — клавиша стоит O(строк файла) из-за packed-хранилища `EditorBuffer`.
+> Замеры — [docs/11](11-performance.md) (гейт-базы, долг производительности);
+> task заводится по команде владельца.
+
 > **P-012/S-066 `accepted` 2026-12-12:** [editor-only без Outline](proposals/P-012-unified-file-buffer.md).
 > Один редактируемый Org-буфер; folding, narrowing и структурные команды — прямо
 > в редакторе. **Outline удаляется первым implementation-этапом, без fallback;
