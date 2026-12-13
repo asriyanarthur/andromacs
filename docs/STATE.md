@@ -7,7 +7,7 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-13 (M87/P-012/S-066: T-383…T-386 done, ADR-0027 accepted; T-387 done — connected 2×700/700, Maestro 34/34, ревью круг 2 PASS 0/0/0 и debug deploy в реестре; Dogfood ожидает владельца, следующая T-388; P-011/T-381…T-382 отменены; dogfood T-387 2026-12-13: дефект — набор в большом файле O(строк), замеры в [docs/11](11-performance.md), task — по команде владельца).
+> Дата последнего обновления: 2026-12-13 (M87/P-012/S-066: T-383…T-386 done, ADR-0027 accepted; T-387 done — connected 2×700/700, Maestro 34/34, ревью круг 2 PASS 0/0/0 и debug deploy в реестре; Dogfood ожидает владельца, следующая T-388; P-011/T-381…T-382 отменены; dogfood T-387 2026-12-13: дефект — набор в большом файле O(строк), заведена [T-393](tasks/T-393-large-file-typing-keystroke-path.md), старт — по команде владельца).
 
 ## Сейчас
 

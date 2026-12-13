@@ -24,11 +24,7 @@
 | [T-390](tasks/T-390-clamped-caret-input-dropped.md) | **Баг:** ввод на клампнутый caret в окне отбрасывается (решение владельца 2026-12-13 — пока как есть) | S-029/S-066/ADR-0027 | todo |
 | [T-391](tasks/T-391-find-last-match-clamped-at-end.md) | **Баг:** последний матч поиска не поднимается на 10% от верха (S-043 FR-5, OQ-S066-3) | S-043/S-066 | todo |
 | [T-392](tasks/T-392-maestro-drawer-file-lookup.md) | **Harness:** детерминированный выбор файла drawer без сохранённого scroll/overscroll | S-020/S-022 | todo |
-
-> **Кандидат без номера (2026-12-13, dogfood T-387):** набор в большом файле
-> тормозит — клавиша стоит O(строк файла) из-за packed-хранилища `EditorBuffer`.
-> Замеры — [docs/11](11-performance.md) (гейт-базы, долг производительности);
-> task заводится по команде владельца.
+| [T-393](tasks/T-393-large-file-typing-keystroke-path.md) | **Дефект dogfood:** печатание в большом файле — клавиша стоит O(строк файла); круг 1 — диагностика на телефоне, круг 2 — путь клавиши без проходов по документу | S-029/ADR-0020 | todo |
 
 > **P-012/S-066 `accepted` 2026-12-12:** [editor-only без Outline](proposals/P-012-unified-file-buffer.md).
 > Один редактируемый Org-буфер; folding, narrowing и структурные команды — прямо

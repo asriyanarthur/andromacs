@@ -1,0 +1,310 @@
+# T-393: Печатание в большом файле — диагностика на устройстве и путь клавиши без O(строк файла)
+
+- **ID:** T-393
+- **Статус:** `todo` — заведена по команде владельца 2026-12-13 («заведи задачу»);
+  жалоба и журнал — **с телефона**. Реализация не начата.
+- **Milestone:** M87 (дефект dogfood T-387; регрессия введена итерацией 3 — packed-хранилище)
+- **Связь со спецификацией:** [S-029](../specs/S-029-windowed-editor.md),
+  [ADR-0020](../adr/0020-windowed-editor.md) («keystroke пропорционален окну»),
+  [ADR-0027](../adr/0027-editor-only-visible-projection.md),
+  [ADR-0014](../adr/0014-performance-as-a-product-goal.md) (эмулятор — «где»,
+  устройство — «сколько»), [docs/11](../11-performance.md) (NFR-08, гейт-базы, долг).
+- **Обоснование выбора движка:** `не применимо` — внутреннее представление буфера и
+  путь клавиши; Org-семантику и движок не затрагивает (R-ENGINE).
+
+## Контекст
+
+Жалоба владельца 2026-12-13 на сборку T-387 из [реестра](../history/deployments.md):
+на телефоне в `home.org` (10 831 строка, 402 КиБ, без строки `#+TODO:`) «очень
+тормозит печатание».
+
+**Что доказано (R-EVIDENCE).** Журнал телефона локализует поверхность: редактор,
+окно 400 строк / 17 319 байт, пересчёт подсветки 13–43 мс. Механизм он не показывает:
+IME-ввод не пишется в журнал, `perf.editor.highlight` — 1 запись на 20 пересчётов.
+Механизм найден на эмуляторе на той же сборке — это «где», не «сколько» на телефоне.
+
+**Замеры эмулятора** (headless `andromacs_test`, host GPU, время кадров
+`FrameMetrics` за 14 коммитов `performTextInput`; числа и метод —
+[docs/11](../11-performance.md), гейт-базы):
+
+| Файл | Поле | Мс на клавишу | Мусор на клавишу |
+|---|---|---|---|
+| мелкий, 360 строк × ~40 Б | 15,7 тыс. знаков | **52** | 8,5 МиБ |
+| как `home.org`: 10,8 тыс. строк × ~40 Б | 17,3 тыс. знаков | **216** | 24 МиБ, 1 GC/клавишу |
+| контроль, одно окно 65 КиБ: 1 000 / 2 300 / 10 000 строк | 65,5 тыс. знаков | 117 / 213 / 622 | 11 / 17 / 38 МиБ |
+
+Клавиша стоит O(строк файла) при одном и том же окне: ~50 мкс и ~2,7 КиБ на строку. Около трёх четвертей этого —
+регрессия T-387; четверть — старая база (переразметка поля окна, она же у мелкого
+файла; вне задачи, строка долга в docs/11).
+
+**Механизм.** `PackedLineList` (`EditorBuffer.kt`, порог 1024 строки) держит строки
+одной строкой: `lines[i]` аллоцирует подстроку и сканирует до 8 `indexOf('\n')`.
+Без аллокаций переведены только `isDirty`, `maxLineBytes` и сериализация. Путь
+клавиши по-прежнему идёт обычными циклами по всему документу — один проход на
+эмуляторе ≈ 15 мс + 1 МиБ на 10,8 тыс. строк:
+
+| Проход | Где | Было (plain-список) → стало |
+|---|---|---|
+| `replaceRanges` + проверка конструктора | `EditorBuffer.kt:692–843`, `:70` | 2 мс → 50 мс, 6 МиБ |
+| `lineStarts()` — пересборка индекса | `EditorWindowDocument.kt:76–89`, `:30`, `:32` | 0,16 мс → 15 мс |
+| `lineOfAbsoluteOffset` ×2 | `EditorViewModel.kt:2260` (из `onProjectionEdit` `:964`) | ~0 → до 15 мс |
+| `findLineStarts` | `EditorScreen.kt:1925` | ~0 → ~15 мс (не мерился отдельно) |
+| `effectiveTodoKeywords` | `EditorScreen.kt:1189` | 10 → 26 мс (Default) |
+
+JVM, реальный `home.org` (`EditorLargeFileProbeTest`, было → стало): `replaceLine`
+0,2 → 2,3 мс; `history.record ×100` 60 → 372 мс; 40 снапшотов undo 3,4 → 41 МиБ.
+Старый шов T-156 (`textBuildCount`) следит только за `text()` и это пропустил.
+
+**Текущие сниппеты.**
+
+```kotlin
+// EditorBuffer.kt:996, 981 — PackedLineList
+override fun get(index: Int): String = content.substring(contentStart(index), contentEnd(index))
+fun contentStart(index: Int): Int { var result = checkpoints[index / CHECKPOINT_STRIDE]
+    repeat(index % CHECKPOINT_STRIDE) { result = content.indexOf('\n', result) + 1 }; return result }
+// :70 — на каждый новый буфер
+require(this.lines.none { line -> line.contains('\n') })
+// :709, :782, :812 — replaceRanges
+for (index in lines.indices) { starts[index] = acc; acc += lines[index].length + 1 }
+while (cursor < sl) { newTexts += lines[cursor]; sources += cursor; cursor++ }
+while (cursor < lines.size) { newTexts += lines[cursor]; sources += cursor; cursor++ }
+```
+
+```kotlin
+// EditorWindowDocument.kt:83, :30/:32
+offset += buffer.lines[line].length + 1
+override fun lineCharLength(line: Int): Int = buffer.lines[line].length
+override fun lineByteLength(line: Int): Int = utf8Length(buffer.lines[line])
+// EditorViewModel.kt:2262 — «O(lines) — M-x команды редки, не клавиши»; с T-387 — 2× на клавишу
+for (index in 0 until buffer.lineCount) { val length = buffer[index].length; … }
+// EditorScreen.kt:1190, :1928
+for (index in 0 until buffer.lineCount) { val set = OrgTodoKeywords.keywordSetFromLine(buffer[index]); … }
+val findLineStarts = remember(buffer) { IntArray(buffer.lineCount + 1).also { starts -> … acc += buffer[index].length + 1 … } }
+```
+
+## Описание работы
+
+Задача идёт **двумя кругами**: жалоба с физического устройства, а журнал
+механизм не локализует — по R-EVIDENCE фикс не начинается раньше доказательства.
+
+### Круг 1 — диагностика на телефоне (до фикса)
+
+1. `perf.editor.keystroke` — Timing-запись в `StateVisibleProjectionAdapter.sync()`
+   для каждого 5-го наблюдения, применившего правку источника
+   (`ProjectionEffect.ApplySourceEdit`). `duration` — весь sync; атрибуты: `lines`
+   (строк в буфере после правки), `window_lines` (строк в тексте поля), `edit_ms`
+   (время внутри `host.applySourceEdit`/`applyFanOut`), `composing` (правка
+   завершила композицию). Попадает в сводку «Производительность» диагностики.
+2. `perf.editor.compose` — то же для каждого 5-го наблюдения с композицией и без
+   правки источника: `duration`, `lines`, `window_lines`.
+3. `perf.editor.frames` — Event-запись в момент записи п.1 с кадрами с предыдущей
+   такой записи: `frames`, `frame_ms` (сумма `TOTAL_DURATION`), `frame_max_ms`.
+   Источник — `Window.OnFrameMetricsAvailableListener` (minSdk 26), живёт, пока
+   открыт маршрут редактора; `FIRST_DRAW_FRAME` не считается. Период выборки —
+   именованная константа (прецедент `HIGHLIGHT_MEASURE_EVERY`).
+4. Деплой → журнал телефона по чек-листу круга 1 → числа в § «Замеры» и docs/11.
+5. Решение о фокусе круга 2 записывается здесь: (a) `edit_ms`/`duration` растут с
+   `lines` или составляют заметную долю кадра → круг 2 как описан; (b) доминируют
+   кадры при малом sync → поле окна, фокус круга 2 пересматривается с владельцем.
+
+### Круг 2 — путь клавиши без проходов по всему документу
+
+Рекомендация (не предписание; вариант хранения — за исполнителем при выполнении
+AC и memory-guard'ов, сомнение в представлении буфера — R-ARCH):
+
+1. `EditorBuffer`: доступ к строкам без материализации (длины, символ, UTF-8 длина,
+   append), индекс начал строк одним линейным проходом по `content` с кэшем на
+   экземпляре; тестовый шов-счётчик материализаций `PackedLineList.get`
+   (прецедент `textBuildCount`, T-156).
+2. `replaceRanges` (и `replaceRange` через того же строителя): нетронутые строки
+   копируются диапазонами `content`, материализуется только отредактированный
+   блок; проверка инварианта для packed-содержимого — без построчного `get`.
+3. `BufferWindowDocument` (пересборка `lineStarts`, `lineCharLength`,
+   `lineByteLength`) и `lineOfAbsoluteOffset` (двоичный поиск) — через п.1.
+4. `findLineStarts` — через индекс п.1.
+5. `effectiveTodoKeywords`: инкрементально — пересчитывается, только если правка
+   затронула строку известной директивы или затронутые строки содержат директиву;
+   семантика T-232 (первая `#+TODO:`/`#+SEQ_TODO:`/`#+TYP_TODO:` выигрывает)
+   сохраняется.
+6. `EditorStatus.lineOfOffset` (`EditorStatus.kt:44`) — та же замена
+   (undo/redo/M-x: O(строк курсора)).
+
+## Acceptance criteria
+
+Круг 1:
+
+- AC-1: Записи `perf.editor.keystroke`, `perf.editor.compose`, `perf.editor.frames`
+  существуют с атрибутами из § «Круг 1»; не более одной записи keystroke/frames на
+  5 правок и одной compose на 5 наблюдений с композицией.
+- AC-2: Поведение не меняется: существующие JVM и instrumented тесты адаптера и
+  real IME (`StateVisibleProjectionAdapterTest`, `EditorStateProjectionImeTest`)
+  зелёные без правок ожиданий.
+- AC-3: Тесты записей: JVM (`StateVisibleProjectionAdapterTest` + `FakeHost`) —
+  5 синков с правкой → 1 запись с `lines`/`edit_ms`; sync только с композицией →
+  `perf.editor.compose`; instrumented — после 20 `performTextInput` в
+  `AppLog.log.recentRecords()` ≥ 3 `perf.editor.keystroke` и ≥ 1 `perf.editor.frames`.
+- AC-4: Деплой; журнал телефона по чек-листу круга 1 записан в § «Замеры» и
+  docs/11; решение о фокусе круга 2 записано.
+
+Круг 2:
+
+- AC-5: Сценарный страж (JVM, `:app`, реальный VM + `BufferWindowDocument` +
+  `EditWindowController`, буфер ≥ 1024 строк): после загрузки — 20 клавиш (буква,
+  Backspace, Enter, замена выделения), undo, redo, yank, движение курсора со сдвигом
+  окна — не более 16 материализованных строк на команду (сегодня ≥ 54 000 на клавишу
+  без учёта подсветки).
+- AC-6: Стражи экрана: `effectiveTodoKeywords` после правки равен полному пересчёту
+  и читает ≤ 16 строк — формы: директива выше/ниже/в месте правки, добавлена,
+  удалена, `#+SEQ_TODO`, пустая директива, буфер без директивы; индекс
+  `findLineStarts`/`lineOfOffset` — 0 материализаций.
+- AC-7: Мутационный контроль AC-5/AC-6: возврат старого цикла в `replaceRanges`,
+  в `lineStarts`, в `lineOfAbsoluteOffset`, полный перескан `effectiveTodoKeywords`
+  — каждый даёт RED.
+- AC-8: Аллокации (`ThreadMXBean`): одна `replaceRanges` (1 символ) на документе
+  460 КиБ знаков ≤ 3 МиБ и не растёт с числом строк при том же объёме (1 100 строк
+  × 420 Б против 10 800 × 43 Б — отношение ≤ 1,25). Сегодня 6 МиБ, из них ~3 МиБ —
+  построчные объекты.
+- AC-9: Байт-в-байт: все тесты `:core:editor` и `:app` JVM зелёные; новый
+  дифференциальный тест — одна последовательность правок (буква, Backspace, Enter,
+  вставка региона, замена, undo) на документе 1000 строк (plain-список) и на нём же
+  с 100 строками-заполнителями (packed): общая часть `toBytes()` равна; формы —
+  CRLF, смешанные окончания, BOM, без финальной LF, правка на виртуальном конце.
+- AC-10: Гейт-проба (эмулятор, постоянный instrumented `EditorTypingPerfProbeTest`,
+  `FrameMetrics`): home-подобный файл 10,8 тыс. строк ≤ 90 мс/клавишу (сегодня 216;
+  мелкий файл — 52); в одном окне 65 КиБ 2 300 против 10 000 строк — различие
+  ≤ 25 % (сейчас ×2,9). Числа — в docs/11, ассерты пробы — только корректность.
+- AC-11: Memory-guard'ы T-387 (`EditorStateProjectionMemoryTest`: normal 400 КиБ и
+  ≥ 1 МиБ PASS, leak-mutation RED) зелёные без послабления порогов.
+- AC-12: docs/11: бюджет «набор текста» (проект: клавиша не зависит от размера
+  файла; на устройстве — NFR-08 ≤ 100 мс; утверждает владелец), обновлённые
+  гейт-базы, строка долга закрыта или остаток записан явно.
+- AC-13: Телефон: набор в `home.org` не отличим от мелкого файла — чек-лист круга 2,
+  журнал с `perf.editor.keystroke` в § «Замеры».
+
+## Запреты
+
+- Не менять публичный контракт `EditorBuffer` (`lines: List<String>`, `get`) и
+  представление буферов < 1024 строк; меняются только горячие проходы.
+- Не включать T-390/T-391 и folding/sparse T-388.
+- Не рефакторить холодные проходы (перечисление класса ниже) и не оптимизировать
+  поле окна (переразметка 400 строк на клавишу — отдельная задача по команде).
+- Не менять структурное разделение снапшотов undo (41 МиБ на 40 снапшотов
+  `home.org` — память T-387-guard пропускает; вопрос владельца, вне задачи).
+- Семантика `replaceRanges` ADR-0025 §3 (разделители нетронутых строк, BOM, смешанные
+  окончания, финальная LF — побайтно) и инварианты T-335 (layout covers offset)
+  не трогаются. Смена представления с контрактом ADR-0020/0025 — только через R-ARCH.
+
+**Класс «материализующий проход по документу» — все формы.** Горячие (закрыть):
+`EditorBuffer.init` (`:70`), `replaceRanges`, `replaceRange`, `lineStarts`/
+`lineCharLength`/`lineByteLength`, `lineOfAbsoluteOffset`, `findLineStarts`,
+`effectiveTodoKeywords`, `EditorStatus.lineOfOffset`. Тёплые — осознанный остаток,
+записать в docs/11 одной строкой: `OccurEditState.kt:290–306` (commit в
+occur-edit), `EditorViewModel.replaceCorpus` (`:1806`, query-replace в сужении),
+`EditorScreen.kt:1911/1920` (поиск в сужении). Холодные — разрешены: таблицы
+(`OrgTable.kt`, `EditorViewModel.kt:1123–1213`), M-x по заголовкам
+(`EditorViewModel.kt:1285–1580`, `effectiveMxKeywords` `:2271`), `ClockEngine.kt:154`,
+`MirrorClockRepository.kt:126`, `shownRanges`/`lineStartOffset(buffer, …)`
+(`EditorScreen.kt:1354`, `:4073` — поле без владельца), `withEditableText`/
+`sameEditableText`, `range()`.
+
+## Необходимые тесты
+
+- `:core:editor`: `EditorBufferPackedKeystrokeTest` (шов-счётчик, AC-8,
+  дифференциальный AC-9, порог 1024 — 1000/1100 строк), обновлённые числа
+  `EditorLargeFileProbeTest` (в docs/11).
+- `:app` JVM: `EditorViewModelPackedKeystrokeTest` (AC-5),
+  `EffectiveTodoKeywordsTest` (AC-6, функция становится `internal`),
+  расширение `StateVisibleProjectionAdapterTest` (AC-3), `EditorProjectionHostTest`.
+- Instrumented: `EditorTypingPerfProbeTest` (AC-10), записи в
+  `EditorStateProjectionImeTest` (real IME — composition), memory-guard'ы (AC-11).
+- Мутационный контроль — AC-7.
+
+## Проверка
+
+```bash
+. scripts/env.sh
+./gradlew :core:editor:test
+./gradlew :app:testDebugUnitTest --tests "com.example.andromacs.feature.editor.*"
+scripts/avd.sh start
+./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.example.andromacs.feature.editor.EditorTypingPerfProbeTest,com.example.andromacs.feature.editor.EditorStateProjectionMemoryTest,com.example.andromacs.feature.editor.EditorStateProjectionImeTest
+scripts/check.sh            # гейт
+scripts/connected-shard.sh  # полный connected — на гейте круга 2
+scripts/avd.sh stop
+```
+
+Независимое ревью (R-REVIEW-IND) — на закрытии круга 2; отчёт в `docs/reviews/`.
+
+## Dogfood-чек-лист
+
+Круг 1 (телефон, диагностическая сборка; ввод не меняется):
+
+1. Открыть `home.org`, курсор в начало, набрать без пауз ~80 знаков обычным
+   способом → поведение прежнее, в «Диагностике» есть `perf.editor.keystroke`.
+2. Прокрутить примерно к середине файла, повторить ~80 знаков → записи есть;
+   отметить, отличается ли отклик от п.1.
+3. То же ~80 знаков в мелком файле → записи есть (база телефона).
+4. «Скопировать диагностику» и прислать (AC-4).
+
+Круг 2 (телефон, сборка фикса):
+
+1. `home.org`: набрать подряд строку из 40+ знаков → каждый знак появляется сразу,
+   ввод не «накапливается хвостом» (AC-10/AC-13).
+2. То же в середине файла → так же, без задержки (AC-5).
+3. То же в мелком файле → разницы с `home.org` нет (AC-10).
+4. Backspace, Enter, undo, redo, yank → без задержек (AC-5).
+5. `C-x C-s` → в истории версий меняются только строки, которые правили;
+   окончания строк и BOM файла как были (AC-9).
+6. Прислать диагностику с `perf.editor.keystroke` (AC-13).
+
+## Риски
+
+- Packed- и plain-пути расходятся у порога 1024 строк → дифференциальный тест AC-9.
+- Копия `content` на клавишу — ~2 МиБ мусора на 460 КиБ знаков (в 3 раза меньше
+  сегодняшнего, не зависит от строк); при более крупном файле растёт с объёмом →
+  AC-8, числа — в docs/11.
+- Инкрементальный `effectiveTodoKeywords` теряет директиву → AC-6 перечисляет
+  формы, свойство «равен полному пересчёту».
+- Круг 1 не подтвердит механизм на телефоне (например, доминируют кадры при
+  композиции) → не латать: фокус круга 2 пересматривается с владельцем (п.5 круга 1).
+- Memory-guard'ы T-387 чувствительны к retained heap → AC-11 без послабления.
+
+## Зависимости
+
+- От: T-387 (источник), T-156 (шов `textBuildCount`), T-150 (замеры), ADR-0020.
+- На: рекомендуется **до T-388** — folding/sparse строится на тех же проходах
+  (`visibleRanges`, смена буфера) и не должен добавлять новых; порядок — за владельцем.
+
+## Оценка сложности
+
+M (1–2 дня): круг 1 — полдня с деплоем; круг 2 — день с гейтом и ревью.
+
+## Затронутые файлы
+
+- `core/editor/src/main/java/com/example/andromacs/core/editor/EditorBuffer.kt`
+- `app/src/main/java/com/example/andromacs/feature/editor/`: `EditorWindowDocument.kt`,
+  `EditorViewModel.kt`, `EditorScreen.kt`, `EditorStatus.kt`,
+  `StateVisibleProjectionAdapter.kt`
+- тесты — по § «Необходимые тесты»; `docs/11-performance.md`, этот файл.
+
+## Замеры
+
+| Дата | Устройство | Что | Результат |
+|---|---|---|---|
+| 2026-12-13 | эмулятор, сборка T-387 (до фикса) | клавиша, `FrameMetrics`, 14 коммитов | мелкий 360 строк — 52 мс, 8,5 МиБ; home-подобный 10,8 тыс. — 216 мс, 24 МиБ; окно 65 КиБ: 1 000 / 2 300 / 10 000 строк — 117 / 213 / 622 мс |
+| 2026-12-13 | эмулятор, тот же зонд | один проход, 10,8 тыс. строк | `replaceRanges` 50 мс / 6 МиБ; `lineStarts` 15 мс; `lineOfAbsoluteOffset`×2 15 мс; `effectiveTodoKeywords` 26 мс; plain-список — 2 / 0,16 / ~0 / 10 мс |
+| 2026-12-13 | телефон владельца | журнал до фикса | клавиша не измерена (записи нет): окно 400 строк / 17 319 Б, подсветка 13–43 мс, `editor.load` 223 мс |
+| — | телефон | круг 1 (AC-4) | ожидается |
+| — | телефон / эмулятор | после фикса (AC-10/AC-13) | ожидается |
+
+## Точка возобновления
+
+Задача заведена 2026-12-13, реализация не начата, дерево чистое. Начать с круга 1
+(диагностика, п.1–3 § «Описание работы») после команды владельца на старт.
+Временные пробы, которыми получены числа эмулятора, в git не попадали; постоянная —
+`EditorTypingPerfProbeTest` (AC-10).
+
+## История изменений
+
+| Дата | Что изменилось |
+|---|---|
+| 2026-12-13 | Создано по команде владельца («заведи задачу»); лог — с телефона |
