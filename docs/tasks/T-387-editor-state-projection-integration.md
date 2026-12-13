@@ -109,6 +109,8 @@ projection не переносится.
 
 [OQ-S066-2]: ../OPEN-QUESTIONS.md
 [OQ-S066-1]: ../OPEN-QUESTIONS.md
+[T-390]: T-390-clamped-caret-input-dropped.md
+[T-391]: T-391-find-last-match-clamped-at-end.md
 
 ## План интеграции (договор реализации, 2026-12-13)
 
@@ -331,8 +333,10 @@ M01–M14 (числа — «История изменений»); APK не вы�
 (гейт: полный Maestro, R-REVIEW-IND, деплой). Открыты: [OQ-S066-1],
 [OQ-S066-2] (дополнен оконным случаем), [OQ-S066-3] (дефолт B применён:
 последний матч find клампится краем — тест T-262 переписан под дефолт,
-Maestro-флоу 102 под дефолт не перепроверялся). Любой No-Go интеграции
-исправляется fix-forward; Outline/B/C не восстанавливаются.
+Maestro-флоу 102 под дефолт не перепроверялся). По решению владельца
+2026-12-13 оба изменившихся поведения остаются как есть и зафиксированы как
+баги: [T-390] (ввод на клампнутый caret) и [T-391] (последний матч find). Любой
+No-Go интеграции исправляется fix-forward; Outline/B/C не восстанавливаются.
 
 ## История изменений
 
@@ -344,3 +348,4 @@ Maestro-флоу 102 под дефолт не перепроверялся). Л�
 | 2026-12-13 | Итерация 1 (primary — модель основной сессии, GLM-5.4): `ProjectedEditSession(initialEditCount)` и `ApplySourceEdit.selectionBefore` — `b52e1e1f`; `StateVisibleProjectionAdapter`, `EditorProjectionHost`, `onProjectionEdit`/`projectionFanOut`/`projectionVisibleRanges`/`projectionReveal` — `477157f4`. Новые JVM-классы: `EditorViewModelProjectionEditTest` 18, `StateVisibleProjectionAdapterTest` 16, `EditorProjectionHostTest` 11, `ProjectedEditSessionInitialEditCountTest` 4. `:app:testDebugUnitTest` 1391/1391, `:core:editor:test` 647/647 (`build/T-387-iter1-jvm.log`), `check.sh` SUCCESS (`build/T-387-iter1-check.log`), мутационный контроль 12/12 (`build/mutation-t387/summary-iter1.log`). Production-поле не переключено, APK не деплоился. Отличие от прежнего пути: в оконных и суженных углах байты теперь Emacs-exact (`replaceRanges`), а не построчная замена окна — закреплено тестами (Backspace, склеивающий слитую строку, не восстанавливает перенос) |
 | 2026-12-13 | Шаг 0 итерации 2 (primary — модель основной сессии, GLM-5.4): зонды на эмуляторе — `EditorStateProjectionTest` 8/8 (composition tentative и публичное завершение, finish = одна правка + cancel, отложенная видимость, эхо IME двух видов, `SetText` через transformation, внутренний скролл со статичным отступом `decorator`, truncate-lines), мутации C01–C04 4/4 — `3d509784`; открыт OQ-S066-3 (отступ `decorator` статичен — нижний отступ find-панели S-043 FR-5 не воспроизводится; дефолт B) |
 | 2026-12-13 | Итерация 2 — переключение поля (primary — модель основной сессии, GLM-5.4): `EditorScreen` на `BasicTextField(TextFieldState, inputTransformation, outputTransformation, scrollState, decorator)`; legacy `TextFieldValue`-путь, `imeResyncTick`, очередь IME-эха экрана, `OrgHighlightTransformation`/`FindOverlayTransformation` удалены; добавлены `EditorOutputTransformation`, `FieldHost`, `StandaloneProjectionHost`, `DeferredCommand`, `ScrollCommand`. Адаптер: `origin`/`visibleRanges`/`caretClamped`/`editSource`, `anchorToOwner`. Проверки: JVM 2040/2040 (`:app:testDebugUnitTest` 1393, `:core:editor:test` 647; `build/T-387-iter2-jvm-final.log`), `check.sh` SUCCESS (`build/T-387-iter2-check.log`), instrumented 263/263 — 15 классов редактора + `BufferDrawerFlowTest`, `FileDrawerTest`, `OccurScreenTest`, `KeysReviewReproTest`, `SharedKillRingFlowTest` (`build/T-387-iter2-instr-10.log`), Maestro smoke `00,30,30a` PASS (`build/T-387-iter2-maestro-smoke.log`; остальное — гейт итерации 4), visual light/dark прочитаны (`build/visual-sanity/T-387-iter2/`), мутации M01–M12 12/12 (`build/mutation-t387/summary-iter2.log`) + новые M13/M14 (`summary-iter2-new.log`). Тесты, переписанные под новые факты: `EditorWindowedScrollTest` (набор на клампнутый caret — reveal+reject, AC-4; прежний T-376 «набор идёт в каретку поля» = перенаправление), `EditorFindReplaceTest` (последний матч — дефолт B OQ-S066-3; тест переименован), `EditorTouchSelectionTest`/база (координаты касания), `EditorWindowedNarrowedTest` (layout читается на UI-потоке: с потока теста в `waitUntil` падало measure поля), `EditorProjectionHostTest` (отказ — не отчёт: регион жив; курсор после reveal — истинный), `StateVisibleProjectionAdapterTest` (FakeHost хранит отчёты; +тест возврата окна), `EditorOutputTransformationTest` вместо `OrgHighlightTransformationTest`. M01 выжил после `anchorToOwner` (отчёт стал идемпотентным по значениям) — страж усилен ассертом «регион переживает отказ». APK не деплоился |
+| 2026-12-13 | Решение владельца по двум изменившимся поведениям итерации 2: оставить как есть, зафиксировать как баги — [T-390](T-390-clamped-caret-input-dropped.md) (ввод на клампнутый caret отбрасывается; варианты A/B/C) и [T-391](T-391-find-last-match-clamped-at-end.md) (последний матч поиска не на 10% от верха; дефолт B OQ-S066-3). OQ, шапки S-029/S-043, BACKLOG обновлены |
