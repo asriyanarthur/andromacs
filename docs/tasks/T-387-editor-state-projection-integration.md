@@ -1,7 +1,7 @@
 # T-387: State VisibleProjection в существующем Editor
 
 - **ID:** T-387
-- **Статус:** `in-progress` (2026-12-13, итерация 1)
+- **Статус:** `in-progress` (2026-12-13, итерация 2)
 - **Milestone:** M87 (S-066, этап 4a)
 - **Спека/ADR:** [S-066](../specs/S-066-editor-only-org-buffer.md),
   [ADR-0027](../adr/0027-editor-only-visible-projection.md)
@@ -29,7 +29,9 @@ projection не переносится.
 - `app/src/main/java/com/example/andromacs/feature/editor/EditorScreen.kt`,
   `EditorViewModel.kt`.
 - Новый узкий `app/src/main/java/com/example/andromacs/feature/editor/StateVisibleProjectionAdapter.kt`
-  и его хост реальной VM `EditorProjectionHost.kt` (добавлен в итерации 1).
+  и его хост реальной VM `EditorProjectionHost.kt` (добавлены в итерации 1).
+- Итерация 2: `EditorOutputTransformation.kt` (заменил `OrgHighlightTransformation`
+  и `FindOverlayTransformation` — у State-поля нет `VisualTransformation`).
 - JVM: `app/src/test/.../EditorViewModelWindowScrollTest.kt`, `EditorViewModelTest.kt`;
   новые (итерация 1): `StateVisibleProjectionAdapterTest.kt`,
   `EditorProjectionHostTest.kt`, `EditorViewModelProjectionEditTest.kt`.
@@ -106,6 +108,7 @@ projection не переносится.
   проверка на устройстве).
 
 [OQ-S066-2]: ../OPEN-QUESTIONS.md
+[OQ-S066-1]: ../OPEN-QUESTIONS.md
 
 ## План интеграции (договор реализации, 2026-12-13)
 
@@ -150,7 +153,9 @@ handoff-коммитом. Feature-toggle нет: поле переключает
    - Не проверено на JVM (нужен real IME — итерации 2–3): composition-пути
      адаптера (`finishComposition`, `cancelComposition`, отложенная видимость).
 2. **Переключение поля** `EditorScreen` на public
-   `BasicTextField(TextFieldState, scrollState=…)` без внешнего `verticalScroll`.
+   `BasicTextField(TextFieldState, scrollState=…)` без внешнего `verticalScroll`
+   — **выполнено 2026-12-13** (см. «Как переключено» ниже); feature-toggle нет,
+   legacy `TextFieldValue`-путь удалён.
 
    **Шаг 0 — зонды на эмуляторе** — выполнено 2026-12-13 (`3d509784`):
    `EditorStateProjectionTest` 8/8 на `andromacs_test` (API 35, Compose 1.10.2),
@@ -180,7 +185,60 @@ handoff-коммитом. Feature-toggle нет: поле переключает
      real IME composition завершается «между кадрами», асинхронный наблюдатель
      даёт гонку.
 
-   **Точки в `EditorScreen.kt`** (номера строк на `477157f4`):
+    **Как переключено (итерация 2, факты для ревью гейта):**
+    - `EditorScreen`/`EditorContent` получают `projection: StateProjectionHost?`
+      (route — `EditorProjectionHost(viewModel)`; `null` в прямых вызовах и
+      preview — `StandaloneProjectionHost`: поле правит собственную копию буфера,
+      показывает срез, который прежде собирался из props). Колбэки экрана
+      `onTextChanged`/`onWindowTextChanged`/`onSelectionChanged` удалены вместе с
+      проводкой в route: единственный write-path поля — `onProjectionEdit`,
+      отчёт выборки — через хост. Методы VM `onTextChanged`/`onWindowTextChanged`
+      не тронуты (JVM-тесты).
+    - `FieldHost` (обёртка хоста в экране): выборка, выбранная полем, сбрасывает
+      маркер scroll-сдвига (T-376 m-1) и возвращает доводку каретки.
+    - Наблюдатель — `snapshotFlow { field.observation }` → `field.sync()`; перед
+      чтением point команды вызывают `field.sync()` (`absoluteCursorOffset`).
+      Команды, приходящие IME-коммитом (`M-s`-префикс, хорды ЙЦУКЕН, RET в mc),
+      разбирает `field.commandInterceptor` (`consumeImeCommit`); исполняются
+      после наблюдения отменённой команды — внутри transformation поле занято.
+    - Синк-эффект (буфер/окно/сужение/selectionRequest/composition) →
+      `field.syncVm(selection?)`; откладывание оконного сдвига при композиции
+      (`shouldApplyWindowedSync`, `pendingWindowSync`) сохранено.
+    - Подсветка: `EditorOutputTransformation` (`OutputTransformation` поля) —
+      только стили: faces, find, текущий матч replace. JVM-тест — `stylesFor`
+      (буфер `OutputTransformation` на plain JVM не создать).
+    - Внутренний скролл поля сам доводит каретку до видимости при каждой смене
+      текста/выборки (`TextFieldCoreModifier`). При scroll-driven сдвиге это
+      дёргало бы вьюпорт обратно: на время этого сдвига курсор поля
+      `Color.Unspecified` (`caretFollowSuspended`: выставляет коллектор на
+      отчёте, снимают синк-эффект не-scroll-driven, команда поля, выборка
+      пользователя, `showSelection`).
+    - Исполнитель скроллов (`scrollCommands`) теперь принимает `By(delta)` и
+      `CaretIntoView` (считается в свою очередь, после более ранних скроллов);
+      «покой» (`settleScroll`) фиксируется, только когда очередь пуста и нет
+      отложенного caret/anchor — иначе коллектор сообщал переходное положение
+      окна как прокрутку, и VM сдвигала окно лишним чанком (ратчет 0→600,
+      поймано на `EditorMultiCursorWindowedTest`).
+    - Коллектор не считает прокруткой смещение, пришедшее вместе со сменой
+      каретки (`scrollRestSelection`): это поле ведёт свой курсор.
+    - Отступы — статичный `decorator` (16 dp); нижний отступ find-панели
+      убран — дефолт B по [OQ-S066-3], доводка find/replace стала однократной
+      (повтор возвращал бы вьюпорт к матчу на каждой правке).
+    - Координаты: узел `editor-text` теперь покрывает и отступы; тап по
+      planning-дате переводит координаты касания с учётом внутреннего скролла;
+      тесты — через `fieldTouchPosition` (база).
+    - Semantics: внутренний скролл State-поля не публикует
+      `VerticalScrollAxisRange` — узел не «scrollable» для TalkBack/autofill;
+      экран публикует его сам (`scrollState`).
+    - `onTextLayout` State-поля вызывается во время measure текущего текста:
+      отставание layout на кадр (T-335) ушло; guard'ы остались как дешёвые
+      инварианты.
+    - Адаптер: клампнутый caret — это граница, а не point. После reveal и при
+      повторном сдвиге уже клампнутого курсора каноническая выборка снова
+      берётся у владельца (`anchorToOwner`) — иначе окно, вернувшееся через
+      курсор, оставляло его на прежней границе, а reveal показывал край окна.
+
+    **Устаревшая карта точек** (номера строк на `477157f4`, до переключения):
    - 94 чтения `fieldValue` → `field.text`/`textLength`/`selection`/`composition`;
    - 8 записей: синк-эффект 2397/2462 → `field.syncVm(request)`; `onValueChange`
      3502/3518/3527/3546 → transformation + `commandInterceptor`; DatePicker
@@ -264,12 +322,17 @@ parser-per-keystroke, полного source в semantics и соседнего �
 
 ## Точка возобновления
 
-Итерация 1 закрыта (адаптер, вход VM, JVM-тесты) и шаг 0 итерации 2 закрыт
-(зонды на эмуляторе: `EditorStateProjectionTest` 8/8, мутации C01–C04 4/4);
-дерево зелёное, поле не переключено, APK не выпускался. **Продолжать с
-переключения `EditorScreen.kt`** — точки перечислены в пункте 2 плана
-интеграции; открыт [OQ-S066-3] (нижний отступ find-панели, дефолт B). Любой
-No-Go интеграции исправляется fix-forward; Outline/B/C не восстанавливаются.
+Итерация 2 закрыта: поле `EditorScreen` переключено на State-based
+`BasicTextField` (п. 2 плана, «Как переключено»); дерево зелёное — JVM,
+`check.sh`, instrumented (классы редактора и проходящие через него), мутации
+M01–M14 (числа — «История изменений»); APK не выпускался. **Продолжать с
+итерации 3**: `EditorStateProjectionImeTest` (real IME),
+`EditorStateProjectionMemoryTest`, именованные guards; затем итерация 4
+(гейт: полный Maestro, R-REVIEW-IND, деплой). Открыты: [OQ-S066-1],
+[OQ-S066-2] (дополнен оконным случаем), [OQ-S066-3] (дефолт B применён:
+последний матч find клампится краем — тест T-262 переписан под дефолт,
+Maestro-флоу 102 под дефолт не перепроверялся). Любой No-Go интеграции
+исправляется fix-forward; Outline/B/C не восстанавливаются.
 
 ## История изменений
 
@@ -280,3 +343,4 @@ No-Go интеграции исправляется fix-forward; Outline/B/C н�
 | 2026-12-13 | T-386 закрыт (ревью круга 6 PASS 0/0/0) — старт T-387 разрешён; в «Вход из T-386» добавлен предел selection-only команды после нормализующей (решение владельца, OQ-S066-1) |
 | 2026-12-13 | Итерация 1 (primary — модель основной сессии, GLM-5.4): `ProjectedEditSession(initialEditCount)` и `ApplySourceEdit.selectionBefore` — `b52e1e1f`; `StateVisibleProjectionAdapter`, `EditorProjectionHost`, `onProjectionEdit`/`projectionFanOut`/`projectionVisibleRanges`/`projectionReveal` — `477157f4`. Новые JVM-классы: `EditorViewModelProjectionEditTest` 18, `StateVisibleProjectionAdapterTest` 16, `EditorProjectionHostTest` 11, `ProjectedEditSessionInitialEditCountTest` 4. `:app:testDebugUnitTest` 1391/1391, `:core:editor:test` 647/647 (`build/T-387-iter1-jvm.log`), `check.sh` SUCCESS (`build/T-387-iter1-check.log`), мутационный контроль 12/12 (`build/mutation-t387/summary-iter1.log`). Production-поле не переключено, APK не деплоился. Отличие от прежнего пути: в оконных и суженных углах байты теперь Emacs-exact (`replaceRanges`), а не построчная замена окна — закреплено тестами (Backspace, склеивающий слитую строку, не восстанавливает перенос) |
 | 2026-12-13 | Шаг 0 итерации 2 (primary — модель основной сессии, GLM-5.4): зонды на эмуляторе — `EditorStateProjectionTest` 8/8 (composition tentative и публичное завершение, finish = одна правка + cancel, отложенная видимость, эхо IME двух видов, `SetText` через transformation, внутренний скролл со статичным отступом `decorator`, truncate-lines), мутации C01–C04 4/4 — `3d509784`; открыт OQ-S066-3 (отступ `decorator` статичен — нижний отступ find-панели S-043 FR-5 не воспроизводится; дефолт B) |
+| 2026-12-13 | Итерация 2 — переключение поля (primary — модель основной сессии, GLM-5.4): `EditorScreen` на `BasicTextField(TextFieldState, inputTransformation, outputTransformation, scrollState, decorator)`; legacy `TextFieldValue`-путь, `imeResyncTick`, очередь IME-эха экрана, `OrgHighlightTransformation`/`FindOverlayTransformation` удалены; добавлены `EditorOutputTransformation`, `FieldHost`, `StandaloneProjectionHost`, `DeferredCommand`, `ScrollCommand`. Адаптер: `origin`/`visibleRanges`/`caretClamped`/`editSource`, `anchorToOwner`. Проверки: JVM 2040/2040 (`:app:testDebugUnitTest` 1393, `:core:editor:test` 647; `build/T-387-iter2-jvm-final.log`), `check.sh` SUCCESS (`build/T-387-iter2-check.log`), instrumented 263/263 — 15 классов редактора + `BufferDrawerFlowTest`, `FileDrawerTest`, `OccurScreenTest`, `KeysReviewReproTest`, `SharedKillRingFlowTest` (`build/T-387-iter2-instr-10.log`), Maestro smoke `00,30,30a` PASS (`build/T-387-iter2-maestro-smoke.log`; остальное — гейт итерации 4), visual light/dark прочитаны (`build/visual-sanity/T-387-iter2/`), мутации M01–M12 12/12 (`build/mutation-t387/summary-iter2.log`) + новые M13/M14 (`summary-iter2-new.log`). Тесты, переписанные под новые факты: `EditorWindowedScrollTest` (набор на клампнутый caret — reveal+reject, AC-4; прежний T-376 «набор идёт в каретку поля» = перенаправление), `EditorFindReplaceTest` (последний матч — дефолт B OQ-S066-3; тест переименован), `EditorTouchSelectionTest`/база (координаты касания), `EditorWindowedNarrowedTest` (layout читается на UI-потоке: с потока теста в `waitUntil` падало measure поля), `EditorProjectionHostTest` (отказ — не отчёт: регион жив; курсор после reveal — истинный), `StateVisibleProjectionAdapterTest` (FakeHost хранит отчёты; +тест возврата окна), `EditorOutputTransformationTest` вместо `OrgHighlightTransformationTest`. M01 выжил после `anchorToOwner` (отчёт стал идемпотентным по значениям) — страж усилен ассертом «регион переживает отказ». APK не деплоился |
