@@ -1,7 +1,7 @@
 # T-387: State VisibleProjection в существующем Editor
 
 - **ID:** T-387
-- **Статус:** `in-progress` (2026-12-13, итерация 3)
+- **Статус:** `in-progress` (2026-12-13, итерация 4 — гейт)
 - **Milestone:** M87 (S-066, этап 4a)
 - **Спека/ADR:** [S-066](../specs/S-066-editor-only-org-buffer.md),
   [ADR-0027](../adr/0027-editor-only-visible-projection.md)
@@ -359,19 +359,14 @@ parser-per-keystroke, полного source в semantics и соседнего �
 
 ## Точка возобновления
 
-Итерация 2 закрыта: поле `EditorScreen` переключено на State-based
-`BasicTextField` (п. 2 плана, «Как переключено»); дерево зелёное — JVM,
-`check.sh`, instrumented (классы редактора и проходящие через него), мутации
-M01–M14 (числа — «История изменений»); APK не выпускался. **Продолжать с
-итерации 3**: `EditorStateProjectionImeTest` (real IME),
-`EditorStateProjectionMemoryTest`, именованные guards; затем итерация 4
-(гейт: полный Maestro, R-REVIEW-IND, деплой). Открыты: [OQ-S066-1],
-[OQ-S066-2] (дополнен оконным случаем), [OQ-S066-3] (дефолт B применён:
-последний матч find клампится краем — тест T-262 переписан под дефолт,
-Maestro-флоу 102 под дефолт не перепроверялся). По решению владельца
-2026-12-13 оба изменившихся поведения остаются как есть и зафиксированы как
-баги: [T-390] (ввод на клампнутый caret) и [T-391] (последний матч find). Любой
-No-Go интеграции исправляется fix-forward; Outline/B/C не восстанавливаются.
+Итерации 1–3 закрыты; итерация 3 — `e6f21c55`: real IME/a11y 16/16,
+paired memory 2/2, полный T387_STATE_GUARDS 95/95, JVM app 1393 + core 652,
+`check.sh` SUCCESS и мутации 14+2+5 (доказательства — «История изменений»).
+**Активна итерация 4:** полный connected (`688`), Maestro, visual, R-REVIEW-IND,
+затем debug deploy. Открыты [OQ-S066-1], [OQ-S066-2], [OQ-S066-3] и новый
+[OQ-S066-4] (bundled direct suffix fail-closed, после reveal — отдельная
+live-команда). Решения владельца по T-390/T-391 не менять. Любой No-Go
+исправляется fix-forward; Outline/B/C не восстанавливаются.
 
 ## История изменений
 

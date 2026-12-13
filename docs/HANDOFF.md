@@ -8,113 +8,90 @@
 ## Статус
 
 - **Дерево чистое, фоновых субагентов нет.** Последняя правка кода —
-  итерация 2 T-387 (`0ab97ea8`): поле редактора переключено на State-based
-  `BasicTextField`. Поведения, которые владелец 2026-12-13 оставил как есть,
-  записаны багами: [T-390](tasks/T-390-clamped-caret-input-dropped.md),
-  [T-391](tasks/T-391-find-last-match-clamped-at-end.md) (`todo`, старт — по
-  его команде).
-- **Активен M87** (P-012 / S-066): T-383…T-386 — done (одной строкой о каждом —
-  [STATE.md](STATE.md)); [T-387](tasks/T-387-editor-state-projection-integration.md)
-  — in-progress (итерации 1 и 2 закрыты); T-388, T-389 — созданы. R-DEBT = 0.
-- **Зелёное (итерация 2):** JVM, `check.sh`, instrumented (15 классов редактора
-  и проходящие через него экраны), Maestro smoke `00,30,30a`, visual light/dark,
-  мутации M01–M14 — числа и логи в «Истории изменений» task-файла T-387.
-- **Последний APK владельца** — T-384 `5e1974a`
-  ([реестр](history/deployments.md)): в нём ещё legacy-поле. Первый APK с
-  State-полем — гейт T-389 (итерация 2 не выпускалась).
-- **Контур AVD/adb остановлен** (`scripts/avd.sh status`); холодный старт —
-  `scripts/avd.sh start`.
-- **Outline и кандидаты B/C НЕ восстанавливать** (P-012: cutover без legacy
-  fallback, fix-forward).
-- **Закрыто по dogfood 11.12:** M86 (гейт T-369) и вне-milestone задачи T-374…T-380
-  — task-файлы в [docs/tasks/](tasks/), деплои в реестре.
-- **Инциденты 12.12, ничего не потеряно:** столкновение сессий и смерть сессии по
-  rate-limit в кругах T-386 — разбор и правила в [lessons.md](lessons.md)
-  (раздел T-386) и docs/15 R-HANDOFF.
+  итерация 3 T-387 (`e6f21c55`): real IME/a11y + paired memory guards, lazy
+  line-backed source и packed large-buffer storage.
+- **Активен M87** (P-012 / S-066): T-383…T-386 — done; [T-387](tasks/T-387-editor-state-projection-integration.md)
+  — in-progress, итерации 1–3 закрыты, **итерация 4 (гейт) — активна**;
+  T-388, T-389 — созданы. R-DEBT = 0.
+- **Зелёное итерации 3:** app JVM 1393/1393, core editor 652/652,
+  T387_STATE_GUARDS 95/95 (включая real IME 16 и memory 2), `check.sh` SUCCESS,
+  мутации M01–M14 14/14 + C02/C04 2/2 + C05–C09 5/5. Числа/логи — история T-387.
+- **Последний APK владельца** — T-384 `5e1974a` ([реестр](history/deployments.md));
+  итерация 3 по контракту APK не выпускала. Деплой State-поля — после гейта.
+- **AVD/adb запущен** (`andromacs_test`, emulator-5554, headless); для полного
+  connected-гейта `connected-shard.sh` сам холодно перезапустит оба AVD.
+- **Outline и кандидаты B/C НЕ восстанавливать** (P-012: cutover без fallback).
+- Закрытое по dogfood и прошлым итерациям — в STATE/task-файлах, здесь не повторяется.
 
 ## Перед правками — живые сессии
 
 `opencode api get '/api/session?limit=10'`: основная сессия (`agent: build`) с
-дочерним `reviewer`/`architect`, который ещё работает (без `outcome`), жива — она
-проснётся на его отчёт и может править те же файлы; не дублировать её работу.
-`outcome` основной сессии: `failed` — умерла по ошибке, по ней продолжать нельзя;
-`succeeded` — ход закончен. Гибель основной сессии ловит внешний наблюдатель
-`scripts/session-watch.sh` (LaunchAgent, раз в 5 минут, пуш владельцу;
-`--status` — показать без отправки).
+работающим дочерним `reviewer`/`architect` жива; не дублировать её правки.
+`outcome: failed` — продолжать нельзя, `succeeded` — ход закончен. Гибель ловит
+внешний наблюдатель `scripts/session-watch.sh`.
 
-## Активная работа — T-387 (продолжать отсюда)
+## Активная работа — T-387, итерация 4
 
-- **Итерация 1 закрыта** (`b52e1e1f`, `477157f4`): адаптер, вход VM, JVM-тесты.
-- **Итерация 2 закрыта** (`0ab97ea8`): `EditorScreen` на public
-  `BasicTextField(TextFieldState, …)`; legacy `TextFieldValue`-путь удалён,
-  feature-toggle нет. Как именно — «Как переключено» в п. 2 плана task-файла (это же вход
-  ревьюера гейта); уроки — раздел T-387 в [lessons.md](lessons.md).
-- **Не проверено на устройстве с реальным IME** (в integrated-поле): composition
-  (update/commit/cancel, discard при потере фокуса), handwriting, TalkBack,
-  память — это итерация 3.
-- **Полный Maestro не гонялся** (только smoke `00,30,30a`). На гейте ждать
-  конфликтов у флоу, зашивающих прежние поведения: «набор после листания идёт в
-  каретку поля» (T-376, теперь баг T-390) и «последний матч find на 10% верха»
-  (T-262, теперь баг T-391).
+- Итерации 1–2: адаптер, вход VM и переключение `EditorScreen` на public
+  State-based `BasicTextField` — завершены ранее (`b52e1e1f`, `477157f4`,
+  `0ab97ea8`), см. план T-387.
+- **Итерация 3 (`e6f21c55`) закрыта:** production State harness,
+  `EditorStateProjectionImeTest` (16), `EditorStateProjectionMemoryTest` (2).
+  Реальные Gboard Korean update/commit/cancel, focus loss, UK Compose, TalkBack,
+  handwriting, EOF, clamped fold/retry и EditorRoute→VM→save имеют exact oracles.
+- **AC-6:** 400 КиБ и ≥1 МиБ проходят median retained heap/PSS ≤3× file на всех
+  стадиях; raw positive/negative deltas и continuous samples сохранены в
+  `build/T-387-iter3-memory-*-logcat.txt`. Не ослаблять критерий.
+- **Layout guards:** `GetTextLayoutResult` — только через штатный
+  `performSemanticsAction`; ручной вызов из test thread/`waitUntil` дал race,
+  исправлено и проверено полным 95/95.
+- **T-390/T-391 остаются как есть** по решению владельца, старт — только по его
+  команде. Они не блокируют гейт.
 
-## Решения владельца 2026-12-13 и открытые вопросы
+## Решения владельца и открытые вопросы
 
-- **Решено (пока как есть, записано багами):** (1) ввод на клампнутый caret
-  после листания окна отбрасывается — [T-390](tasks/T-390-clamped-caret-input-dropped.md)
-  (варианты A — как сейчас / B — перенаправление T-376 / C — reveal + правка в
-  истинном курсоре); (2) последний матч поиска не поднимается на 10% от верха —
-  [T-391](tasks/T-391-find-last-match-clamped-at-end.md) (вариант A — визуальный
-  хвост — или `won't fix`). Оба `todo`, старт — по команде владельца, гейт
-  T-389 не блокируют; тесты и Maestro-флоу, зашивавшие прежнее поведение,
-  переписаны в T-387 итерации 2 (полный Maestro — гейт).
-- **OQ-S066-2 (composition при folding)** — слово исчезает целиком на commit при
-  вводе на клампнутом caret; поведение — oracle ADR-0027 §5. Проверка — real IME
-  в T-387 итерации 3; правка — по команде владельца (связана с T-390).
-- **OQ-S066-1** — ввод в виртуальном конце документа и два следствия: composition,
-  начатая в том же кадре, что вставка в виртуальный конец, отбрасывается;
-  selection-only команда после свернувшей переносы строк команды того же кадра
-  stale. Проверка на устройстве — в T-387.
+- **OQ-S066-1:** real Gboard direct и Korean в виртуальном EOF сохраняют финальный
+  перенос; same-frame selection-only остаётся core-пином. Dogfood — впереди.
+- **OQ-S066-2:** real Korean на visibility-clamped fold joint отклоняет слово,
+  reveal восстанавливает истинный point, retry пишет в него. Dogfood — впереди.
+- **OQ-S066-3:** последний матч find клампится краем — владелец оставил как есть,
+  баг [T-391](tasks/T-391-find-last-match-clamped-at-end.md).
+- **OQ-S066-4 (новый):** bundled direct suffix в terminal composition при reveal
+  отклоняется fail-closed; после reveal тот же suffix — отдельная live-команда.
+  Не угадывать provenance по тексту; core paired + real Gboard guards зелёные.
+  Пересмотр — вместе с OQ-S066-2/догфудом.
 
 ## Следующие шаги (порядок)
 
-1. **M87 / T-387 — итерация 3:** `EditorStateProjectionImeTest` (real Gboard
-   Korean, UK Compose, TalkBack, handwriting — точный источник/hidden/caret),
-   `EditorStateProjectionMemoryTest` (полный AC-6), именованные guards из блока
-   «Проверки» task-файла; мутации для новых стражей. Composition-сценарии —
-   одним блоком на UI-потоке (урок шага 0 в lessons.md).
-2. **Итерация 4 — гейт:** `check.sh`, `connected-shard.sh` (полнота **541** —
-   пересчитать: добавились тесты), полный Maestro (сначала точечно флоу
-   редактора 30…111), `visual-sanity.sh`, R-REVIEW-IND (**не более 5 кругов на
-   задачу**, minor после PASS — без нового круга), деплой + dogfood-чек-лист.
-3. Если владелец выбирает другой пакет, кандидаты: OQ-S065-4…7, D-1 (фокус
-   поля), OQ-S062-2. Жалоба на потерю импульса fling (T-376 m-2) → отдельная
-   prefetch-задача.
-4. Отложенные (по запросу): D7/N2/N3 T-373; OQ-S062-2, m-1/m-2(б)/T-2 ревью M84;
-   наблюдения M83.
-5. **Записанные баги (по команде владельца, не блокируют гейт):** T-390, T-391
-   — см. «Решения владельца».
-6. Инфраструктурные хвосты: GPLv3-разбор (до публичного релиза), подпись
-   release-сборки; CI — «пока не надо» (владелец). Иконка — только по запросу.
+1. **T-387 итерация 4 — гейт и APK:** `check.sh`; `connected-shard.sh`
+   (**EXPECTED_TOTAL=688**, raw @Test сверен); полный Maestro шардингом ×2,
+   включая 00/90 и editor flows 30…111; `check-90`; `visual-sanity.sh`;
+   R-PRE-REV и R-REVIEW-IND (**не более 5 кругов**, minor после PASS — без нового
+   круга). После PASS — debug build на чистом HEAD, cp, sha256, deployments,
+   dogfood-чек-лист T-387.
+2. Если гейт падает — root-cause/fix-forward, точечные reruns по R-RERUN;
+   обязательные SKIP/NOT-RUN не принимаются. Outline/B/C не восстанавливать.
+3. После T-387 — [T-388](tasks/T-388-editor-folding-sparse-structural-parity.md),
+   затем финальный M87 [T-389](tasks/T-389-m87-full-gate-dogfood.md).
+4. Отложенные кандидаты — OQ-S065-4…7, D-1, OQ-S062-2; T-390/T-391 — только по
+   команде владельца. Жалоба на fling — отдельная prefetch-задача.
 
 ## Машинные заметки
 
-- `. scripts/env.sh` перед Gradle/adb/эмулятором. Эмулятор — только
-  `scripts/avd.sh start` (headless); второй AVD — `AVD=andromacs_test2`.
-- JVM: `./gradlew :app:testDebugUnitTest :core:editor:test`; Rust:
-  `(cd rust/org-parser && cargo test)`.
-- Instrumented точечно: `-Pandroid.testInstrumentationRunnerArguments.class=<FQCN,…>`
-  — 20 классов итерации 2 перечислены в логе `build/T-387-iter2-instr-10.log`.
-  Тесты читают layout поля только на UI-потоке из `waitUntil` (урок (6) в
-  lessons.md) и переводят координаты касания через `fieldTouchPosition`.
-- Мутационный контроль адаптера/VM: `python3 build/mutation-t387/mutate.py`
-  (M01–M14; восстанавливает исходники и сверяет sha256; во время прогона не
-  запускать gradle и не править app/core).
-- Логи итерации 2: `build/T-387-iter2-{jvm-final,check,instr-10,maestro-smoke}.log`,
-  снимки `build/visual-sanity/T-387-iter2/`.
-- Отладочные `android.util.Log` в production-коде роняют plain-JVM тесты —
-  не оставлять их до JVM-прогона (урок (10)).
-- Полный гейт — `scripts/check.sh` + `scripts/connected-shard.sh` + Maestro
-  шардингом ×2 (46 флоу, 47 прогонов с 00).
+- `. scripts/env.sh`; эмулятор — только `scripts/avd.sh start`, второй —
+  `AVD=andromacs_test2`. Для одиночных Gradle connected — `ANDROID_SERIAL=emulator-5554`.
+- JVM: `./gradlew :app:testDebugUnitTest :core:editor:test`; fixture для memory:
+  `adb -s emulator-5554 push test-fixtures/org/large-400k.org
+  /data/local/tmp/andromacs-t385-large-400k.org`.
+- Основные логи итерации 3: `build/T-387-iter3-{jvm-final,check}.log`,
+  `build/T-387-iter3-guards-final-2.log`, `build/T-387-iter3-guards.xml`,
+  raw memory `build/T-387-iter3-memory-*-logcat.txt`.
+- Мутации: `python3 build/mutation-t387/mutate.py`,
+  `mutate_connected.py`, `mutate_connected_iter3.py`. Они переписывают исходники:
+  во время прогона не запускать Gradle и не править app/core; SHA-256 восстановление
+  обязательно.
+- Полный Maestro — `.maestro/run.sh --shard 1/2 --device ...` и `2/2`; 00 идёт
+  первым на каждом шарде. Visual sanity не запускать во время connected.
 - Конец рабочего блока: `scripts/avd.sh stop` (оба AVD), `adb kill-server`,
-  `./gradlew --stop` + kill демонов по jps (RAM-политика AGENTS.md).
+  `./gradlew --stop` + kill Gradle/Kotlin daemon по jps; `memory_pressure -Q`.
 - ntfy-пуш — строго последний tool-call хода (`~/.config/opencode/ntfy-attn.sh`).
