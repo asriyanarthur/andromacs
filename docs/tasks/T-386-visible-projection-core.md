@@ -1,15 +1,15 @@
 # T-386: Чистая VisibleProjection и projected-edit compiler
 
 - **ID:** T-386
-- **Статус:** `in-progress` (круг 5: закрыт остаток m-6 круга 4 — m-1, `d442487e`;
-  ожидает R-REVIEW-IND круга 5 — дельта `8a4c880c..d442487e`)
+- **Статус:** `in-progress` (круг 6: закрыт остаток m-1 круга 4 для одиночного CR — m-1 круга 5,
+  `5c48c7aa`; ожидает R-REVIEW-IND круга 6 — дельта `d442487e..5c48c7aa`)
 - **Milestone:** M87 (S-066, этап 3)
 - **Спека/ADR:** [S-066](../specs/S-066-editor-only-org-buffer.md) §5/§8/§11,
   [ADR-0027](../adr/0027-editor-only-visible-projection.md)
 - **Движок (R-ENGINE):** `нативно/Kotlin`; существующий Rust parser остаётся
   derived-structure engine. Новых зависимостей нет.
-- **Круги:** 5 (круг 2 — `дефект`: ревью круга 1 NO-GO 0/3/6; круги 3–5 — `дефект`: minor
-  ревью кругов 2–4); primary — модель основной сессии (GLM-5.4).
+- **Круги:** 6 (круг 2 — `дефект`: ревью круга 1 NO-GO 0/3/6; круги 3–6 — `дефект`: minor
+  ревью кругов 2–5); primary — модель основной сессии (GLM-5.4).
 
 ## Цель и текущая база
 
@@ -189,7 +189,8 @@ behavioral oracle, не класс для копирования целиком.
   поля из текста, который произвёл IME, в опубликованный — до вставки и после неё
   переносом длины, внутри — по нормализованной длине префикса. `null`, когда ни один
   перенос не свёрнут: тексты отличаются разве что дописанным хвостом, он смещений не
-  двигает. Прежний `remapSelection` — его метод; поведение компилятора то же.
+  двигает. Одиночный `\r` (длина не меняется) тоже сообщается — круг 6. Прежний
+  `remapSelection` — его метод; выделение кандидата компилятор перемапляет так же.
 - **Выделение, показанное полем после свёрнутых переносов строк, переносится.** В конце
   нормализованного кадра выделение поля идёт через маппинг последней нормализующей
   команды, endpoint за endpoint (тап, drag, reversed). Такая команда всегда последняя в
@@ -203,9 +204,9 @@ behavioral oracle, не класс для копирования целиком.
 | AC-1 | `VisibleProjectionTest`: round-trip границ каждого run, joint (две source-позиции, одна видимая), скрытые/вне диапазона → `null`, EOF; пустой и полностью скрытый документ — один пустой run; нормализация ranges; регион держит направление и не растёт на скрытое; BOM/CRLF/без финального `\n` — байт-в-байт через настоящий `replaceRanges` (`BOM CRLF and a missing final newline…`); без скрытых байтов отображение = `EditWindowController` (`without hidden bytes the mapping…`); property: 3000 случайных источников/видимостей. |
 | AC-2 | `VisibleProjectionEditCompilerTest`: replace/Backspace/Delete через joint и на joint, replacement начинающийся/заканчивающийся на joint, cut, SetText, delete-in-code-points → `REVEAL_REJECT`, source неизменен, всё раскрыто; insert на joint START/END; каждый страж имеет имя причины (`each guard names its reason`); exhaustive property (весь алфавит {a,b,LF} до длины 4 × каждый скрытый диапазон × каждая замена внутри run) и random property (6000 предложений с BOM/CRLF/Unicode): ≤1 правка, буфер = оракул, скрытые байты те же, байты документа сохраняют BOM/стиль. **Круг 2:** `MAJ-3 …` (вставка на стыке — со стороны run'а выделения; стык вне выделения — reveal); `MAJ-2 …` (кламп не снимается no-op командой и no-op наблюдением, снимается сдвинувшимся выделением, переживает composition без net-изменения); `MIN-6c` (commit на клампнутом caret раскрывает без правки); `MIN-3 …`, `a trailing empty line without an ending edits like the terminated form` и property LF-модели с «фантомными» буферами. |
 | AC-3 | Внешний кандидат всегда stale (даже с текущим токеном); команда предыдущего поколения отклоняется до mutation (очередь + reissue, очередь + текст команды в поле); view-only fold/unfold/reveal не дают правки и не двигают editCount; `rebase` подхватывает внешнюю правку и сбрасывает очередь. **Круг 2:** `a redundant visibility request changes nothing`; `MAJ-2 a moved selection ends the clamp…`; `a composition batch queued around a reissue is stale before anything is compiled`; `a programmatic selection inside a composition batch drops the commands`; MIN-6a/6b (текст не из допущенных команд; selection вне текста). **Круг 3:** `R2-m1 a projection that shows nothing survives a visibility request`; `a redundant visibility request replaces an older deferred one without a rewrite`. |
-| AC-4 | Composition откладывает source и видимость до commit; cancel восстанавливает base и применяет отложенную видимость без правки; late candidate после cancel — stale; no-net finish = смена поколения без правки; same-frame commit — одна правка + отложенная видимость; direct prefix + commit = две логические правки; direct prefix переживает cancel; empty commit = cancel без правки; **observer timing не влияет на правки** (`observer timing does not change the edits`). **Круг 2:** `MAJ-1 …` (composition, завершённая без live-команды, — одна правка, сессия закрыта, тап после commit — обычный select); `a cancel before the first observation also cancels`; `a cancel after the field stopped composing is exactly an observation…`; `a rewritten field has no composition…`; MIN-2 (`…deferred by the composing flag alone…`, `an immediate visibility request replaces a deferred one`, `…applied when the composition is refused…`, `…dropped with a session lost to a changed source…`); `MIN-4 …`; `MIN-1 …`. **Круг 3:** `R2-m5 two direct commands of one frame at the virtual end keep both` (команда после нормализующей не теряется); `R2-m5b …` (composition после нормализующей команды — stale, прямой prefix остаётся); `R2-m5c …` (правка внутри нормализованного CRLF — stale); `a deferred visibility applied by a refused observation ends the composition the session reports`. **Круг 4:** `R3-m6 a selection-only command after a normalizing one keeps the caret it chose`; `a programmatic selection between a composing command and the observer drops it`; `a frame that ends in a reveal after a normalizing command rewrites the field once`; `an inverted range is refused where it is requested - also while a composition would defer it`; `a deferred request for the published visibility is not applied as a reissue`. **Круг 5:** `R4-m1 a selection the field shows after a command with normalized line breaks survives the frame`; `R4-m1 a selection the field shows is mapped endpoint by endpoint`; `R4-m1 two normalizing commands of one frame - the map is the last one's`; `a composition that commits CRLF stores LF and keeps the caret after the line break`; `a frame that ends in a refusal after a normalizing command rewrites the field once` (пин варианта Q-B с отказом); `a programmatic selection between a composing command and the observer drops it` дополнен (Q4-D: после отказа composition закончена, новая composition — новая сессия, ввод продолжается с выбранной позиции). |
+| AC-4 | Composition откладывает source и видимость до commit; cancel восстанавливает base и применяет отложенную видимость без правки; late candidate после cancel — stale; no-net finish = смена поколения без правки; same-frame commit — одна правка + отложенная видимость; direct prefix + commit = две логические правки; direct prefix переживает cancel; empty commit = cancel без правки; **observer timing не влияет на правки** (`observer timing does not change the edits`). **Круг 2:** `MAJ-1 …` (composition, завершённая без live-команды, — одна правка, сессия закрыта, тап после commit — обычный select); `a cancel before the first observation also cancels`; `a cancel after the field stopped composing is exactly an observation…`; `a rewritten field has no composition…`; MIN-2 (`…deferred by the composing flag alone…`, `an immediate visibility request replaces a deferred one`, `…applied when the composition is refused…`, `…dropped with a session lost to a changed source…`); `MIN-4 …`; `MIN-1 …`. **Круг 3:** `R2-m5 two direct commands of one frame at the virtual end keep both` (команда после нормализующей не теряется); `R2-m5b …` (composition после нормализующей команды — stale, прямой prefix остаётся); `R2-m5c …` (правка внутри нормализованного CRLF — stale); `a deferred visibility applied by a refused observation ends the composition the session reports`. **Круг 4:** `R3-m6 a selection-only command after a normalizing one keeps the caret it chose`; `a programmatic selection between a composing command and the observer drops it`; `a frame that ends in a reveal after a normalizing command rewrites the field once`; `an inverted range is refused where it is requested - also while a composition would defer it`; `a deferred request for the published visibility is not applied as a reissue`. **Круг 5:** `R4-m1 a selection the field shows after a command with normalized line breaks survives the frame`; `R4-m1 a selection the field shows is mapped endpoint by endpoint`; `R4-m1 two normalizing commands of one frame - the map is the last one's`; `a composition that commits CRLF stores LF and keeps the caret after the line break`; `a frame that ends in a refusal after a normalizing command rewrites the field once` (пин варианта Q-B с отказом); `a programmatic selection between a composing command and the observer drops it` дополнен (Q4-D: после отказа composition закончена, новая composition — новая сессия, ввод продолжается с выбранной позиции). **Круг 6:** `R5-m1 a selection the field shows after a command with a lone carriage return survives the frame`; в `R4-m1 … endpoint by endpoint` закреплено схлопывание выделения, накрывающего только LF-половину CRLF (Q5-C). |
 | AC-5 | `an exception leaves the state exactly as it was` (недопустимые диапазоны/selection/rebase → исключение, состояние побайтно прежнее, сессия продолжает работать); `a plan cannot be built inconsistently`; source другой длины/с другим текстом → fail-closed восстановление без правки; `a keystroke reads the window and the edit - never the whole document`. **Круг 2:** `MIN-6 the compiler refuses inputs that break its own contract` (длина источника, selection кандидата, расхождение поле↔источник, позиция вне видимого текста); `MIN-6 visibility and cancel recover from a source of another length`. **Круг 3:** `R2-m4 a visibility request after a recovery is one reissue` (счётчик переписываний); причина `INSERTION_AWAY_FROM_SELECTION` asserted в `each guard names its reason`. |
-| AC-6 | Круг 5: `:core:editor:test` 641/641, профильный запуск 181/181, `check.sh` SUCCESS (`build/T-386-round5-check.log`); мутационный контроль ниже; числа кругов 1–4 — в «Истории изменений». Editor UI не подключён (нет ссылок из `app/`). |
+| AC-6 | Круг 6: `:core:editor:test` 642/642, профильный запуск 182/182, `check.sh` SUCCESS (`build/T-386-round6-check.log`); мутационный контроль ниже; числа кругов 1–5 — в «Истории изменений». Editor UI не подключён (нет ссылок из `app/`). |
 
 Property «`replaceRanges` — это LF-модель компилятора» (20 000 случайных документов
 с BOM/CRLF, по две последовательные правки) — доказательство того, что предсказание
@@ -213,14 +214,14 @@ Property «`replaceRanges` — это LF-модель компилятора» (
 
 ## Мутационный контроль
 
-`build/mutation-t386/mutate.py` (63 мутанта, четыре файла — `EditorBuffer.kt`,
+`build/mutation-t386/mutate.py` (64 мутанта, четыре файла — `EditorBuffer.kt`,
 `VisibleProjection.kt`, `VisibleProjectionEditCompiler.kt`, `ProjectedEditSession.kt`;
 восстановление в `finally`, сверка sha256 до/после; логи `build/mutation-t386/*.log`,
-сводки `summary.log` — круг 1, `summary-round2.log` … `summary-round5.log` — круги 2–5). Каждый мутант ломает один
+сводки `summary.log` — круг 1, `summary-round2.log` … `summary-round6.log` — круги 2–6). Каждый мутант ломает один
 страж production-кода; профильные классы (`VisibleProjectionTest`,
 `VisibleProjectionEditCompilerTest`, `EditorBufferReplaceRangesTest`) обязаны краснеть.
 
-- **Убито 58/63 (круг 5; круг 4 — 50/55, круг 3 — 46/51, круг 2 — 43/48, круг 1 — 20/22).** Круг 1 — hidden-delete (diff вне run, affinity для непустой правки,
+- **Убито 59/64 (круг 6; круг 5 — 58/63, круг 4 — 50/55, круг 3 — 46/51, круг 2 — 43/48, круг 1 — 20/22).** Круг 1 — hidden-delete (diff вне run, affinity для непустой правки,
   регион растёт на скрытое), joint (caret/selection), clamped caret, stale (токен первого
   команды батча, токен перед composition, внешний кандидат), composition (начало сессии =
   одна правка), remap runs, флаг clamp, явный selection, направление reversed региона,
@@ -249,6 +250,8 @@ Property «`replaceRanges` — это LF-модель компилятора» (
   выделение кандидата без отображения (M65); свёрнутые переносы приняты за дописанный
   хвост (M66). M55 теперь мутирует только ветку «дописан один хвост». Метка M47 в шапке
   скрипта: живой страж с круга 4.
+- **Круг 6** (M67): маппинг сообщается только при изменившейся длине — тогда одиночный
+  `\r` теряется.
 - **Ожиданно выживает 5 — defense in depth, с обоснованием в шапке скрипта:**
   - `M09-terminal-token` — токен и текст базы в конце composing-сессии: через публичный
     API поколение не двигается под открытой сессией
@@ -392,6 +395,11 @@ M08 (тест с no-op запросом видимости перестал по
    `mutate.py` метка M47 устарела, код, который он заменил, не был в наборе — закрыты в
    круге 5 (`d442487e`). Q4-C (affinity при `select()` между командой и наблюдателем) —
    в «Входе для T-387»; Q4-E — за владельцем вместе с [OQ-S066-1].
+10. **Ревью круга 5 (PASS 0/0/1):** остаток m-1 для одиночного `\r` — нормализация без
+    изменения длины не сообщалась маппингом, выделение поля терялось, KDoc обещал обратное
+    (m-1); комментарий ветки fallback не говорил, когда она достижима; docstring `mutate.py`
+    называла набор «кругом 2»; выделение на LF-половине CRLF не было закреплено (Q5-C) —
+    закрыты в круге 6 (`5c48c7aa`). Достижимость одиночного CR на реальном поле (Q5-B) — T-387.
 
 [OQ-S066-1]: ../OPEN-QUESTIONS.md
 [OQ-S066-2]: ../OPEN-QUESTIONS.md
@@ -446,6 +454,12 @@ M08 (тест с no-op запросом видимости перестал по
   закончена, следующая composing-команда — новая сессия на опубликованном значении, ввод
   продолжается с выбранной позиции (пин в `a programmatic selection between a composing
   command and the observer drops it`).
+- **Достижимость нормализации на реальном поле (Q5-B ревью круга 5):** если вставка из
+  буфера обмена не идёт через `InputTransformation`, кандидат с CR — «текст, который никто
+  не проецировал», до нормализации не доходит; если адаптер проведёт буфер обмена живой
+  командой, достижимы и CRLF, и одиночный CR.
+- **Выделение, накрывающее только LF-половину CRLF,** после отображения схлопывается в
+  точку после переноса (Q5-C; закреплено пином).
 - **Не решено в T-386, передано в T-387/T-388:** affinity — одно значение на сессию,
   меняется только в `select()`; после правок caret может оказаться на стыке с прежней
   affinity, дефолт `START` (наблюдения O-6/O-7 ревью круга 1).
@@ -474,11 +488,11 @@ Outline/B/C, production feature-toggle; Android test harness в app main не к
 
 ## Точка возобновления
 
-Круг 5 завершён: остаток m-6 круга 4 (m-1) и вопросы круга 4 Q4-B, Q4-D, Q4-G закрыты,
-закоммичены `d442487e`, все проверки зелёные, мутационный контроль 58/63 (5 defense in
-depth). Ожидает независимого ревью круга 5 (R-REVIEW-IND) — отчёт
-`docs/reviews/T-386-visible-projection-core-review-round5.md`; пакет ревьюера —
-`build/review-t386/round5-contract.md` и `r5-*.patch` там же. После вердикта: закрыть
+Круг 6 завершён: остаток m-1 круга 4 для одиночного CR (m-1 круга 5) и замечания круга 5
+без класса закрыты, закоммичены `5c48c7aa`, все проверки зелёные, мутационный контроль 59/64
+(5 defense in depth). Ожидает независимого ревью круга 6 (R-REVIEW-IND) — отчёт
+`docs/reviews/T-386-visible-projection-core-review-round6.md`; пакет ревьюера —
+`build/review-t386/round6-contract.md` и `r6-*.patch` там же. После вердикта: закрыть
 blocker/major (если будут), перевести статус в `done` (task/STATE/BACKLOG одним
 коммитом) и начинать T-387 по разделу «Вход для T-387».
 
@@ -486,7 +500,8 @@ blocker/major (если будут), перевести статус в `done` (
 круг 2 — PASS 0/0/5 ([отчёт](../reviews/T-386-visible-projection-core-review-round2.md));
 круг 3 — PASS 0/0/2 ([отчёт](../reviews/T-386-visible-projection-core-review-round3.md));
 круг 4 — PASS 0/0/1 ([отчёт](../reviews/T-386-visible-projection-core-review-round4.md));
-круг 5 — дельта фикса m-1.
+круг 5 — PASS 0/0/1 ([отчёт](../reviews/T-386-visible-projection-core-review-round5.md));
+круг 6 — дельта фикса m-1 для одиночного CR.
 
 Production Editor не подключён. Следующая задача T-387 использует эти примитивы и не
 реализует собственный compiler в UI.
@@ -505,3 +520,5 @@ Production Editor не подключён. Следующая задача T-387
 | 2026-12-12 | Круг 4 (primary, модель основной сессии GLM-5.4; причина — `дефект`: minor ревью круга 3): закрыты m-6, m-7 и вопросы Q-B…Q-G; условие m-2 (KDoc `observe`); Q-E — решение владельца вместе с OQ-S066-1; `8a4c880c`; `:core:editor:test` 636/636, профиль 176/176, `check.sh` SUCCESS; mutation control 50/55 (5 defense in depth; M47 стал живым стражем) |
 | 2026-12-12 | Ревью круга 4 (R-REVIEW-IND): PASS, 0 blocker / 0 major / 1 minor — [отчёт](../reviews/T-386-visible-projection-core-review-round4.md) |
 | 2026-12-13 | Круг 5 (primary, модель основной сессии GLM-5.4; причина — `дефект`: minor ревью круга 4): закрыт m-1 (`TextNormalization`, выделение поля переносится через маппинг последней нормализующей команды), Q4-B, Q4-D, Q4-G; пин варианта Q-B с отказом; Q4-C → вход T-387; `d442487e`; red 124/3 (ровно три `R4-m1`), `:core:editor:test` 641/641, профиль 181/181, `check.sh` SUCCESS; mutation control 58/63 (5 defense in depth; новые M59…M66, M62, M55 переопределён) |
+| 2026-12-13 | Ревью круга 5 (R-REVIEW-IND): PASS, 0 blocker / 0 major / 1 minor — [отчёт](../reviews/T-386-visible-projection-core-review-round5.md) |
+| 2026-12-13 | Круг 6 (primary, модель основной сессии GLM-5.4; причина — `дефект`: minor ревью круга 5): закрыт m-1 (маппинг при любой нормализации переноса, включая одиночный CR), комментарий ветки, docstring `mutate.py`, пин Q5-C; `5c48c7aa`; red 126/1 (ровно `R5-m1`), `:core:editor:test` 642/642, профиль 182/182, `check.sh` SUCCESS; mutation control 59/64 (5 defense in depth; M67) |
