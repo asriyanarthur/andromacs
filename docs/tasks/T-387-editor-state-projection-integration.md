@@ -31,11 +31,13 @@ projection не переносится.
 - Новый узкий `app/src/main/java/com/example/andromacs/feature/editor/StateVisibleProjectionAdapter.kt`
   и его хост реальной VM `EditorProjectionHost.kt` (добавлены в итерации 1).
 - Итерация 2: `EditorOutputTransformation.kt` (заменил `OrgHighlightTransformation`
-  и `FindOverlayTransformation` — у State-поля нет `VisualTransformation`).
+  и `FindOverlayTransformation` — у State-поля нет `VisualTransformation`),
+  `EditorFindPanel.kt`; удалён `OrgHighlightTransformation.kt`.
 - `scripts/connected-shard.sh` — полнота сьюта обновляется по фактическому raw `@Test`.
-- Итерация 3, AC-6 fix-forward: `core/editor/.../EditorBuffer.kt` (lazy source,
-  packed large lines), `VisibleProjection.kt` (visible-run subsequence) и
-  `core/editor/src/test/.../EditorBufferTest.kt`.
+- Итерации 1–3, core: `ProjectedEditSession.kt`, `VisibleProjectionEditCompiler.kt`,
+  `EditorBuffer.kt` (lazy source, packed large lines), `VisibleProjection.kt`
+  (visible-run subsequence); тесты `ProjectedEditSessionInitialEditCountTest.kt`,
+  `VisibleProjectionEditCompilerTest.kt`, `EditorBufferTest.kt`.
 - JVM: `app/src/test/.../EditorViewModelWindowScrollTest.kt`, `EditorViewModelTest.kt`;
   новые (итерация 1): `StateVisibleProjectionAdapterTest.kt`,
   `EditorProjectionHostTest.kt`, `EditorViewModelProjectionEditTest.kt`.
