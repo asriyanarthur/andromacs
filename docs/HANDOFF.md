@@ -1,75 +1,59 @@
 # HANDOFF — точка возобновления (2026-12-13)
 
-> Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md),
-> [BACKLOG.md](BACKLOG.md). Здесь только точка возобновления (R-HANDOFF, docs/15):
-> уроки — [lessons.md](lessons.md), закрытое — по ссылкам в task-файлах.
+> Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md) и
+> [BACKLOG.md](BACKLOG.md). Здесь только точка возобновления (R-HANDOFF);
+> уроки — [lessons.md](lessons.md), закрытое — одной строкой со ссылкой.
 
-## Статус дерева
+## Статус
 
-- Код/тесты fix-пакета закоммичены как `d637fea2`; независимый отчёт — `5db54130`,
-  docs-checkpoint — `bbb7c8e6`. Фоновых субагентов нет. Не откатывать эти изменения.
-- Активен [T-387](tasks/T-387-editor-state-projection-integration.md), итерация 4.
-  [Независимый круг 2](reviews/T-387-state-projection-review-round2.md) —
-  **PASS 0/0/0**. Текущий шаг — debug deploy по R-DEPLOY на чистом HEAD.
-- T-390/T-391 не менять. Outline и legacy fallback не восстанавливать.
+- **T-387 done.** Production State VisibleProjection, findings ревью 1 исправлены,
+  [независимый круг 2 PASS 0/0/0](reviews/T-387-state-projection-review-round2.md).
+  Код — `d637fea2`; debug deploy — `a54ce500`, APK/SHA/проверки — в
+  [реестре](history/deployments.md). **Dogfood из 7 пунктов ожидает владельца.**
+- Фоновых субагентов нет. После финального docs-коммита дерево должно быть чистым;
+  при расхождении сначала проверить `git status`, ничего не откатывать без разбора.
+- M87 не закрыт. Следующая реализация —
+  [T-388](tasks/T-388-editor-folding-sparse-structural-parity.md), затем
+  [T-389](tasks/T-389-m87-full-gate-dogfood.md).
+- [T-392](tasks/T-392-maestro-drawer-file-lookup.md) — test-harness follow-up для
+  повторяющегося drawer scroll/overscroll. T-390/T-391 — только по команде владельца.
 
-## Что уже зелёное на текущем коде
+## Проверки T-387 (что было зелёным)
 
-- `check.sh` SUCCESS, app JVM 1396 + core editor 652:
-  `build/T-387-review2-check-main-fix.log`.
-- Полный connected **2×700/700**, канонические main + отдельный real-IME процесс,
-  без SKIP/NOT-RUN: `build/connected-shard/20261213-191603/` и stability
-  `build/connected-shard/20261213-195553/`. Raw `@Test` = 700.
-- Полный Maestro на production Main-fix: шард 1 — 18/18 + check-90 PASS;
-  шард 2 — 16/17, затем исходный `00,30a` — 2/2 PASS. Все **34 уникальных флоу**
-  имеют PASS; логи `build/T-387-review2-maestro-main-fix-*` и
-  `…-rerun-30a.log`. Drawer-класс вынесен в [T-392](tasks/T-392-maestro-drawer-file-lookup.md).
-- Visual State-редактора light/dark прочитан, bounds/читаемость PASS:
+- `check.sh` SUCCESS; app JVM 1396 + core editor 652; повтор `--rerun-tasks` PASS.
+- Полный connected **дважды 700/700** на main + отдельном real-IME процессе,
+  без SKIP/NOT-RUN: `build/connected-shard/20261213-191603/` и
+  `build/connected-shard/20261213-195553/`.
+- Все **34 уникальных Maestro флоу** имеют PASS на production Main-fix;
+  `00,30a` R-RERUN — 2/2, `check-90` FAIL=0. Логи — история T-387.
+- Visual State-редактора light/dark прочитан:
   `build/visual-sanity/T-387-review2-main-fix-editor/`.
-- M-4 absolute heap leak normal 400 КиБ/≥1 МиБ PASS; mutation одного retained
-  large editor RED именно на новом guard. Логи — в истории T-387.
+- Memory normal 400 КиБ/≥1 МиБ PASS; постоянная leak-mutation RED на absolute heap
+  guard. Off-main highlight race доказан Looper negative control и исправлен через
+  `Main.immediate`; урок — раздел T-387 в lessons.
 
-## Закрытые дефекты текущего fix-пакета
+## Ограничения для продолжения
 
-- M-1: FIFO deferred candidates + повторная классификация и live MC/keymap;
-  RET→ordinary, RET→RET, ordinary→RET, prefix→prefix имеют exact source/undo guards.
-- M-2: explicit collapsed/reversed selection маппится после terminal reissue;
-  скрытый endpoint проходит reveal policy.
-- M-3: обе M-w ветки используют canonical absolute range; copy/point и cut
-  reject→retry/paste покрыты exact oracles.
-- M-4: absolute large-side settled heap slope на каждом stage; PSS slope —
-  диагностика, прежние paired median/monotonic критерии сохранены.
-- m-1: уже установленный Unexpected Keyboard проверяется по APK SHA-256.
-- Gate race: highlight scanner остаётся на Default, а чтение State/публикация
-  `readyHighlight` — на `Main.immediate`. Temporary Looper-check дал RED на worker;
-  после фикса narrowed 2/2 и fling 1/1 зелёные. Подробный урок — lessons T-387.
+- Outline и legacy fallback не восстанавливать; второго renderer/write-path нет.
+- Не менять bundled direct suffix fail-closed и прочие принятые OQ-S066-1/2/4 без
+  решения владельца. OQ-S066-3 остаётся T-391.
+- В T-388 использовать существующий canonical projection/reveal/save путь;
+  соседние T-390/T-391 не включать в рефакторинг.
 
 ## Следующие шаги
 
-1. Проверить чистое дерево после docs-checkpoint.
-2. Собрать `:app:assembleDebug`, скопировать APK в папку тестирования как
-   `andromacs-app-debug-arm64-v8a.apk`, сверить полный SHA-256 и размер; добавить
-   строку в [deployments.md](history/deployments.md). Выдать 7 пунктов Dogfood
-   из T-387. M87 не закрыт до T-388/T-389 и подтверждения владельца.
-3. Затем [T-388](tasks/T-388-editor-folding-sparse-structural-parity.md), после
-   него T-389. T-392 — test-harness follow-up; T-390/T-391 только по команде.
-
-## Открытые вопросы
-
-- OQ-S066-1/2/4 — решения при dogfood; OQ-S066-3 оставлен как T-391.
-- Не менять установленное решение bundled direct suffix fail-closed; после reveal
-  suffix — отдельная live-команда. Текстовые эвристики provenance запрещены.
+1. Прочитать контракт T-388 и создать план проверок до кода (R-TASK/R-CONTRACT).
+2. Для новых дефектов State-поля — fix-forward; обязательные проверки и
+   R-REVIEW-IND не пропускать. Полный гейт M87 остаётся на T-389.
+3. При повторном drawer `No visible element` использовать п.43 и открытый T-392,
+   не увеличивать число бессрочных обходов.
 
 ## Машинные заметки
 
-- `. scripts/env.sh`; одиночные connected — `ANDROID_SERIAL=emulator-5554`;
-  полный connected — `scripts/connected-shard.sh` (сам холодно поднимает оба AVD).
-- Полный Maestro: `.maestro/run.sh --shard 1/2 --device <id> --no-build
-  --keep-emulator` и `2/2`; 00 идёт первым на каждом шарде.
-- Visual editor capture — `build/T-387-editor-visual.yaml` (временный setup),
-  затем screencap/uiautomator без повторного перехода на home.
-- Мутации перезаписывают исходники: не запускать при второй живой сессии;
-  сейчас mutation-маркеров в `app/src` нет.
-- RAM после гейта ~55% free. В конце рабочего блока остановить оба AVD через
-  `scripts/avd.sh stop`, затем adb/Gradle/Kotlin daemons по AGENTS.md.
+- `. scripts/env.sh`; полный connected — `scripts/connected-shard.sh`; Maestro —
+  `.maestro/run.sh --shard i/2 --device <id> --no-build --keep-emulator`.
+- Деплой: только `:app:assembleDebug` на чистом HEAD, затем фиксированное имя
+  `andromacs-app-debug-arm64-v8a.apk`, cp + SHA-256 + реестр (R-DEPLOY).
+- Эмуляторы/демоны на конце рабочего блока останавливаются по AGENTS.md;
+  RAM в конце гейта была >50% free.
 - ntfy-пуш — строго последний tool-call хода (`~/.config/opencode/ntfy-attn.sh`).

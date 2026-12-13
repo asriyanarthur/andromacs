@@ -1,7 +1,7 @@
 # T-387: State VisibleProjection в существующем Editor
 
 - **ID:** T-387
-- **Статус:** `in-progress` (2026-12-13, итерация 4 — независимый PASS, debug deploy)
+- **Статус:** `done` (2026-12-13, итерация 4 — независимый PASS + debug deploy; Dogfood ожидает владельца)
 - **Milestone:** M87 (S-066, этап 4a)
 - **Спека/ADR:** [S-066](../specs/S-066-editor-only-org-buffer.md),
   [ADR-0027](../adr/0027-editor-only-visible-projection.md)
@@ -412,9 +412,12 @@ R-RERUN `00,30a` 2/2), `check-90` PASS, visual State-редактора light/da
 (`build/visual-sanity/T-387-review2-main-fix-editor/`).
 [R-REVIEW-IND круг 2 — PASS 0/0/0](../reviews/T-387-state-projection-review-round2.md);
 повторный connected для stability — тоже 700/700 (`build/connected-shard/20261213-195553/`).
-**Активен debug deploy на чистом HEAD.** Открыты [OQ-S066-1], [OQ-S066-2],
-[OQ-S066-3], [OQ-S066-4]. Решения владельца по T-390/T-391 не менять; Outline/B/C
-не восстанавливаются.
+**T-387 закрыт.** Debug deploy на чистом HEAD `a54ce500`: APK 49 974 607 байт,
+SHA-256 `3118f4325499e3b1f124ae3381e02dc8174b01c84396e6e3785c6343f4ed6f97`;
+источник и копия совпадают, [реестр](../history/deployments.md). Dogfood из 7
+пунктов ожидает владельца; M87 продолжается T-388/T-389. Открыты
+[OQ-S066-1], [OQ-S066-2], [OQ-S066-3], [OQ-S066-4]. Решения владельца по
+T-390/T-391 не менять; Outline/B/C не восстанавливать.
 
 ## История изменений
 
@@ -437,3 +440,4 @@ R-RERUN `00,30a` 2/2), `check-90` PASS, visual State-редактора light/da
 | 2026-12-13 | Итерация 4, фикс-круг ревью 1 (primary Kimi K3.1 Pro): M-1 — FIFO deferred candidates с повторной классификацией; M-2 — mapping explicit selection после terminal reissue + reveal скрытого endpoint; M-3 — обе M-w ветки на canonical absolute range; M-4 — absolute large-side heap slope на каждом stage + mutation control; m-1 — digest уже установленного UK. Добавлены 10 connected guards (+2 JVM), все формы перечислены выше; RET→RET сначала красный (второй newline потерян), после live MC/keymap dispatch 4 same-frame формы зелёные (`build/T-387-review2-m1-live-mode-green.log`). `check.sh` SUCCESS (app 1396, core editor 652; `build/T-387-review2-check.log`), connected **699/699** (`build/T-387-review2-connected.log`, `build/connected-shard/20261213-170906/`), M-4 normal PASS + mutation RED по heap slope (`…-m4-final-green.log`, `…-m4-final-mutation-red.log`). Maestro: шард 1 — 16 PASS + 101/111 FAIL на drawer overscroll, шард 2 — 17/17; исходные `00,101,111` — 3/3 PASS (`build/T-387-review2-maestro-rerun-101-111.log`), итого 34 уникальных флоу; `check-90` FAIL=0. Visual State-редактора light/dark прочитан (`build/visual-sanity/T-387-review2-editor-open/`). Ожидается независимый круг 2; APK не выпускался |
 | 2026-12-13 | Гейт после R-ESC (read-only architect, затем primary): off-main `readyHighlight` после Default-scanner доказан temporary Looper-check на обоих narrowed; production effect теперь публикует через `Dispatchers.Main.immediate`, scanner остаётся Default. Negative control RED и narrowed 2/2 + fling 1/1 GREEN сохранены (`build/T-387-review2-highlight-{thread-negative-control,main-green,main-fling-green}.log`). Временные isolation/polling откачены. `check.sh` SUCCESS + connected **700/700** без дополнительных фаз (`build/T-387-review2-{check-main-fix,connected-main-fix}.log`). Полный Maestro на этом коде: 18/18 + 16/17 (30a — известный drawer п.43), `00,30a` 2/2 PASS, итого все 34 уникальных; check-90 FAIL=0. Повторяющийся drawer-класс вынесен в [T-392](T-392-maestro-drawer-file-lookup.md). Visual editor Main-fix light/dark PASS. Деплой ждёт R-REVIEW-IND |
 | 2026-12-13 | [Независимый круг 2](../reviews/T-387-state-projection-review-round2.md) — **PASS 0 blocker / 0 major / 0 minor**; отчёт закоммичен `5db54130`, код/тесты — `d637fea2`. Stability-повтор полного connected — **700/700** (`build/T-387-review2-connected-main-fix-stability.log`, `build/connected-shard/20261213-195553/`). Кругов ревью: 2; причина второго — дефект. Следующий шаг — debug APK на чистом HEAD и Dogfood |
+| 2026-12-13 | Debug deploy выполнен на чистом HEAD `a54ce500`: `andromacs-app-debug-arm64-v8a.apk`, 49 974 607 байт, SHA-256 `3118f4325499e3b1f124ae3381e02dc8174b01c84396e6e3785c6343f4ed6f97`; sha источника/копии совпадает, `BuildConfig.GIT_COMMIT=a54ce500`. Запись в [реестре](../history/deployments.md). T-387 done; Dogfood ожидает владельца, M87 не закрыт |
