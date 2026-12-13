@@ -1,0 +1,205 @@
+package com.example.andromacs.feature.editor
+
+import android.os.Debug
+import android.os.SystemClock
+import android.view.FrameMetrics
+import android.view.KeyEvent as AndroidKeyEvent
+import android.view.Window
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performKeyPress
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.example.andromacs.core.io.FileFingerprint
+import com.example.andromacs.core.io.save.SaveOutcome
+import com.example.andromacs.core.io.save.SaveSuccess
+import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.logging.LogRecord
+import com.example.andromacs.ui.theme.AndromacsTheme
+import org.junit.Assert.assertTrue
+import org.junit.FixMethodOrder
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.MethodSorters
+
+/**
+ * Перф-проба пути клавиши (T-393, AC-10): цена одного коммита `performTextInput`
+ * в оконном редакторе как функция от размера документа. Канон — эмулятор
+ * (ADR-0014: «где», не «сколько»); числа — PROBE-строки logcat и
+ * docs/11-performance.md (гейт-базы).
+ *
+ * Что меряется на 14 коммитов после 60 разогревочных:
+ * - кадры окна (`FrameMetrics`): число, сумма `TOTAL_DURATION` и работа
+ *   UI-потока (input+animation+layout+draw) на клавишу, самый длинный кадр —
+ *   без накладных `waitForIdle`;
+ * - мусор и число GC на клавишу (`Debug.getRuntimeStats`);
+ * - журнал: `perf.editor.keystroke` — среднее и максимум sync.
+ *
+ * Ассерты — только корректность (введённый текст в поле); времени стражи
+ * этой пробы не держат: стражи регресса — счётчик материализаций и аллокации
+ * в JVM-тестах (`EditorBufferPackedKeystrokeTest`, `EditorViewModelPackedKeystrokeTest`).
+ *
+ * Порядок методов фиксирован по имени: вариант `T1` первым даёт цену мелкого
+ * файла в холодном процессе, `T2` последним — в разогретом; с ним сравнивают
+ * остальные варианты.
+ */
+@RunWith(AndroidJUnit4::class)
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
+class EditorTypingPerfProbeTest : EditorScreenTestBase() {
+
+    private class NoopSaveRepository : EditorSaveRepository {
+        override suspend fun save(relativePath: String, bytes: ByteArray): SaveOutcome =
+            SaveOutcome.Saved(
+                SaveSuccess(relativePath, FileFingerprint.of(bytes), revision = 6L, usedFallback = false),
+            )
+    }
+
+    /** Длинные строки: окно режется по байтовому лимиту (65 КиБ). */
+    private fun wide(lines: Int): String =
+        (0 until lines).joinToString("") { "line %04d %s %s\n".format(it, "filler", "x".repeat(160)) }
+
+    /** Форма домашнего файла владельца: короткие кириллические строки, org-разметка. */
+    private fun homeLike(entries: Int): String =
+        (0 until entries).joinToString("") {
+            """
+            * TODO Заголовок задачи номер ${"%05d".format(it)} :work:home:
+            SCHEDULED: <2026-12-${"%02d".format(it % 28 + 1)} Mon 09:00>
+            :PROPERTIES:
+            :ID: probe-${"%08d".format(it)}
+            :END:
+            Какой-то текст заметки, достаточно длинный, чтобы быть похожим на реальный.
+            Ещё строка с [[id:probe-x][ссылкой]] и *жирным* текстом заметки.
+            """.trimIndent()
+        }
+
+    private fun stat(key: String): Long =
+        Debug.getRuntimeStats()?.get(key)?.toLongOrNull() ?: -1L
+
+    private class Frames {
+        var count = 0
+        var totalNanos = 0L
+        var workNanos = 0L
+        var longestNanos = 0L
+    }
+
+    private fun type(ch: Char) {
+        composeRule.onNodeWithTag("editor-text").performTextInput(ch.toString())
+        composeRule.waitForIdle()
+    }
+
+    /** `C-x C-s`, как их даёт аппаратная клавиатура. */
+    private fun saveWithEmacsKeys() {
+        for (key in intArrayOf(AndroidKeyEvent.KEYCODE_X, AndroidKeyEvent.KEYCODE_S)) {
+            composeRule.onNodeWithTag("editor-text").performKeyPress(
+                KeyEvent(AndroidKeyEvent(0L, 0L, AndroidKeyEvent.ACTION_DOWN, key, 0, AndroidKeyEvent.META_CTRL_ON)),
+            )
+            composeRule.waitForIdle()
+        }
+    }
+
+    /** Печатает цену клавиши на документе [text]; [typed] — сколько коммитов считать. */
+    private fun probe(label: String, text: String, typed: Int = 14, saveAfter: Int? = null) {
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorRoute(
+                    relativePath = "todo.org",
+                    repository = FakeRouteRepository(text),
+                    saveRepository = NoopSaveRepository(),
+                    onBack = {},
+                    initialStartLine = null,
+                    narrowingSession = NarrowingSession(),
+                )
+            }
+        }
+        composeRule.waitUntil(60_000) {
+            composeRule.onAllNodesWithTag("editor-text").fetchSemanticsNodes().isNotEmpty()
+        }
+        emacsFocusAndHome()
+        // Разогрев: JIT, кэши, первые раскладки. Числа не должны зависеть от того,
+        // каким по счёту в процессе идёт вариант.
+        repeat(60) { type('w') }
+        composeRule.waitForIdle()
+
+        val geometry = fieldGeometry()
+        val frames = Frames()
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+            if (metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 0L) {
+                frames.count++
+                frames.totalNanos += metrics.getMetric(FrameMetrics.TOTAL_DURATION)
+                frames.workNanos += metrics.getMetric(FrameMetrics.INPUT_HANDLING_DURATION) +
+                    metrics.getMetric(FrameMetrics.ANIMATION_DURATION) +
+                    metrics.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION) +
+                    metrics.getMetric(FrameMetrics.DRAW_DURATION)
+                frames.longestNanos = maxOf(frames.longestNanos, metrics.getMetric(FrameMetrics.TOTAL_DURATION))
+            }
+        }
+        val window = (composeRule as AndroidComposeTestRule<*, *>).activity.window
+        window.addOnFrameMetricsAvailableListener(listener, handler)
+
+        // Тот же экземпляр журнала, что держит экран (AppLog.reset() его подменил бы).
+        AppLog.log.clearRecent()
+        AppLog.log.resetCounters()
+        val alloc0 = stat("art.gc.bytes-allocated")
+        val gc0 = stat("art.gc.gc-count")
+        for (index in 0 until typed) {
+            if (saveAfter == index) saveWithEmacsKeys()
+            type(('a' + index % 26))
+        }
+        composeRule.waitForIdle()
+        Thread.sleep(400)
+        composeRule.waitForIdle()
+        window.removeOnFrameMetricsAvailableListener(listener)
+        val alloc1 = stat("art.gc.bytes-allocated")
+        val gc1 = stat("art.gc.gc-count")
+        val keystroke = AppLog.log.stat(EditorKeystrokeDiagnostics.PERF_KEYSTROKE)
+
+        // Корректность и только: все считанные коммиты дошли до поля.
+        composeRule.onNodeWithTag("editor-text")
+            .assertTextContains("abcdefghijklmnopqrstuvwxyz".take(typed.coerceAtMost(26)), substring = true)
+        val perKey = { nanos: Long -> nanos / 1e6 / typed }
+        println(
+            "PROBE typing [$label] doc=${text.length / 1024}KiB/${text.count { it == '\n' }} lines, " +
+                "field=${geometry.text.length} chars/${geometry.text.count { it == '\n' } + 1} lines | " +
+                "frames ${frames.count} (x${"%.1f".format(frames.count / typed.toDouble())}/key), " +
+                "total frame ${"%.0f".format(perKey(frames.totalNanos))} ms/key, " +
+                "UI work ${"%.0f".format(perKey(frames.workNanos))} ms/key, " +
+                "longest frame ${"%.0f".format(frames.longestNanos / 1e6)} ms | " +
+                "alloc ${(alloc1 - alloc0) / 1024 / typed} KiB/key, gcs=${gc1 - gc0} | " +
+                "journal sync avg=${keystroke?.averageMillis}ms max=${keystroke?.maxMillis}ms " +
+                "(n=${keystroke?.count})",
+        )
+        println(
+            "PROBE sync   [$label] durationMs=" +
+                AppLog.log.recentRecords().filter { it.name == EditorKeystrokeDiagnostics.PERF_KEYSTROKE }
+                    .joinToString(",") { (it as LogRecord.Timing).durationMillis.toString() } +
+                " editMs=" +
+                AppLog.log.recentRecords().filter { it.name == EditorKeystrokeDiagnostics.PERF_KEYSTROKE }
+                    .joinToString(",") { it.attributes[EditorKeystrokeDiagnostics.ATTR_EDIT_MS].orEmpty() },
+        )
+    }
+
+    @Test
+    fun a_smallFileFirst() = probe("T1 small: 360 lines x ~40B, first in the process", homeLike(60))
+
+    @Test
+    fun b_homeLike() = probe("U  home-like 10.8k lines x ~40B", homeLike(1_800))
+
+    @Test
+    fun c_wideShort() = probe("A  2300 x 177B, one window 65 KiB", wide(2_300))
+
+    @Test
+    fun d_wideLong() = probe("L  10000 x 177B, the same window", wide(10_000))
+
+    @Test
+    fun e_longSessionWithSave() {
+        // 60 коммитов, save на 25-м: растёт ли цена клавиши с глубиной истории undo.
+        probe("U-long  home-like, 60 commits, save at 25", homeLike(1_800), typed = 60, saveAfter = 25)
+    }
+
+    @Test
+    fun f_smallFileAgain() = probe("T2 small: 360 lines, last in the warm process", homeLike(60))
+}

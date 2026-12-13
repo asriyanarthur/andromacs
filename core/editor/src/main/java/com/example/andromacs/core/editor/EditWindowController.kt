@@ -24,6 +24,19 @@ interface WindowDocument {
 
     /** Length of `line` in UTF-8 bytes, no separator (byte cap accounting). */
     fun lineByteLength(line: Int): Int
+
+    /**
+     * Absolute LF offset of the first char of [line] (clamped to the document);
+     * [lineCount] is just past the last char. The default walks the lines up to
+     * it; a document that keeps a prefix or an index answers at once. The window
+     * policy asks a handful of times per command and must never need a lookup
+     * per line of the document (T-393).
+     */
+    fun lineStartOffset(line: Int): Int {
+        var offset = 0
+        for (index in 0 until line.coerceIn(0, lineCount)) offset += lineCharLength(index) + 1
+        return if (line < lineCount) offset else (offset - 1).coerceAtLeast(0) + if (endsWithNewline) 1 else 0
+    }
 }
 
 /**
@@ -98,8 +111,6 @@ class EditWindowController(
         private set
 
     private var outer: EditorWindow? = outerBounds
-
-    private var lineStartsCache: IntArray? = null
 
     /** Top line of the viewport. */
     var visibleStartLine: Int = 0
@@ -210,7 +221,6 @@ class EditWindowController(
                 "newLineCount=$newLineCount, document=${document.lineCount}"
         }
         lineCount = newLineCount
-        lineStartsCache = null
 
         val start = boundsStart()
         val end = boundsEnd()
@@ -449,32 +459,14 @@ class EditWindowController(
 
     // --- document offsets --------------------------------------------------
 
-    /** Absolute LF offset of the first char of [line] (clamped to the document). */
-    private fun lineStartOffset(line: Int): Int = when {
-        line <= 0 -> 0
-        line >= lineCount -> documentLength()
-        else -> lineStarts()[line]
-    }
+    /**
+     * Absolute LF offset of the first char of [line] (clamped to the document).
+     * Asked of the document itself (T-393): before, the controller rebuilt a
+     * prefix of every line after each edit of the buffer.
+     */
+    private fun lineStartOffset(line: Int): Int = document.lineStartOffset(line)
 
-    private fun lineStarts(): IntArray {
-        lineStartsCache?.let { return it }
-        val count = lineCount
-        val starts = IntArray(count + 1)
-        var offset = 0
-        for (line in 0 until count) {
-            starts[line] = offset
-            offset += document.lineCharLength(line) + 1
-        }
-        starts[count] = offset
-        lineStartsCache = starts
-        return starts
-    }
-
-    private fun documentLength(): Int {
-        if (lineCount == 0) return 0
-        val total = lineStarts()[lineCount]
-        return total - 1 + if (document.endsWithNewline) 1 else 0
-    }
+    private fun documentLength(): Int = document.lineStartOffset(lineCount)
 
     // --- bounds ------------------------------------------------------------
 

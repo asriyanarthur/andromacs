@@ -32,7 +32,11 @@ class StateVisibleProjectionAdapterTest {
         val reported = mutableListOf<ProjectionSelection>()
         val revealed = mutableListOf<ProjectionSelection>()
 
-        override val source: CharSequence get() = buffer.editableText()
+        /** `true`: the owner hands out the lazy view, as the view model does for a large file. */
+        var lazySource: Boolean = false
+
+        override val source: CharSequence
+            get() = if (lazySource) buffer.editableTextView() else buffer.editableText()
         override var editCount: Long = editCount
         override val visibleRanges: List<SourceRange>
             get() = window ?: listOf(SourceRange(0, source.length))
@@ -245,6 +249,23 @@ class StateVisibleProjectionAdapterTest {
 
         assertEquals(0L, host.editCount)
         assertTrue(samples.isEmpty())
+    }
+
+    @Test
+    fun `a command on a lazy source of a packed buffer reads it by lines, never char by char`() {
+        val host = FakeHost((0 until 1_100).joinToString("") { "line %04d of a packed buffer\n".format(it) })
+        host.lazySource = true
+        val adapter = StateVisibleProjectionAdapter(host, "buf", host.visibleRanges, point(5_400))
+        val lookupsBefore = EditorBuffer.packedLineLookups.get()
+
+        assertTrue(adapter.type("X"))
+
+        // T-393: the candidate check reads the visible text twice (refusal and
+        // proof), a few line lookups per line; char by char it was one lookup
+        // per character of the window.
+        val lookups = EditorBuffer.packedLineLookups.get() - lookupsBefore
+        assertTrue("one command made $lookups line lookups", lookups <= 20_000)
+        assertEquals('X', host.buffer.editableTextView()[5_400])
     }
 
     // --- echo of the IME ----------------------------------------------------

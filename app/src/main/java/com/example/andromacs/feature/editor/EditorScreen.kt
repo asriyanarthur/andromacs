@@ -1187,21 +1187,6 @@ fun EditorScreen(
     }
 }
 
-/**
- * The effective TODO keyword set of the editor buffer (T-232, S-021 FR-7
- * ред. M50): the first `#+TODO:`/`#+SEQ_TODO:`/`#+TYP_TODO:` directive line
- * wins over the app [fallback]. Reads the buffer lines directly — no document
- * serialization: the directive may sit outside the visible window (S-029),
- * and the windowed editor must not build the whole text for the faces.
- */
-private fun effectiveTodoKeywords(buffer: EditorBuffer, fallback: TodoKeywordSet): TodoKeywordSet {
-    for (index in 0 until buffer.lineCount) {
-        val set = OrgTodoKeywords.keywordSetFromLine(buffer[index])
-        if (set != null) return set
-    }
-    return fallback
-}
-
 /** The activity that hosts the editor, through the wrappers of its view (T-393). */
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -1938,7 +1923,10 @@ private fun EditorContent(
     LaunchedEffect(findOpen) {
         if (!findOpen) findQuery = ""
     }
+    // T-393: the corpus is built when a query needs it. Readily, it cost a
+    // whole-document string on every edit of the buffer.
     val findCorpus = remember(buffer, narrowWindow, narrowEndOffset) {
+        lazy(LazyThreadSafetyMode.NONE) {
         val raw = if (narrowWindow != null) buffer.windowText(narrowWindow) else buffer.editableText()
         // T-373: корпус поиска клипается до EGV — матч не пересечёт доступный
         // конец сужения (невидимый хвост не ищется, R-ARCH §4.5).
@@ -1948,6 +1936,7 @@ private fun EditorContent(
             var base = 0
             for (index in 0 until narrowWindow.startLine) base += buffer[index].length + 1
             raw.substring(0, (narrowEndOffset - base).coerceIn(0, raw.length))
+        }
         }
     }
     val findCorpusOrigin = remember(buffer, narrowWindow) {
@@ -1959,26 +1948,17 @@ private fun EditorContent(
             base
         }
     }
-    // Префикс абсолютных LF-смещений начал строк — бинарный поиск строки матча.
-    val findLineStarts = remember(buffer) {
-        IntArray(buffer.lineCount + 1).also { starts ->
-            var acc = 0
-            for (index in 0 until buffer.lineCount) {
-                starts[index] = acc
-                acc += buffer[index].length + 1
-            }
-            starts[buffer.lineCount] = acc
-        }
-    }
+    // T-393: the line of a match is the buffer's own binary search; no prefix
+    // array is rebuilt for every edit of a large document.
     val findComputation: Pair<List<EditorFindMatch>, String?> =
-        remember(findCorpus, findQuery, findRegexMode, findCorpusOrigin, findLineStarts) {
+        remember(findCorpus, findQuery, findRegexMode, findCorpusOrigin, buffer) {
             if (findQuery.isBlank()) {
                 emptyList<EditorFindMatch>() to null
             } else {
                 val ranges: List<IntRange>
                 var regexError: String? = null
                 if (findRegexMode) {
-                    when (val result = RegexFind.matches(findCorpus, findQuery)) {
+                    when (val result = RegexFind.matches(findCorpus.value, findQuery)) {
                         is FindResult.Found -> ranges = result.ranges
                         is FindResult.InvalidRegex -> {
                             ranges = emptyList()
@@ -1986,14 +1966,14 @@ private fun EditorContent(
                         }
                     }
                 } else {
-                    ranges = TextFind.matches(findCorpus, findQuery)
+                    ranges = TextFind.matches(findCorpus.value, findQuery)
                 }
                 ranges.map { range ->
                     val absStart = findCorpusOrigin + range.first
                     EditorFindMatch(
                         absoluteStart = absStart,
                         absoluteEnd = findCorpusOrigin + range.last + 1,
-                        line = findLineOfOffset(findLineStarts, absStart),
+                        line = buffer.lineOfOffset(absStart),
                     )
                 } to regexError
             }

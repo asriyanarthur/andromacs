@@ -374,10 +374,37 @@ internal class EditedSource(
         return base[index - replacement.length + (oldEnd - start)]
     }
 
+    /**
+     * The range as at most three pieces, each read from the base or the
+     * replacement in one piece (T-393). Char by char it cost a line lookup of
+     * the buffer per character: the candidate check of one keystroke read the
+     * whole window through this view.
+     */
     override fun subSequence(startIndex: Int, endIndex: Int): CharSequence {
-        val result = StringBuilder(endIndex - startIndex)
-        for (index in startIndex until endIndex) result.append(get(index))
-        return result
+        if (startIndex < 0 || endIndex < startIndex || endIndex > length) {
+            throw IndexOutOfBoundsException("range=$startIndex..$endIndex length=$length")
+        }
+        val insertedEnd = start + replacement.length
+        if (endIndex <= start) return base.subSequence(startIndex, endIndex)
+        if (startIndex >= start && endIndex <= insertedEnd) {
+            return replacement.subSequence(startIndex - start, endIndex - start)
+        }
+        val head = if (startIndex < start) base.subSequence(startIndex, start) else ""
+        val inserted = if (startIndex < insertedEnd && endIndex > start) {
+            replacement.subSequence((startIndex - start).coerceAtLeast(0), (endIndex - start).coerceAtMost(replacement.length))
+        } else {
+            ""
+        }
+        // Past the replacement the view is the base after the replaced range.
+        val shift = oldEnd - insertedEnd
+        val tailFrom = maxOf(startIndex, insertedEnd) + shift
+        val tailTo = endIndex + shift
+        val rest = if (tailTo > tailFrom) base.subSequence(tailFrom, tailTo) else ""
+        return when {
+            inserted.isEmpty() && rest.isEmpty() -> head
+            head.isEmpty() && rest.isEmpty() -> inserted
+            else -> StringBuilder(endIndex - startIndex).append(head).append(inserted).append(rest)
+        }
     }
 
     override fun toString(): String = subSequence(0, length).toString()

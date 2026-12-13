@@ -41,13 +41,5 @@ internal object EditorStatus {
      * [buffer] — used when a selection request moves the cursor without a
      * field event (load, undo/redo, M-x jump).
      */
-    fun lineOfOffset(buffer: EditorBuffer, offset: Int): Int {
-        var remaining = offset.coerceAtLeast(0)
-        for (index in 0 until buffer.lineCount) {
-            val length = buffer[index].length
-            if (remaining <= length) return index
-            remaining -= length + 1
-        }
-        return maxOf(0, buffer.lineCount - 1)
-    }
+    fun lineOfOffset(buffer: EditorBuffer, offset: Int): Int = buffer.lineOfOffset(offset)
 }

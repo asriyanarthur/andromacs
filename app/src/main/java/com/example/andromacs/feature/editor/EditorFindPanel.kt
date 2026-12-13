@@ -39,23 +39,6 @@ data class EditorFindMatch(
 )
 
 /**
- * Document line of an absolute LF [offset] over the precomputed [lineStarts]
- * prefix array (`lineStarts[i]` = absolute offset of line `i` start). Binary
- * search — the editor find scans the whole buffer, so the mapping must not be
- * O(lines) per match (S-043 FR-5, T-254).
- */
-internal fun findLineOfOffset(lineStarts: IntArray, offset: Int): Int {
-    if (lineStarts.size <= 1) return 0
-    var low = 0
-    var high = lineStarts.size - 2
-    while (low < high) {
-        val mid = (low + high + 1) ushr 1
-        if (lineStarts[mid] <= offset) low = mid else high = mid - 1
-    }
-    return low
-}
-
-/**
  * The editor «Найти» panel (S-043 FR-5, T-254): the outline/occur panel pattern
  * (S-037 FR-S1 / S-041 FR-O10) — one monospaced input, the `n/m` counter, ‹ ›
  * navigation and a substring/regex toggle. The ✕ button is GONE — the panel is

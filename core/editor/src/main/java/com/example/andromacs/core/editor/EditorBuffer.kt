@@ -1,6 +1,7 @@
 package com.example.andromacs.core.editor
 
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.atomic.AtomicLong
 
 /** Line-ending style detected from the first newline in a document (OQ-007). */
 enum class LineEnding(val text: String) {
@@ -67,8 +68,13 @@ class EditorBuffer private constructor(
         require(this.endings.size == this.lines.size) {
             "endings (${this.endings.size}) must match lines (${this.lines.size})"
         }
-        require(this.lines.none { line -> line.contains('\n') }) {
-            "line content must not contain LF; use range operations"
+        // A packed list is only ever built from validated lines or from the
+        // content of another packed list; checking its lines would materialize
+        // all of them for every buffer (T-393).
+        if (lines !is PackedLineList) {
+            require(lines.none { line -> line.contains('\n') }) {
+                "line content must not contain LF; use range operations"
+            }
         }
         for (index in this.endings.indices) {
             if (index != this.endings.lastIndex) {
@@ -119,10 +125,18 @@ class EditorBuffer private constructor(
         get() {
             val cached = maxLineBytesCache
             if (cached >= 0) return cached
-            var max = 0
-            for (index in lines.indices) {
-                val bytes = lineUtf8Length(index)
-                if (bytes > max) max = bytes
+            val packed = lines as? PackedLineList
+            val max = if (packed != null) {
+                // One pass over the text (T-393): a lookup per line of a large
+                // document cost more than the keystroke that followed it.
+                longestLineBytes(packed.content)
+            } else {
+                var longest = 0
+                for (index in lines.indices) {
+                    val bytes = lineUtf8Length(index)
+                    if (bytes > longest) longest = bytes
+                }
+                longest
             }
             maxLineBytesCache = max
             return max
@@ -156,6 +170,33 @@ class EditorBuffer private constructor(
     /** Serializes lines with their original/BOM-free text. */
     fun text(): String {
         textBuilds++
+        val packed = lines as? PackedLineList
+        val separators = endings as? PackedLineEndings
+        if (packed != null && separators != null) {
+            // One separator style for every line but the last: the text is the
+            // packed content with its separators widened (T-393).
+            val content = packed.content
+            val style = separators.body.text
+            val last = separators.last?.text.orEmpty()
+            val chars = CharArray(content.length + (lines.size - 1).coerceAtLeast(0) * (style.length - 1) + last.length)
+            var at = 0
+            var from = 0
+            while (true) {
+                val separator = content.indexOf('\n', from)
+                if (separator < 0) {
+                    content.toCharArray(chars, at, from, content.length)
+                    at += content.length - from
+                    break
+                }
+                content.toCharArray(chars, at, from, separator)
+                at += separator - from
+                style.toCharArray(chars, at)
+                at += style.length
+                from = separator + 1
+            }
+            last.toCharArray(chars, at)
+            return String(chars, 0, at + last.length)
+        }
         return buildString {
             for (index in lines.indices) {
                 appendLineContent(this, index)
@@ -192,6 +233,11 @@ class EditorBuffer private constructor(
      */
     fun editableText(): String {
         editableTextCache?.let { return it }
+        (lines as? PackedLineList)?.let { packed ->
+            // The packed text already carries a separator between its lines:
+            // one copy instead of a lookup and an append per line (T-393).
+            return (if (endsWithNewline) packed.content + "\n" else packed.content).also { editableTextCache = it }
+        }
         val result = buildString {
             for (index in lines.indices) {
                 appendLineContent(this, index)
@@ -214,6 +260,130 @@ class EditorBuffer private constructor(
         val result = EditorBufferText(lines, endsWithNewline)
         editableTextViewCache = result
         return result
+    }
+
+    /**
+     * Length in chars of [line], without its separator. Never materializes the
+     * line: the lengths of a large document are read on the keystroke path
+     * (window policy, edit location) and must not build its lines (T-393).
+     */
+    fun lineLength(line: Int): Int {
+        val packed = lines as? PackedLineList
+        return if (packed != null) packed.contentLength(line) else lines[line].length
+    }
+
+    /** UTF-8 byte length of [line], without its separator; never materializes it. */
+    fun lineByteLength(line: Int): Int {
+        val packed = lines as? PackedLineList
+        return if (packed != null) {
+            utf8Length(packed.content, packed.contentStart(line), packed.contentEnd(line))
+        } else {
+            utf8Length(lines[line])
+        }
+    }
+
+    /** Length of the LF editor text ([editableText]), without building it. */
+    val editableLength: Int
+        get() = (lines as? PackedLineList)?.let { it.content.length + if (endsWithNewline) 1 else 0 }
+            ?: if (lines.isEmpty()) 0 else plainLineStarts()[lines.size] - 1 + if (endsWithNewline) 1 else 0
+
+    /**
+     * LF offset of the first char of [line] (clamped to the document);
+     * [lineCount] is just past the last char — after the final newline when
+     * there is one. O(1) for a plain list (a cached prefix), a checkpoint and a
+     * few separators for a packed one; never materializes a line.
+     */
+    fun lineStartOffset(line: Int): Int {
+        val packed = lines as? PackedLineList
+        if (packed != null) {
+            return if (line >= lines.size) editableLength else packed.contentStart(line.coerceAtLeast(0))
+        }
+        if (lines.isEmpty()) return 0
+        return if (line >= lines.size) editableLength else plainLineStarts()[line.coerceAtLeast(0)]
+    }
+
+    /** Document line containing the LF [offset] (clamped to the document); a binary search. */
+    fun lineOfOffset(offset: Int): Int {
+        if (lines.isEmpty()) return 0
+        val packed = lines as? PackedLineList
+        if (packed != null) return packed.lineAt(offset.coerceIn(0, editableLength))
+        val starts = plainLineStarts()
+        val clamped = offset.coerceIn(0, editableLength)
+        var low = 0
+        var high = lines.size - 1
+        while (low < high) {
+            val mid = (low + high + 1) / 2
+            if (starts[mid] <= clamped) low = mid else high = mid - 1
+        }
+        return low
+    }
+
+    /**
+     * First line, in document order, that starts with [prefix] once its leading
+     * whitespace is skipped (case-insensitive) and that [accept] answers for;
+     * `null` when there is none. Only the candidates are materialized (T-393):
+     * the TODO directive of a large file is found without reading its lines.
+     * [prefix] starts with a character that is not whitespace.
+     */
+    fun <T> firstLinePrefixed(prefix: String, accept: (line: Int, text: String) -> T?): T? {
+        require(prefix.isNotEmpty() && !prefix[0].isWhitespace()) { "prefix must start with a non-space char: $prefix" }
+        val packed = lines as? PackedLineList
+        if (packed == null) {
+            for (index in lines.indices) {
+                val line = lines[index]
+                if (line.trimStart().startsWith(prefix, ignoreCase = true)) accept(index, line)?.let { return it }
+            }
+            return null
+        }
+        val content = packed.content
+        var from = 0
+        while (true) {
+            val at = content.indexOf(prefix[0], from)
+            if (at < 0) return null
+            from = at + 1
+            val line = packed.lineAt(at)
+            val lineStart = packed.contentStart(line)
+            val lineEnd = packed.contentEnd(line)
+            var onlyWhitespaceBefore = true
+            for (index in lineStart until at) {
+                if (!content[index].isWhitespace()) {
+                    onlyWhitespaceBefore = false
+                    break
+                }
+            }
+            if (!onlyWhitespaceBefore || at + prefix.length > lineEnd) continue
+            var same = true
+            for (offset in prefix.indices) {
+                if (content[at + offset].lowercaseChar() != prefix[offset].lowercaseChar()) {
+                    same = false
+                    break
+                }
+            }
+            if (same) accept(line, this[line])?.let { return it }
+        }
+    }
+
+    /** Lazy LF offsets of the line starts of a plain (small) buffer. */
+    @Volatile
+    private var plainStartsCache: IntArray? = null
+
+    private fun plainLineStarts(): IntArray {
+        plainStartsCache?.let { return it }
+        val result = IntArray(lines.size + 1)
+        var offset = 0
+        for (index in lines.indices) {
+            result[index] = offset
+            offset += lines[index].length + 1
+        }
+        result[lines.size] = offset
+        plainStartsCache = result
+        return result
+    }
+
+    /** Char length of a line without materializing it. */
+    private fun lineLengthOf(index: Int): Int {
+        val packed = lines as? PackedLineList
+        return if (packed != null) packed.contentLength(index) else lines[index].length
     }
 
     /**
@@ -341,7 +511,7 @@ class EditorBuffer private constructor(
         // the lines around it.
         if (start == end) {
             val document = text()
-            val offset = lineStartOffset(start)
+            val offset = rawTextOffsetOfLine(start)
             val encodedBlock = normalized.replace("\n", lineEndingStyle.text)
             val newText = document.substring(0, offset) + encodedBlock + document.substring(offset)
             val parsed = parse(newText)
@@ -531,10 +701,11 @@ class EditorBuffer private constructor(
     private fun grownWindow(start: Int, lineCount: Int, documentLines: Int): EditorWindow =
         EditorWindow(start, maxOf(start, minOf(start + lineCount, documentLines)))
 
-    private fun lineStartOffset(index: Int): Int {
+    /** Raw text offset of a line start, separators included (the window API). */
+    private fun rawTextOffsetOfLine(index: Int): Int {
         var offset = 0
         for (lineIndex in 0 until index) {
-            offset += lines[lineIndex].length + (endings[lineIndex]?.text?.length ?: 0)
+            offset += lineLengthOf(lineIndex) + (endings[lineIndex]?.text?.length ?: 0)
         }
         return offset
     }
@@ -550,11 +721,61 @@ class EditorBuffer private constructor(
      */
     private fun computeSerializedSize(): Int {
         var total = if (hadBom) BOM.size else 0
+        val packed = lines as? PackedLineList
+        if (packed != null) {
+            // One pass over the text and one over the separators (T-393). The
+            // packed text already holds one byte per inner separator: only what
+            // a separator adds beyond it is counted here.
+            total += utf8Length(packed.content)
+            val separators = endings
+            if (separators is PackedLineEndings) {
+                if (separators.size > 1) total += (separators.size - 1) * (separators.body.text.length - 1)
+                if (separators.size > 0) total += separators.last?.text?.length ?: 0
+            } else {
+                val inner = lines.size - 1
+                total -= inner
+                for (index in separators.indices) total += separators[index]?.text?.length ?: 0
+            }
+            return total
+        }
         for (index in lines.indices) {
             total += lineUtf8Length(index)
             endings[index]?.let { ending -> total += ending.text.length }
         }
         return total
+    }
+
+    /** UTF-8 bytes of the longest line of a packed text, in one pass. */
+    private fun longestLineBytes(content: String): Int {
+        var longest = 0
+        var current = 0
+        var index = 0
+        val length = content.length
+        while (index < length) {
+            val value = content[index].code
+            if (value == LF) {
+                if (current > longest) longest = current
+                current = 0
+                index++
+                continue
+            }
+            when {
+                value < 0x80 -> current += 1
+                value < 0x800 -> current += 2
+                value < HIGH_SURROGATE -> current += 3
+                value < LOW_SURROGATE ->
+                    if (index + 1 < length && content[index + 1].code in LOW_SURROGATE..0xDFFF) {
+                        current += 4
+                        index++
+                    } else {
+                        current += 1
+                    }
+                value < 0xE000 -> current += 1
+                else -> current += 3
+            }
+            index++
+        }
+        return maxOf(longest, current)
     }
 
     private fun appendLineContent(out: StringBuilder, index: Int) {
@@ -576,20 +797,24 @@ class EditorBuffer private constructor(
     }
 
     private fun utf8Length(text: String, start: Int = 0, end: Int = text.length): Int {
+        // A tight loop of int comparisons: `Char.isSurrogate` and friends cost
+        // more than the characters on ART (T-393).
         var bytes = 0
         var index = start
         while (index < end) {
-            val char = text[index]
+            val value = text[index].code
             when {
-                char.code < 0x80 -> bytes += 1
-                char.code < 0x800 -> bytes += 2
-                char.isHighSurrogate() && index + 1 < end &&
-                    text[index + 1].isLowSurrogate() -> {
-                    bytes += 4
-                    index++
-                }
-
-                char.isSurrogate() -> bytes += 1 // encoder substitutes '?'
+                value < 0x80 -> bytes += 1
+                value < 0x800 -> bytes += 2
+                value < HIGH_SURROGATE -> bytes += 3
+                value < LOW_SURROGATE ->
+                    if (index + 1 < end && text[index + 1].code in LOW_SURROGATE..0xDFFF) {
+                        bytes += 4
+                        index++
+                    } else {
+                        bytes += 1 // encoder substitutes '?'
+                    }
+                value < 0xE000 -> bytes += 1 // a lone low surrogate
                 else -> bytes += 3
             }
             index++
@@ -639,32 +864,31 @@ class EditorBuffer private constructor(
             "new lines must not contain CR/LF"
         }
 
-        val sources = ArrayList<Int?>(start + newLines.size + (lines.size - endExclusive))
-        for (index in 0 until start) sources += index
-        repeat(newLines.size) { sources += null }
-        for (index in endExclusive until lines.size) sources += index
+        // The old line a new line takes its separator from, −1 for a created line.
+        val sources = IntArray(start + newLines.size + (lines.size - endExclusive))
+        for (index in 0 until start) sources[index] = index
+        sources.fill(-1, start, start + newLines.size)
+        for (index in endExclusive until lines.size) sources[start + newLines.size + index - endExclusive] = index
 
-        val newTexts = ArrayList<String>(sources.size)
-        for (index in 0 until start) newTexts += lines[index]
-        newTexts += newLines
-        for (index in endExclusive until lines.size) newTexts += lines[index]
+        // Untouched lines are carried over as ranges, never materialized; the
+        // per-line arrays are exact and primitive (T-393).
+        val plan = LinePlan(lines) { lineLengthOf(it) }
+        plan.copy(0, start)
+        newLines.forEach { plan.add(it) }
+        plan.copy(endExclusive, lines.size)
 
-        val newEndings = ArrayList<LineEnding?>(sources.size)
+        val newEndings = arrayOfNulls<LineEnding>(sources.size)
         for (index in sources.indices) {
             if (index == sources.lastIndex) {
                 // Preserve the document's final-newline state and its exact style.
-                newEndings += endings.lastOrNull()
+                newEndings[index] = endings.lastOrNull()
             } else {
                 val source = sources[index]
-                newEndings += if (source == null) {
-                    lineEndingStyle
-                } else {
-                    endings[source] ?: lineEndingStyle
-                }
+                newEndings[index] = if (source < 0) lineEndingStyle else endings[source] ?: lineEndingStyle
             }
         }
 
-        return withState(lines = newTexts, endings = newEndings)
+        return withState(lines = plan.build(), endings = newEndings.asList())
     }
 
     /**
@@ -701,17 +925,13 @@ class EditorBuffer private constructor(
         // go through the terminated form, so that the result never depends
         // on how the text got here (T-386): only in that form does a
         // document that renders with a final newline also have one.
-        if (!endsWithNewline && lines.size > 1 && lines.last().isEmpty()) {
-            return withState(lines = lines.dropLast(1), endings = endings.dropLast(1)).replaceRanges(edits)
+        if (!endsWithNewline && lines.size > 1 && lineLengthOf(lines.lastIndex) == 0) {
+            // The terminated form, carried over without materializing the lines (T-393).
+            val terminated = LinePlan(lines) { lineLengthOf(it) }
+            terminated.copy(0, lines.size - 1)
+            return withState(lines = terminated.build(), endings = endings.dropLast(1)).replaceRanges(edits)
         }
-        val starts = IntArray(lines.size + 1)
-        var acc = 0
-        for (index in lines.indices) {
-            starts[index] = acc
-            acc += lines[index].length + 1
-        }
-        starts[lines.size] = acc
-        val total = if (lines.isEmpty()) 0 else acc - 1 + if (endsWithNewline) 1 else 0
+        val total = editableLength
 
         for (index in effective.indices) {
             val edit = effective[index]
@@ -734,13 +954,15 @@ class EditorBuffer private constructor(
         fun locate(offset: Int): Pair<Int, Int> {
             if (lines.isEmpty()) return 0 to 0
             if (offset == total && endsWithNewline) return lines.size to 0
+            // Line starts are looked up on demand (T-393): a packed buffer answers
+            // from its checkpoints, with no pass over every line.
             var low = 0
             var high = lines.size - 1
             while (low < high) {
                 val mid = (low + high + 1) / 2
-                if (starts[mid] <= offset) low = mid else high = mid - 1
+                if (lineStartOffset(mid) <= offset) low = mid else high = mid - 1
             }
-            return low to (offset - starts[low])
+            return low to (offset - lineStartOffset(low))
         }
 
         // Merge adjacent edits sharing a line into one composite edit so the
@@ -772,15 +994,27 @@ class EditorBuffer private constructor(
             merged.last().end == total && merged.last().start < total
         var tailEndsWithNewline = false
 
-        val newTexts = ArrayList<String>()
-        val sources = ArrayList<Int?>()
+        // Untouched lines are carried over as ranges, never materialized: an
+        // edit of a large document copies its text once instead of rebuilding
+        // every line (T-393).
+        val plan = LinePlan(lines) { lineLengthOf(it) }
+        // The old line a new line takes its separator from, −1 for a created
+        // line. A primitive array: one boxed object per line of the document was
+        // a large part of what an edit allocated (T-393).
+        var sources = IntArray(64)
+        var sourceCount = 0
+        fun addSource(source: Int) {
+            if (sourceCount == sources.size) sources = sources.copyOf(sources.size * 2)
+            sources[sourceCount++] = source
+        }
+
         var cursor = 0
         for (edit in merged) {
             val (sl, sc) = locate(edit.start)
             val (el, ec) = locate(edit.end)
+            plan.copy(cursor, sl)
             while (cursor < sl) {
-                newTexts += lines[cursor]
-                sources += cursor
+                addSource(cursor)
                 cursor++
             }
             val repl = normalizeNewlines(edit.replacement)
@@ -798,48 +1032,44 @@ class EditorBuffer private constructor(
                     splitLines
                 }
             for ((blockIndex, blockLine) in blockLines.withIndex()) {
-                newTexts += blockLine
+                plan.add(blockLine)
                 // The block's last line inherits the end boundary's separator;
                 // created lines use the document style (assigned below).
-                sources += if (blockIndex == blockLines.lastIndex && el < lines.size) el else null
+                addSource(if (blockIndex == blockLines.lastIndex && el < lines.size) el else -1)
             }
             if (atEof) {
                 tailEndsWithNewline = splitLines.size > 1 && splitLines.last().isEmpty()
             }
             cursor = if (el == lines.size) lines.size else el + 1
         }
+        plan.copy(cursor, lines.size)
         while (cursor < lines.size) {
-            newTexts += lines[cursor]
-            sources += cursor
+            addSource(cursor)
             cursor++
         }
 
-        val newEndings = ArrayList<LineEnding?>(newTexts.size)
-        for (index in newTexts.indices) {
-            if (index == newTexts.lastIndex) {
+        val newEndings = arrayOfNulls<LineEnding>(plan.size)
+        for (index in 0 until plan.size) {
+            if (index == plan.size - 1) {
                 // Preserve the document's final-newline state and exact style,
                 // unless an edit covered it (m-1): then it follows the text.
-                newEndings += if (coversFinalNewline) {
+                newEndings[index] = if (coversFinalNewline) {
                     if (tailEndsWithNewline) endings.lastOrNull() ?: lineEndingStyle else null
                 } else {
                     endings.lastOrNull()
                 }
             } else {
                 val source = sources[index]
-                newEndings += if (source == null) lineEndingStyle else endings[source] ?: lineEndingStyle
+                newEndings[index] = if (source < 0) lineEndingStyle else endings[source] ?: lineEndingStyle
             }
         }
-        // A trailing empty line without an ending only says that the line
-        // before it is terminated — the bytes are identical (see
-        // `sameEditableText`). Keep the terminated form (T-386): the
-        // final-newline flag then matches the bytes, as it does after a
-        // reload, and inserting at the virtual end behaves the same after
-        // every edit instead of depending on how the text got there.
-        val trailingPhantom = newTexts.size > 1 && newTexts.last().isEmpty() && newEndings.last() == null
-        return withState(
-            lines = if (trailingPhantom) newTexts.dropLast(1) else newTexts,
-            endings = if (trailingPhantom) newEndings.dropLast(1) else newEndings,
-        )
+        val trailingPhantom = plan.size > 1 && plan.lastIsEmpty && newEndings[plan.size - 1] == null
+        return if (trailingPhantom) {
+            plan.dropLast()
+            withState(lines = plan.build(), endings = newEndings.copyOf(plan.size).asList())
+        } else {
+            withState(lines = plan.build(), endings = newEndings.asList())
+        }
     }
 
     private fun withState(
@@ -855,6 +1085,27 @@ class EditorBuffer private constructor(
     )
 
     companion object {
+
+        /**
+         * Process-wide number of lines materialized by the packed line list of a
+         * buffer (`lines[i]` on a document of 1024 lines or more) — a test seam
+         * (T-393; the precedent is the per-buffer [textBuilds] of T-156): a
+         * keystroke-path scenario asserts that it does not grow. Not for
+         * production logic.
+         */
+        val materializedLineReads: AtomicLong = AtomicLong()
+
+        /**
+         * Process-wide number of line lookups of packed line lists (a line
+         * start found from its checkpoints) — the second test seam of T-393:
+         * a pass over every line of a large document grows it by thousands per
+         * keystroke, a logarithmic lookup does not. Not for production logic.
+         */
+        val packedLineLookups: AtomicLong = AtomicLong()
+
+        private const val LF: Int = '\n'.code
+        private const val HIGH_SURROGATE: Int = 0xD800
+        private const val LOW_SURROGATE: Int = 0xDC00
 
         /** Loads UTF-8 bytes; BOM and line endings are detected and preserved. */
         fun fromBytes(bytes: ByteArray): EditorBuffer {
@@ -945,8 +1196,8 @@ class EditorBuffer private constructor(
 
 /** Uniform large-document separators without one reference array entry per line. */
 private class PackedLineEndings private constructor(
-    private val body: LineEnding,
-    private val last: LineEnding?,
+    val body: LineEnding,
+    val last: LineEnding?,
     override val size: Int,
 ) : AbstractList<LineEnding?>() {
     override fun get(index: Int): LineEnding? {
@@ -967,6 +1218,115 @@ private class PackedLineEndings private constructor(
 }
 
 /**
+ * The lines of a new buffer as copied ranges of a previous buffer's lines and
+ * freshly built lines (T-393). Copied lines are never materialized: from a
+ * packed list a range is one slice of its content, so an edit of a large
+ * document copies its text once instead of rebuilding every line.
+ * [lengthOf] answers a line length of the previous buffer without materializing.
+ */
+private class LinePlan(private val previous: List<String>, private val lengthOf: (Int) -> Int) {
+
+    private class Copy(val from: Int, val toExclusive: Int)
+    private class Fresh(val text: String)
+
+    private val segments = ArrayList<Any>()
+
+    var size = 0
+        private set
+
+    /** Lines `[from, toExclusive)` of the previous buffer, in order. */
+    fun copy(from: Int, toExclusive: Int) {
+        if (toExclusive <= from) return
+        val last = segments.lastOrNull()
+        if (last is Copy && last.toExclusive == from) {
+            segments[segments.lastIndex] = Copy(last.from, toExclusive)
+        } else {
+            segments += Copy(from, toExclusive)
+        }
+        size += toExclusive - from
+    }
+
+    fun add(text: String) {
+        segments += Fresh(text)
+        size++
+    }
+
+    /** The last line is empty, read through [lengthOf] — never materialized. */
+    val lastIsEmpty: Boolean
+        get() = when (val last = segments.last()) {
+            is Fresh -> last.text.isEmpty()
+            is Copy -> lengthOf(last.toExclusive - 1) == 0
+            else -> error("unknown segment")
+        }
+
+    /** Forgets the last line — the phantom trailing line of `replaceRanges`. Last call on the plan. */
+    fun dropLast() {
+        val last = segments.removeAt(segments.lastIndex)
+        if (last is Copy && last.toExclusive - 1 > last.from) {
+            segments += Copy(last.from, last.toExclusive - 1)
+        }
+        size--
+    }
+
+    fun build(): List<String> {
+        val packed = previous as? PackedLineList
+        if (packed == null || size < PackedLineList.PACK_THRESHOLD) return buildPlain()
+        var total = 0
+        segments.forEachIndexed { index, segment ->
+            // One separator between the lines of consecutive segments.
+            if (index > 0) total++
+            total += when (segment) {
+                is Copy -> packed.contentEnd(segment.toExclusive - 1) - packed.contentStart(segment.from)
+                is Fresh -> segment.text.length
+                else -> error("unknown segment")
+            }
+        }
+        // One array of the exact size, filled by bulk copies (a char-by-char
+        // append costs tens of nanoseconds per char on ART): an edit allocates
+        // the text of the document twice at most, whatever the number of lines.
+        val chars = CharArray(total)
+        var at = 0
+        segments.forEachIndexed { index, segment ->
+            if (index > 0) chars[at++] = '\n'
+            when (segment) {
+                is Copy -> {
+                    val from = packed.contentStart(segment.from)
+                    val to = packed.contentEnd(segment.toExclusive - 1)
+                    packed.content.toCharArray(chars, at, from, to)
+                    at += to - from
+                }
+                is Fresh -> {
+                    segment.text.toCharArray(chars, at)
+                    at += segment.text.length
+                }
+                else -> error("unknown segment")
+            }
+        }
+        val content = String(chars)
+        // One checkpoint every CHECKPOINT_STRIDE lines: one linear pass over the text.
+        val checkpoints = IntArray((size + PackedLineList.CHECKPOINT_STRIDE - 1) / PackedLineList.CHECKPOINT_STRIDE)
+        var separator = -1
+        for (index in 1 until checkpoints.size) {
+            repeat(PackedLineList.CHECKPOINT_STRIDE) { separator = content.indexOf('\n', separator + 1) }
+            checkpoints[index] = separator + 1
+        }
+        return PackedLineList.ofContent(content, size, checkpoints)
+    }
+
+    private fun buildPlain(): List<String> {
+        val result = ArrayList<String>(size)
+        for (segment in segments) {
+            when (segment) {
+                is Copy -> result.addAll(previous.subList(segment.from, segment.toExclusive))
+                is Fresh -> result += segment.text
+                else -> error("unknown segment")
+            }
+        }
+        return result
+    }
+}
+
+/**
  * Immutable large-buffer line list without one retained String object per line.
  * Small buffers keep the ordinary list; the public List contract is unchanged.
  */
@@ -979,6 +1339,7 @@ private class PackedLineList private constructor(
     val joinedLength: Int get() = content.length
 
     fun contentStart(index: Int): Int {
+        EditorBuffer.packedLineLookups.incrementAndGet()
         var result = checkpoints[index / CHECKPOINT_STRIDE]
         repeat(index % CHECKPOINT_STRIDE) {
             result = content.indexOf('\n', result) + 1
@@ -993,8 +1354,13 @@ private class PackedLineList private constructor(
 
     fun contentLength(index: Int): Int = contentEnd(index) - contentStart(index)
 
+    /**
+     * The line as a new String. [EditorBuffer.materializedLineReads] counts these
+     * (a test seam, T-393): a hot path must not grow it.
+     */
     override fun get(index: Int): String {
         if (index !in 0 until size) throw IndexOutOfBoundsException("index=$index size=$size")
+        EditorBuffer.materializedLineReads.incrementAndGet()
         return content.substring(contentStart(index), contentEnd(index))
     }
 
@@ -1027,8 +1393,12 @@ private class PackedLineList private constructor(
     }
 
     companion object {
-        private const val PACK_THRESHOLD = 1024
-        private const val CHECKPOINT_STRIDE = 8
+        const val PACK_THRESHOLD = 1024
+        const val CHECKPOINT_STRIDE = 8
+
+        /** A packed list from content that is already joined, built by [LinePlan]. */
+        fun ofContent(content: String, size: Int, checkpoints: IntArray): PackedLineList =
+            PackedLineList(content, size, checkpoints)
 
         fun of(lines: List<String>): List<String> = when {
             lines is PackedLineList -> lines

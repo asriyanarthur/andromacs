@@ -2255,17 +2255,10 @@ class EditorViewModel(
      * Document line of an absolute LF [offset]. The editor's offset space is
      * LF-normalized ([EditorBuffer.editableText], [BufferWindowDocument]):
      * every line occupies `length + 1` characters regardless of the original
-     * CRLF/LF separators. O(lines) — M-x commands are rare, not keystrokes.
+     * CRLF/LF separators. A binary search of the buffer (T-393): it runs twice
+     * per keystroke ([onProjectionEdit]) and must not walk the document.
      */
-    private fun lineOfAbsoluteOffset(buffer: EditorBuffer, offset: Int): Int {
-        var remaining = offset.coerceAtLeast(0)
-        for (index in 0 until buffer.lineCount) {
-            val length = buffer[index].length
-            if (remaining <= length) return index
-            remaining -= length + 1
-        }
-        return maxOf(0, buffer.lineCount - 1)
-    }
+    private fun lineOfAbsoluteOffset(buffer: EditorBuffer, offset: Int): Int = buffer.lineOfOffset(offset)
 
     /** Effective TODO set of the buffer: its first `#+TODO:` wins (T-232). */
     private fun effectiveMxKeywords(buffer: EditorBuffer, fallback: TodoKeywordSet): TodoKeywordSet {
