@@ -152,21 +152,33 @@ handoff-коммитом. Feature-toggle нет: поле переключает
 2. **Переключение поля** `EditorScreen` на public
    `BasicTextField(TextFieldState, scrollState=…)` без внешнего `verticalScroll`.
 
-   **Шаг 0 — зонды на эмуляторе до правки экрана** (одним точечным
-   instrumented-классом; результат — в этот пункт):
-   (a) `state.edit { replace(k, k, "") }` завершает composition:
-   `TextFieldState.finishEditing()` — internal, public способ только этот
-   (`TextFieldBuffer.replace` → `commitComposition`, javap 1.10.2);
-   (b) каждый `state.edit {}` с изменением текста/selection завершает
-   composition (javap: `syncMainBufferToTemporaryBuffer` → `commitComposition`);
-   (c) `setSelection`/ACTION_SET_TEXT приходят через `InputTransformation` или
-   мимо него — от этого зависит, какой из двух фильтров эха работает;
-   (d) `decorator` + внутренний `ScrollState`: отступы скроллятся с текстом,
-   `maxValue` учитывает нижний отступ find-панели, `drawBehind` в decorator
-   даёт координаты текста для курсора-блока и fake-курсоров;
-   `horizontalScroll` (truncate-lines) снаружи поля;
-   (e) начальный caret: legacy в whole-file открывался в конце текста, выборка
-   VM — `0` (Emacs point-min).
+   **Шаг 0 — зонды на эмуляторе** — выполнено 2026-12-13 (`3d509784`):
+   `EditorStateProjectionTest` 8/8 на `andromacs_test` (API 35, Compose 1.10.2),
+   три зелёных прогона подряд; XML `build/T-387-iter2-step0-probe.xml`, лог
+   `build/T-387-iter2-step0-probe.log`; мутационный контроль instrumented-стражей
+   C01–C04 — 4/4 (`build/mutation-t387/summary-connected-step0*.log`).
+   - (a) подтверждено: composition tentative, `state.edit { replace(k, k, "") }`
+     (public; `finishEditing()` — internal) завершает её; commit — одна правка,
+     следующий commit — новая правка у caret; cancel возвращает base.
+   - (b) javap, отдельным зондом не проверялось: каждый `state.edit {}` с
+     изменением текста/selection завершает composition.
+   - (c) `setSelection` и semantics `SetText` приходят **через**
+     `InputTransformation`: эхо режется уже в transformation (фильтр
+     наблюдателя — defense in depth, мутант C04 добивается только обоими);
+     `SetText` применяется как live-правка сессии — поле вне проекции не остаётся.
+   - (d) отступ `decorator` **статичен**: viewport = высота поля минус отступы
+     (поле 630 px, отступы 42 + 294 → viewport 294 px), скроллится только текст,
+     места после последней строки нет → нижний отступ find-панели S-043 FR-5
+     (T-262) так не воспроизводится — [OQ-S066-3]. Свайп скроллит поле;
+     `horizontalScroll` снаружи вместе с внутренним вертикальным скроллом
+     работают, строка абзаца одна. Видимость, запрошенная при composition,
+     применяется один раз после commit (в том же кадре, до наблюдателя).
+   - (e) начальный caret — решение в итерации 2: `EditorContent` задаёт
+     начальную выборку адаптера (legacy whole-file — конец текста, VM — `0`).
+   - (f) методика: composition-сценарии в instrumented-тестах — одним блоком
+     на UI-потоке (IME-вызов → `adapter.sync()`), как в спайке: с подключённым
+     real IME composition завершается «между кадрами», асинхронный наблюдатель
+     даёт гонку.
 
    **Точки в `EditorScreen.kt`** (номера строк на `477157f4`):
    - 94 чтения `fieldValue` → `field.text`/`textLength`/`selection`/`composition`;
@@ -177,7 +189,12 @@ handoff-коммитом. Feature-toggle нет: поле переключает
      адаптера;
    - обработчики команд: синхронный `field.sync()` до чтения point;
    - тап по planning-дате: координаты касания + внутренний скролл;
-   - `imeResyncTick` (ресинк value-based поля) больше не нужен.
+   - `imeResyncTick` (ресинк value-based поля) больше не нужен;
+   - отступы `EditorContentPadding` и `findBottomPad` — в `decorator` (статичные,
+     текст под ними не скроллится); lower-find-pad — по [OQ-S066-3] (дефолт B:
+     clamp к концу, пока владелец не решил).
+
+[OQ-S066-3]: ../OPEN-QUESTIONS.md
 3. **Instrumented**: `EditorStateProjectionTest`, `EditorStateProjectionImeTest`
    (real Gboard Korean, UK Compose, TalkBack, handwriting),
    `EditorStateProjectionMemoryTest`; именованные guards зелёные.
@@ -247,11 +264,12 @@ parser-per-keystroke, полного source в semantics и соседнего �
 
 ## Точка возобновления
 
-Итерация 1 закрыта (адаптер, вход VM, JVM-тесты; дерево зелёное, поле не
-переключено, APK не выпускался). **Продолжать с итерации 2, шаг 0: зонды на
-эмуляторе** — пять вопросов пункта 2 плана интеграции, до правки
-`EditorScreen.kt`. Любой No-Go интеграции исправляется fix-forward; Outline/B/C
-не восстанавливаются.
+Итерация 1 закрыта (адаптер, вход VM, JVM-тесты) и шаг 0 итерации 2 закрыт
+(зонды на эмуляторе: `EditorStateProjectionTest` 8/8, мутации C01–C04 4/4);
+дерево зелёное, поле не переключено, APK не выпускался. **Продолжать с
+переключения `EditorScreen.kt`** — точки перечислены в пункте 2 плана
+интеграции; открыт [OQ-S066-3] (нижний отступ find-панели, дефолт B). Любой
+No-Go интеграции исправляется fix-forward; Outline/B/C не восстанавливаются.
 
 ## История изменений
 
@@ -261,3 +279,4 @@ parser-per-keystroke, полного source в semantics и соседнего �
 | 2026-12-13 | «Вход из T-386» дополнен фактами кругов 3–5 T-386 (нормализация текста команды кадра, `select()` между командой и наблюдателем, указатель на предусловия адаптера); primary — модель основной сессии (GLM-5.4) |
 | 2026-12-13 | T-386 закрыт (ревью круга 6 PASS 0/0/0) — старт T-387 разрешён; в «Вход из T-386» добавлен предел selection-only команды после нормализующей (решение владельца, OQ-S066-1) |
 | 2026-12-13 | Итерация 1 (primary — модель основной сессии, GLM-5.4): `ProjectedEditSession(initialEditCount)` и `ApplySourceEdit.selectionBefore` — `b52e1e1f`; `StateVisibleProjectionAdapter`, `EditorProjectionHost`, `onProjectionEdit`/`projectionFanOut`/`projectionVisibleRanges`/`projectionReveal` — `477157f4`. Новые JVM-классы: `EditorViewModelProjectionEditTest` 18, `StateVisibleProjectionAdapterTest` 16, `EditorProjectionHostTest` 11, `ProjectedEditSessionInitialEditCountTest` 4. `:app:testDebugUnitTest` 1391/1391, `:core:editor:test` 647/647 (`build/T-387-iter1-jvm.log`), `check.sh` SUCCESS (`build/T-387-iter1-check.log`), мутационный контроль 12/12 (`build/mutation-t387/summary-iter1.log`). Production-поле не переключено, APK не деплоился. Отличие от прежнего пути: в оконных и суженных углах байты теперь Emacs-exact (`replaceRanges`), а не построчная замена окна — закреплено тестами (Backspace, склеивающий слитую строку, не восстанавливает перенос) |
+| 2026-12-13 | Шаг 0 итерации 2 (primary — модель основной сессии, GLM-5.4): зонды на эмуляторе — `EditorStateProjectionTest` 8/8 (composition tentative и публичное завершение, finish = одна правка + cancel, отложенная видимость, эхо IME двух видов, `SetText` через transformation, внутренний скролл со статичным отступом `decorator`, truncate-lines), мутации C01–C04 4/4 — `3d509784`; открыт OQ-S066-3 (отступ `decorator` статичен — нижний отступ find-панели S-043 FR-5 не воспроизводится; дефолт B) |

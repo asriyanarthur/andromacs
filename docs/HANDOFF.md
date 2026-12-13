@@ -1,12 +1,15 @@
-# HANDOFF — точка возобновления (2026-12-13; **T-387 in-progress: итерация 1 закрыта — адаптер `StateVisibleProjectionAdapter`, хост VM и `onProjectionEdit` + JVM-тесты (`b52e1e1f`, `477157f4`); production-поле НЕ переключено; продолжать с итерации 2, шаг 0 — зонды на эмуляторе (пять вопросов в плане интеграции T-387); T-386 закрыт (`done`); фоновых субагентов нет; **лимит ревью — не более 5 кругов на задачу (docs/15 R-REVIEW-IND)**; M87 активен (T-387, T-388, T-389); pure JVM, последний APK — T-384 `5e1974a` ([реестр](history/deployments.md)); `:app:testDebugUnitTest` 1391/1391, `:core:editor:test` 647/647, `check.sh` SUCCESS, мутации итерации 1 12/12; контур AVD не поднимался, демоны Gradle/Kotlin тёплые, free ~73%; R-DEBT = 0; Outline/B/C НЕ восстанавливать)
+# HANDOFF — точка возобновления (2026-12-13; **T-387 in-progress: итерация 1 закрыта — адаптер `StateVisibleProjectionAdapter`, хост VM, `onProjectionEdit` + JVM-тесты (`b52e1e1f`, `477157f4`); шаг 0 итерации 2 закрыт — зонды на эмуляторе `EditorStateProjectionTest` 8/8, мутации C01–C04 4/4 (`3d509784`); production-поле НЕ переключено; продолжать с переключения `EditorScreen.kt` (точки — в плане интеграции T-387); открыт OQ-S066-3 (нижний отступ find-панели, дефолт B — за владельцем до гейта T-389); T-386 закрыт; фоновых субагентов нет; **лимит ревью — не более 5 кругов на задачу (docs/15 R-REVIEW-IND)**; M87 активен (T-387, T-388, T-389); последний APK — T-384 `5e1974a` ([реестр](history/deployments.md)); `:app:testDebugUnitTest` 1391/1391, `:core:editor:test` 647/647, `check.sh` SUCCESS, мутации JVM 12/12; контур AVD остановлен в конце блока, демоны Gradle/Kotlin тёплые, free ~73%; R-DEBT = 0; Outline/B/C НЕ восстанавливать)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md),
 > [BACKLOG.md](BACKLOG.md). **Активен M87. T-387 in-progress: итерация 1 закрыта
 > (`StateVisibleProjectionAdapter` + `EditorProjectionHost` + `EditorViewModel.onProjectionEdit`,
-> JVM 1391/1391 и 647/647, `check.sh` SUCCESS, мутации 12/12). Поле `EditorScreen` ещё на
-> legacy `TextFieldValue` — приложение для пользователя не изменилось. Продолжать с
-> итерации 2, шаг 0: пять зондов на эмуляторе (пункты a–e в плане интеграции
-> [T-387](tasks/T-387-editor-state-projection-integration.md)) — ДО правки экрана.**
+> JVM 1391/1391 и 647/647, `check.sh` SUCCESS, мутации 12/12); шаг 0 итерации 2 закрыт —
+> зонды на эмулятере `EditorStateProjectionTest` 8/8, мутации C01–C04 4/4 (`3d509784`).
+> Поле `EditorScreen` ещё на legacy `TextFieldValue` — приложение для пользователя не
+> изменилось. Продолжать с переключения `EditorScreen.kt` — точки и результаты зондов в
+> плане интеграции [T-387](tasks/T-387-editor-state-projection-integration.md). За
+> владельцем — OQ-S066-3 (отступ `decorator` статичен: нижний отступ find-панели S-043
+> FR-5 не воспроизводится; дефолт B — clamp к концу).**
 > Фоновых субагентов нет. Перед работой всё равно проверить живые
 > сессии этого репозитория: `opencode api get '/api/session?limit=10'` — основная сессия
 > (`agent: build`) с дочерним `reviewer`, который ещё работает (без `outcome`), жива.
@@ -18,7 +21,9 @@
 > `inputTransformation` → `requestLive`, `sync()` — наблюдатель, `syncVm()` — rebase/окно,
 > фильтр эха IME, fan-out MC + rebase), хост реальной VM, `onProjectionEdit` — точный
 > write-path (`replaceRanges`, один undo-шаг) (`477157f4`). Новые JVM-классы 18+16+11+4.
-> Не проверено (нужен real IME): composition-пути адаптера — итерации 2–3.
+> **Шаг 0 итерации 2 (зонды, `3d509784`):** composition tentative, публично завершается
+> нулевой `replace`; `setSelection`/`SetText` идут через `InputTransformation`;
+> отступ `decorator` статичен (viewport = поле − отступы) → OQ-S066-3.
 > **T-386 ЗАКРЫТ (`done`, 2026-12-13):** чистые `VisibleProjection`, projected-edit compiler и
 > `ProjectedEditSession` (`core/editor`, pure JVM); production Editor не подключён. Шесть
 > кругов: ревью круга 1 — NO-GO 0/3/6 ([отчёт](reviews/T-386-visible-projection-core-review.md));
@@ -221,12 +226,12 @@
 
 ## Следующие шаги (порядок)
 
-1. **M87 / T-387 — State integration, продолжать:** итерация 1 закрыта. Далее по
-   плану интеграции в контракте [T-387](tasks/T-387-editor-state-projection-integration.md):
-   итерация 2 (шаг 0 — пять зондов на эмуляторе: завершение composition публичным
-   `replace(k,k,"")`, завершение composition любым `state.edit`, путь `setSelection`
-   через/мимо transformation, `decorator`+внутренний `ScrollState`, начальный caret;
-   затем переключение `EditorScreen.kt` — точки перечислены в контракте), итерация 3
+1. **M87 / T-387 — State integration, продолжать:** итерация 1 и шаг 0 итерации 2
+   закрыты. Далее по плану интеграции в контракте
+   [T-387](tasks/T-387-editor-state-projection-integration.md): переключение
+   `EditorScreen.kt` на `BasicTextField(TextFieldState, scrollState=…)` (точки и
+   факты зондов перечислены в контракте; отступы — статичный `decorator`;
+   find-панель — дефолт B по OQ-S066-3), затем итерация 3
    (instrumented: `EditorStateProjection*Test` + именованные guards), итерация 4 (гейт,
    ревью, деплой). T-386 закрыт; вопросы владельца — OQ-S066-1/2, проверка на
    устройстве — внутри T-387. **Ревью — не более 5 кругов
@@ -244,6 +249,23 @@
 
 ## Подводные камни (проверено этой сессией)
 
+- **T-387 шаг 0 — зонды на эмуляторе (Compose 1.10.2, API 35):** (1) Отступ
+  `decorator` НЕ скроллится с текстом: внутренний `ScrollState` берёт viewport
+  по внутреннему полю за вычетом отступов decorator'а, скроллируется только
+  текст. Нижний отступ find-панели S-043 FR-5 (T-262) так не воспроизводится —
+  OQ-S066-3 (дефолт B, решение владельца до гейта T-389). (2) IME-вызовы
+  (`setSelection`, `finishComposingText`) и semantics `SetText` идут через
+  `InputTransformation`; composition-сценарии в instrumented-тестах гонять одним
+  блоком на UI-потоке (IME-вызов → `adapter.sync()`), иначе real IME завершает
+  composition «между кадрами» и тест гонится. (3) Делегировать чужой
+  `InputTransformation` из lambda нельзя (member-extension `transform`) —
+  считать вызовы через `commandInterceptor`. (4) Ожидание отложенной видимости
+  считать в координатах: диапазон владельца переносится через commit (то же
+  текстовое содержимое, другие offset'ы). (5) Мутант «видимость не
+  откладывается» добивается только сценарием «composition в поле, наблюдатель
+  ещё не видел» (тот же кадр) — сессия откладывает и по своему
+  `compositionBase`; мутант «нет памяти эха на rewrite» — только rewrite'ом,
+  меняющим выборку на значение, которого не было в памяти.
 - **T-387 итерация 1 — уроки адаптера:** (1) Аргументы Kotlin вычисляются слева
   направо: `apply(session.select(sel), session.fieldValue.selection)` читал УЖЕ
   новую выборку — память эха оставалась пустой; выборку до вызова сессии читать
@@ -627,7 +649,13 @@
 - T-387: мутационный контроль адаптера/VM — `python3 build/mutation-t387/mutate.py`
   (восстанавливает исходники и сверяет sha256; во время прогона не запускать gradle);
   итог итерации 1 — 12/12 (`build/mutation-t387/summary-iter1.log`); JVM-лог
-  `build/T-387-iter1-jvm.log`, check.sh — `build/T-387-iter1-check.log`.
+  `build/T-387-iter1-jvm.log`, check.sh — `build/T-387-iter1-check.log`;
+  instrumented-стражи — `python3 build/mutation-t387/mutate_connected.py`
+  (нужен эмулятор `emulator-5554`; C01–C04 4/4,
+  `build/mutation-t387/summary-connected-step0*.log`). Точечный instrumented:
+  `ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest
+  -Pandroid.testInstrumentationRunnerArguments.class=com.example.andromacs.feature.editor.EditorStateProjectionTest`
+  (~16 с тёплый); зонд-XML `build/T-387-iter2-step0-probe.xml`.
 - T-386 / pure-этапы M87: мутационный контроль — `python3
   build/mutation-t386/mutate.py` (восстанавливает исходники и сверяет sha256;
   во время прогона не запускать gradle и не править `core/editor`); логи
