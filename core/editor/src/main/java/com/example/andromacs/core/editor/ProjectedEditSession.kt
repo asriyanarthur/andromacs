@@ -710,8 +710,9 @@ class ProjectedEditSession(
                 // a tail. Line breaks a command normalized are mapped by that
                 // command — for the candidate's selection as for one the field
                 // shows without a command. Such a command is always the last
-                // of the frame: what follows it has no exact counterpart and
-                // is stale. Should no command report a map, no line break was
+                // of the frame: the next one is based on the text the IME
+                // saw, which is not a prefix of the published one, and is
+                // stale. Should no command report a map, no line break was
                 // normalized — the published text then extends the observed
                 // one, which is the branch above; the selection of the last
                 // edit is a fallback that no accepted frame reaches.

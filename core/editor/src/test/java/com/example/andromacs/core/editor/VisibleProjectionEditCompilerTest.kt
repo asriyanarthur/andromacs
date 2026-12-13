@@ -2674,6 +2674,38 @@ class VisibleProjectionEditCompilerTest {
         end.assertConsistent()
     }
 
+    @Test
+    fun `a selection-only command after a command with normalized line breaks is stale - the limit, pinned`() {
+        // The observer runs between: the caret the IME chose is kept.
+        val split = Editor("ab\ncd\n", listOf(SourceRange(0, 6)))
+        split.select(point(2))
+        assertEquals(accept, split.propose("abX\r\nY\ncd\n", point(6)))
+        assertEquals(accept, split.queue("abX\nY\ncd\n", point(1)))
+        split.sync()
+        assertEquals(ProjectedValue("abX\nY\ncd\n", point(1)), split.field)
+
+        // One frame: the command is based on the text as the IME produced it,
+        // which is not a prefix of the published one. It is stale, and the
+        // caret goes to the selection of the last edit — a limit the owner
+        // may lift (OQ-S066-1): the map of that edit would be exact.
+        val oneFrame = Editor("ab\ncd\n", listOf(SourceRange(0, 6)))
+        oneFrame.select(point(2))
+        assertEquals(accept, oneFrame.queue("abX\r\nY\ncd\n", point(6)))
+        assertEquals(accept, oneFrame.queue("abX\r\nY\ncd\n", point(1)))
+        oneFrame.sync()
+        assertEquals(listOf(EditorBuffer.RangeEdit(2, 2, "X\nY")), oneFrame.applied)
+        assertEquals("abX\nY\ncd\n", oneFrame.source)
+        assertEquals(1, oneFrame.session.staleCount)
+        assertEquals(ProjectedValue("abX\nY\ncd\n", point(5)), oneFrame.field)
+        assertEquals(point(5), oneFrame.session.absoluteSelection)
+        oneFrame.assertConsistent()
+        // The IME starts over on the rewritten field.
+        assertEquals(accept, oneFrame.queue("abX\nY\ncd\n", point(1)))
+        oneFrame.sync()
+        assertEquals(ProjectedValue("abX\nY\ncd\n", point(1)), oneFrame.field)
+        oneFrame.assertConsistent()
+    }
+
     // Large documents
     // ==================================================================
 
