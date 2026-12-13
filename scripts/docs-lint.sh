@@ -5,7 +5,8 @@
 # Дешёвые проверки согласованности документов (без сборки/тестов):
 #   1. битые относительные md-ссылки (docs/ + CHANGELOG.md);
 #   2. STATE.md ≤ 80 строк и таблица milestone ≤ 5 последних (docs/15 п.7a,
-#      ред. T-296);
+#      ред. T-296); HANDOFF.md ≤ 150 строк — только точка возобновления
+#      (docs/15 R-HANDOFF, ретро 11–13.12);
 #   3. деплой-факты (коммиты/sha из реестра) не копируются в живые документы
 #      (STATE/BACKLOG/спеки/CHANGELOG/docs 00–14) — только ссылки;
 #   4. все spec-локальные OQ-Sxxx есть в реестре OPEN-QUESTIONS.md;
@@ -84,6 +85,15 @@ if [ "$STATE_MS" -le 5 ]; then
   step_ok "STATE.md: milestone-строк $STATE_MS (≤5, остальное в архиве)"
 else
   step_fail "STATE.md: milestone-строк $STATE_MS (>5 — перенести ранние в history/milestones/README.md)"
+fi
+# HANDOFF — только точка возобновления (docs/15 R-HANDOFF): статус дерева,
+# активная работа, вопросы владельца, следующие шаги, машинные заметки текущей
+# задачи. Уроки — в docs/lessons.md, закрытые задачи — одной строкой со ссылкой.
+HANDOFF_LINES=$(wc -l < docs/HANDOFF.md | tr -d ' ')
+if [ "$HANDOFF_LINES" -le 150 ]; then
+  step_ok "HANDOFF.md: $HANDOFF_LINES строк (≤150)"
+else
+  step_fail "HANDOFF.md: $HANDOFF_LINES строк (>150 — docs/15 R-HANDOFF: уроки в lessons.md, закрытые задачи одной строкой)"
 fi
 
 # --- 3. Деплой-факты только в реестре ------------------------------------
