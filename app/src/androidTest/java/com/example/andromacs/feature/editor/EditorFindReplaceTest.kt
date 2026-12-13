@@ -200,11 +200,15 @@ class EditorFindReplaceTest : EditorScreenTestBase() {
     }
 
     @Test
-    fun editorFind_lastMatchInTheDocumentSitsNearTheTop() {
-        // T-262 круг 2 (dogfood): матч у КОНЦА документа тоже встаёт на ~10%
-        // верха. Пока панель поиска открыта, поле получает нижний отступ
-        // ≈ viewport − gap (без него scrollTo клампится maxValue и матч у
-        // последней строки остаётся внизу).
+    fun editorFind_lastMatchInTheDocument_isVisible_atTheEnd() {
+        // T-262 круг 2 (dogfood): матч у КОНЦА документа. До T-387 поле имело
+        // прокручиваемый нижний отступ под панелью поиска, и матч вставал на
+        // ~10% верха. С внутренним `ScrollState` поля отступ `decorator`
+        // статичен — после последней строки места нет, и матч клампится краем:
+        // дефолт B [OQ-S066-3] (временная регрессия S-043 FR-5 до решения
+        // владельца). Здесь проверяется то, что дефолт обязана держать:
+        // матч ПОСЛЕДНЕЙ строки виден — доводка прокрутила к концу текста, а
+        // не оставила его под клампингом в середине.
         val lines = (0 until 120).map { if (it == 119) "last marker" else "* line $it" }
         setFindRouteContent(lines.joinToString("\n") + "\n")
         openEditorFindViaMx()
@@ -217,13 +221,8 @@ class EditorFindReplaceTest : EditorScreenTestBase() {
         val node = composeRule.onNodeWithTag("editor-text").fetchSemanticsNode()
         // Геометрия поля в тесте непостоянна (IME панорамирует/меняет окно,
         // boundsInRoot обрезан видимой частью) — поэтому проверяем инварианты,
-        // не зависящие от абсолютной высоты viewport:
-        // 1) цель скролла НЕ клампится maxValue (без нижнего отступа панели
-        //    поиска у последней строки scroll == maxValue);
-        // 2) матч стоит в видимой области поля у верха (у прежнего клампинга
-        //    он оставался внизу). Точные «10%» для редактора меряются в
-        //    outline/occur-тестах (там геометрия стабильна): здесь окно
-        //    прыгает под IME, и boundsInRoot поля обрезан.
+        // не зависящие от абсолютной высоты viewport: скролл стоит на конце
+        // текста (клампинг дефолта B), и последняя строка с матчем видима.
         val visibleHeight = node.boundsInRoot.height
         val scrollRange = node.config[SemanticsProperties.VerticalScrollAxisRange]
         val scroll = scrollRange.value()
@@ -234,18 +233,24 @@ class EditorFindReplaceTest : EditorScreenTestBase() {
         val layout = layouts.first()
         val text = layout.layoutInput.text
         val matchLine = layout.getLineForOffset(text.lastIndexOf("marker").coerceAtLeast(0))
-        val matchTopInField = layout.getLineTop(matchLine) - scroll
+        assertEquals("дефолт B: матч у конца документа клампится краем текста", maxScroll, scroll, 1f)
+        // За финальным `\n` layout держит ещё одну, пустую строку.
+        val lastTextLine = layout.lineCount - if (text.lastOrNull() == '\n') 2 else 1
+        assertEquals("последняя строка документа", lastTextLine, matchLine)
+        // Отступы `decorator` входят в высоту узла, но не в вьюпорт (T-387).
+        val padding = with(composeRule.density) { EditorContentPadding.toPx() }
+        val viewportHeight = visibleHeight - 2 * padding
+        val matchBottom = layout.getLineBottom(matchLine) - scroll
         assertTrue(
-            "скролл не клампится maxValue (нижний отступ панели поиска): " +
-                "scroll=$scroll, max=$maxScroll, lineTop=${layout.getLineTop(matchLine)}",
-            scroll <= maxScroll - 1f,
-        )
-        assertTrue(
-            "матч у конца документа в видимой части поля (не внизу и не под " +
-                "клампингом): top=$matchTopInField, visible=$visibleHeight, scroll=$scroll",
-            matchTopInField >= 0f && matchTopInField <= visibleHeight,
+            "матч виден: низ строки $matchBottom в вьюпорте высотой $viewportHeight " +
+                "(над ним — только пустая строка за финальным переносом)",
+            matchBottom in 0f..viewportHeight && viewportHeight - matchBottom <= lineHeight(layout),
         )
     }
+
+    /** Высота строки с матчем (за финальным `\n` layout держит пустую строку). */
+    private fun lineHeight(layout: androidx.compose.ui.text.TextLayoutResult): Float =
+        layout.getLineBottom(0) - layout.getLineTop(0)
 
     // ------------------------------------------------------------------
     // Query-replace буфера (S-044 FR-R1, T-256)

@@ -94,6 +94,7 @@ class StateVisibleProjectionAdapter(
         visibleRanges = initialRanges,
         initialSelection = initialSelection,
         revealPolicy = ProjectionRevealPolicy { projection, selection ->
+            revealed = true
             host.rangesToReveal(projection.visibleRanges(), selection)
         },
         initialEditCount = host.editCount,
@@ -117,6 +118,9 @@ class StateVisibleProjectionAdapter(
     /** A command was admitted (or reverted) since the last observation. */
     private var commandSinceObservation = false
 
+    /** The reveal policy answered in the session call being applied: the caret is the owner's again (see [anchorToOwner]). */
+    private var revealed = false
+
     /**
      * Selections written to the field by the editor, most recent last: what
      * the IME may echo back (T-272, T-371).
@@ -138,6 +142,18 @@ class StateVisibleProjectionAdapter(
 
     /** Canonical selection in absolute LF offsets; `end` is the point. */
     val absoluteSelection: ProjectionSelection get() = session.absoluteSelection
+
+    /** Absolute offset of the first character the field shows. */
+    val origin: Int get() = session.projection.runs.first().sourceStart
+
+    /** Source ranges the field shows now. */
+    val visibleRanges: List<SourceRange> get() = session.projection.visibleRanges()
+
+    /**
+     * `true` when a visibility change moved the caret to a run boundary: the
+     * caret the field shows is not where the canonical one is.
+     */
+    val caretClamped: Boolean get() = session.caretClamped
 
     val staleCount: Int get() = session.staleCount
 
@@ -232,6 +248,10 @@ class StateVisibleProjectionAdapter(
                 is ProjectionEffect.MoveSelection -> if (!fannedOut) move(effect.selection, before.selection)
             }
         }
+        if (revealed) {
+            revealed = false
+            anchorToOwner(before.selection)
+        }
         if (fannedOut) {
             apply(session.rebase(host.editCount, host.source, host.visibleRanges, host.selection), selection)
         } else if (edited || (textUnchanged && selection != before.selection)) {
@@ -264,7 +284,13 @@ class StateVisibleProjectionAdapter(
             apply(session.rebase(host.editCount, host.source, host.visibleRanges, selection ?: host.selection), previous)
             return
         }
-        apply(session.requestVisibility(host.visibleRanges, host.source, composing = state.composition != null), previous)
+        val clampedBefore = session.caretClamped
+        val shown = session.requestVisibility(host.visibleRanges, host.source, composing = state.composition != null)
+        apply(shown, previous)
+        // A visibility change that waited for a composition changed nothing yet.
+        // The caret that was already clamped is a boundary, not the point: a
+        // further shift is anchored to the owner's selection again.
+        if (clampedBefore && shown.any { it is ProjectionEffect.RewriteField }) anchorToOwner(previous)
         if (selection != null) {
             val visible = session.projection.toVisibleSelection(selection, ProjectionAffinity.START)
             if (visible != null) {
@@ -292,6 +318,23 @@ class StateVisibleProjectionAdapter(
             state.edit { replace(selection.end, selection.end, "") }
         }
         sync()
+    }
+
+    /**
+     * Replaces a range of the source on the editor's own behalf — not input
+     * of the field, but a command with its own dialog that edits the text it
+     * shows (the planning-date picker, S-024 FR-D) — and shows [selection].
+     * One edit through the host, exactly as a keystroke: one undo step. The
+     * selection is reported to the owner as the field reports one.
+     *
+     * [edit] is in the coordinates of the text the field shows now: the caller
+     * ends a composition first ([finishComposition]) and reads the text after
+     * that.
+     */
+    fun editSource(edit: EditorBuffer.RangeEdit, selection: ProjectionSelection) {
+        host.applySourceEdit(edit)
+        syncVm(selection)
+        host.onSelectionChanged(selection.start, selection.end)
     }
 
     /** Ends a composition without committing it; the field returns to the value it started from. */
@@ -322,6 +365,26 @@ class StateVisibleProjectionAdapter(
                 is ProjectionEffect.MoveSelection -> move(effect.selection, previous)
             }
         }
+    }
+
+    /**
+     * The canonical selection is the owner's again (ADR-0027 §6, retained
+     * selection). A visibility change that hides the caret leaves the session
+     * a run boundary as its canonical selection; the owner is not told of it —
+     * a clamped caret is never reported — and still holds the true one. After
+     * a reveal that one is visible, so it is shown: the caret is where it was
+     * before the window moved, not on the edge it was clamped to. When the
+     * caret was already clamped and the window moves again, the boundary is
+     * anchored to the true point again — the boundary nearest to it —, so a
+     * window that comes back over the caret shows the caret, not the edge of
+     * an earlier window.
+     *
+     * [previous] is the selection the field showed before, for the echo memory.
+     */
+    private fun anchorToOwner(previous: ProjectionSelection) {
+        val owner = host.selection
+        if (owner == session.absoluteSelection) return
+        apply(session.rebase(host.editCount, host.source, host.visibleRanges, owner), previous)
     }
 
     /**

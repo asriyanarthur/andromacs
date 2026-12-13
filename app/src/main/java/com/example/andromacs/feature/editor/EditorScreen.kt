@@ -7,7 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -63,6 +62,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -78,6 +79,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ScrollAxisRange
+import androidx.compose.ui.semantics.verticalScrollAxisRange
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
@@ -97,6 +100,9 @@ import com.example.andromacs.core.editor.EditorBuffer
 import com.example.andromacs.core.editor.EditorWindow
 import com.example.andromacs.core.editor.EmacsMotion
 import com.example.andromacs.core.editor.MultiCursorState
+import com.example.andromacs.core.editor.SourceRange
+import com.example.andromacs.core.editor.ProjectedValue
+import com.example.andromacs.core.editor.ProjectionSelection
 import com.example.andromacs.core.emacs.EmacsEngine
 import com.example.andromacs.core.emacs.EmacsExportPath
 import com.example.andromacs.core.editor.PlanningDate
@@ -147,7 +153,6 @@ import com.example.andromacs.ui.keys.KeyHostController
 import com.example.andromacs.ui.keys.KeyHostRegistry
 import com.example.andromacs.ui.keys.journalSource
 import com.example.andromacs.ui.navigation.ScreenBackGuard
-import com.example.andromacs.ui.scroll.MatchScrollPosition
 import com.example.andromacs.ui.theme.AppMono
 import com.example.andromacs.ui.theme.AndromacsTheme
 import com.example.andromacs.ui.theme.LocalOrgFaces
@@ -162,7 +167,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -338,6 +342,9 @@ fun EditorRoute(
     }
     // The registry keeps the VM reference until kill/eviction releases it.
     LaunchedEffect(viewModel) { bufferRegistry?.attachEditor(relativePath, viewModel) }
+    // T-387: the text field's view of the buffer — the host its adapter edits
+    // and reports through.
+    val projectionHost = remember(viewModel) { EditorProjectionHost(viewModel) }
     val state by viewModel.state.collectAsState()
     val confirmDiscard by viewModel.confirmDiscard.collectAsState()
     val saveState by viewModel.saveState.collectAsState()
@@ -482,12 +489,13 @@ fun EditorRoute(
                 viewModel.cancelExit()
                 onBack()
             },
-            onTextChanged = viewModel::onTextChanged,
+            // T-387 (ADR-0027): the field edits the buffer through the
+            // projection host — one compiled edit, one undo step — and
+            // reports its selection to the same host.
+            projection = projectionHost,
             initialReplaceRegex = initialReplaceRegex,
             windowState = windowState,
             selectionRequest = selectionRequest,
-            onWindowTextChanged = viewModel::onWindowTextChanged,
-            onSelectionChanged = viewModel::onSelectionChanged,
             onWindowScrolledToLine = viewModel::onWindowScrolledToLine,
             // S-047 FR-4 (T-268): Emacs-перемещения point — в VM.
             onEmacsMotion = viewModel::movePoint,
@@ -665,6 +673,67 @@ fun EditorRoute(
     }
 }
 
+/**
+ * T-387: the owner of the buffer as the field's adapter sees it. With a view
+ * model the owner publishes the visible ranges itself; without one (direct
+ * calls, previews) they are the slices the legacy field was given through
+ * the props, read on every request. A selection the user chose is reported
+ * through [onUserSelection] before it reaches the owner.
+ */
+private class FieldHost(
+    private val owner: StateProjectionHost,
+    private val owned: Boolean,
+    private val onUserSelection: (Int, Int) -> Unit,
+) : StateProjectionHost by owner {
+
+    /** What the field is to show when no owner publishes it. */
+    var standaloneRanges: () -> List<SourceRange> = { listOf(SourceRange(0, 0)) }
+
+    override val visibleRanges: List<SourceRange>
+        get() = if (owned) owner.visibleRanges else standaloneRanges()
+
+    override fun onSelectionChanged(start: Int, end: Int) {
+        onUserSelection(start, end)
+        owner.onSelectionChanged(start, end)
+    }
+}
+
+/** A command the field consumed instead of text input; run after the field took it back (T-387). */
+private class DeferredCommand {
+    var action: (() -> Unit)? = null
+
+    fun take(): (() -> Unit)? = action.also { action = null }
+}
+
+/**
+ * T-387: the buffer as the text field's adapter sees it when no view model
+ * owns it — direct calls of [EditorScreen] and previews. The field edits a
+ * buffer of its own that nobody else sees: the `state` the caller passed is
+ * not written back.
+ */
+private class StandaloneProjectionHost(initial: EditorBuffer) : StateProjectionHost {
+    private var buffer = initial
+
+    override val source: CharSequence get() = buffer.editableText()
+    override var editCount: Long = 0
+    override val visibleRanges: List<SourceRange> get() = listOf(SourceRange(0, source.length))
+    override var selection: ProjectionSelection = ProjectionSelection.point(0)
+
+    override fun applySourceEdit(edit: EditorBuffer.RangeEdit) {
+        buffer = buffer.replaceRanges(listOf(edit))
+        editCount++
+    }
+
+    override val fanOutActive: Boolean = false
+    override fun applyFanOut(edit: EditorBuffer.RangeEdit, selectionBefore: ProjectionSelection) = Unit
+    override fun rangesToReveal(visible: List<SourceRange>, selection: ProjectionSelection): List<SourceRange> =
+        visibleRanges
+
+    override fun onSelectionChanged(start: Int, end: Int) {
+        selection = ProjectionSelection(start, end)
+    }
+}
+
 @Composable
 fun EditorScreen(
     relativePath: String,
@@ -682,7 +751,14 @@ fun EditorScreen(
     onRedo: () -> Unit = {},
     onStay: () -> Unit = {},
     onDiscard: () -> Unit = {},
-    onTextChanged: (String) -> Unit = {},
+    /**
+     * T-387 (ADR-0027): the buffer as the text field's adapter sees it. The
+     * field holds only what the host says is visible and edits the buffer
+     * only through it — one compiled edit per keystroke, one undo step —, and
+     * reports its selection to the same host. `null` (direct calls, previews):
+     * the field edits a buffer of its own, which nobody else sees.
+     */
+    projection: StateProjectionHost? = null,
     /**
      * One-shot replace dialog entry (S-044 FR-R4, T-265): `null` — no
      * auto-dialog; `false`/`true` — open the buffer replace input dialog
@@ -694,8 +770,6 @@ fun EditorScreen(
     windowState: EditorWindowState = EditorWindowState(),
     /** Selection to adopt after load/undo/redo (windowed mode only). */
     selectionRequest: EditorSelectionRequest? = null,
-    onWindowTextChanged: (EditorWindow, String) -> Unit = { _, _ -> },
-    onSelectionChanged: (Int, Int) -> Unit = { _, _ -> },
     onWindowScrolledToLine: (Int) -> Unit = {},
     /**
      * Emacs point motion (S-047 FR-4, T-268): `VM.movePoint` — команда,
@@ -928,10 +1002,8 @@ fun EditorScreen(
                     narrowing = narrowing,
                     windowState = windowState,
                     selectionRequest = selectionRequest,
-                    onTextChanged = onTextChanged,
+                    projection = projection,
                     initialReplaceRegex = initialReplaceRegex,
-                    onWindowTextChanged = onWindowTextChanged,
-                    onSelectionChanged = onSelectionChanged,
                     onWindowScrolledToLine = onWindowScrolledToLine,
                     onEmacsMotion = onEmacsMotion,
                     onEmacsPointTo = onEmacsPointTo,
@@ -1101,7 +1173,7 @@ private fun effectiveTodoKeywords(buffer: EditorBuffer, fallback: TodoKeywordSet
  * Внутренний отступ содержимого поля редактора (S-057/T-309): по нему же
  * recenter переводит координаты строки `TextLayout` в позиции видимой области.
  */
-private val EditorContentPadding = 16.dp
+internal val EditorContentPadding = 16.dp
 
 @Composable
 private fun EditorContent(
@@ -1112,14 +1184,13 @@ private fun EditorContent(
     narrowing: EditorNarrowingState,
     windowState: EditorWindowState,
     selectionRequest: EditorSelectionRequest?,
-    onTextChanged: (String) -> Unit,
+    /** T-387 (ADR-0027): the buffer as the text field's adapter edits and reports through. */
+    projection: StateProjectionHost?,
     /**
      * One-shot replace dialog entry (S-044 FR-R4, T-265); см. [EditorScreen]:
      * `null` — нет автодиалога, иначе режим первого открытия (literal/regexp).
      */
     initialReplaceRegex: Boolean? = null,
-    onWindowTextChanged: (EditorWindow, String) -> Unit,
-    onSelectionChanged: (Int, Int) -> Unit,
     onWindowScrolledToLine: (Int) -> Unit,
     /** Emacs point motion (S-047 FR-4, T-268): VM.movePoint. */
     onEmacsMotion: (EmacsMotion.Command, Int, Int, String) -> Int? =
@@ -1233,8 +1304,8 @@ private fun EditorContent(
     // Fall back to the whole document if a range does not fit the buffer (the
     // VM re-validates, but the screen must never crash on a stale range).
     //
-    // T-152/S-028 FR-2: the string shown by the field is built once per buffer
-    // instance (and window).
+    // T-152/S-028 FR-2: the string the field holds is built once per buffer
+    // instance (and window) by the adapter.
     //
     // S-029/T-158: above the 150 KiB threshold the VM publishes a window; the
     // field then holds only that range. Below it `windowState.window == null`
@@ -1248,35 +1319,31 @@ private fun EditorContent(
     // виден после widen). Ключи remember ОБЯЗаны включать endOffset — иначе
     // stale-срез после сдвига маркера (мутация m4).
     val narrowEndOffset = narrowing.endOffset?.takeIf { narrowWindow != null }
-    fun sliceOrigin(): Int = when {
-        editWindow != null -> windowStartOffset
-        narrowWindow != null -> {
-            var base = 0
-            for (index in 0 until narrowWindow.startLine) base += buffer[index].length + 1
-            base
+
+    /**
+     * T-387: what the field is to show without an owner of the buffer — the
+     * slice the legacy field built from the props (T-158/S-029, S-017):
+     * the edit window, else the narrowed lines, else the whole document; a
+     * partial narrowing end (EGV, T-373) clips it.
+     */
+    fun shownRanges(): List<SourceRange> {
+        val origin = when {
+            editWindow != null -> windowStartOffset
+            narrowWindow != null -> lineStartOffset(buffer, narrowWindow.startLine)
+            else -> 0
         }
-        else -> 0
-    }
-    val text = remember(buffer, narrowWindow, editWindow, narrowEndOffset) {
-        val raw = when {
-            editWindow != null -> buffer.windowText(editWindow)
-            narrowWindow != null -> buffer.windowText(narrowWindow)
-            else -> buffer.editableText()
+        val end = when {
+            editWindow != null -> lineStartOffset(buffer, editWindow.endExclusive)
+            narrowWindow != null -> lineStartOffset(buffer, narrowWindow.endExclusive)
+            else -> buffer.editableText().length
         }
-        if (narrowEndOffset == null) {
-            raw
-        } else {
-            raw.substring(0, (narrowEndOffset - sliceOrigin()).coerceIn(0, raw.length))
-        }
+        return listOf(SourceRange(origin, (narrowEndOffset ?: end).coerceIn(origin, end)))
     }
 
-    // Every edit is submitted in the coordinate space the field shows: whole
-    // document/narrowed range normally, the window in windowed mode. The window
-    // is tracked separately from the VM prop: while a sync is deferred for IME
-    // composing the field still holds the *previous* window, and submitting
-    // against the newer prop would mix two coordinate spaces.
-    var fieldValueWindow by remember { mutableStateOf(editWindow) }
-    var fieldValueStartOffset by remember { mutableIntStateOf(windowStartOffset) }
+    // Every edit of the field is submitted by its adapter: one compiled edit
+    // through the host, in absolute LF offsets. The window the field holds is
+    // tracked separately from the VM prop: while a sync is deferred for IME
+    // composing the field still shows the *previous* window.
     // T-376 (S-029 chunked-scroll): scroll→window report state. The epoch is
     // bumped by the sync effect after every applied rewrite + counter-scroll;
     // collector samples that went stale while queued are discarded (the
@@ -1302,6 +1369,13 @@ private fun EditorContent(
     // scroll-driven shifts never set this (the caret may legitimately stay
     // off-screen while the user scrolls).
     var pendingCaretVisible by remember { mutableStateOf(false) }
+    // T-387: the field itself brings its caret into view whenever its text
+    // layout or selection changes (Compose `TextFieldCoreModifier`). A
+    // scroll-driven shift rewrites the text with the caret away from the
+    // viewport — following it would yank the viewport back —, so the follow
+    // is suspended for exactly that rewrite and restored by the next sync
+    // that is not scroll-driven or by the next command of the user.
+    var caretFollowSuspended by remember { mutableStateOf(false) }
     // Scroll offset of the settled (window, text) pair after the last sync /
     // anchor correction. A sample AT rest is not a scroll: reporting it would
     // shift the window away from a freshly opened/jumped position (the field
@@ -1314,91 +1388,145 @@ private fun EditorContent(
     // targets) or drop intermediate syncs (stale shift markers) — both yank
     // the viewport (live telemetry 2026-12-11). The sync bodies stay
     // synchronous (markers fresh), the executor serializes the scrolls.
-    val scrollCommands = remember { Channel<ScrollDelta>(Channel.UNLIMITED) }
-    val submitText: (String) -> Unit = { newText ->
-        // T-376: a user edit supersedes any pending scroll-anchor correction
-        // (bring-into-view of the cursor owns the position from now on) and
-        // consumes the scroll-shift marker (m-1 ревью T-376: a stale marker
-        // would misclassify the edit's window adoption as scroll-driven).
-        pendingScrollAnchor = null
-        scrollShiftPending = false
-        // T-376 (m-3): a user edit must leave the caret VISIBLE (the window
-        // may have scrolled away from it; Compose bring-into-view is
-        // unreliable across window rewrites).
-        pendingCaretVisible = true
-        val target = fieldValueWindow
-        if (target != null) onWindowTextChanged(target, newText) else onTextChanged(newText)
-    }
+    val scrollCommands = remember { Channel<ScrollCommand>(Channel.UNLIMITED) }
 
-    // TextFieldValue keeps the cursor/selection, which the tap handler needs to
-    // map a touch position to a character offset (T-136). External text changes
-    // (load, undo/redo, conflict reload) replace the content and clamp the old
-    // selection instead of crashing. In windowed mode the selection is tracked
-    // as **absolute** offsets so a window shift never loses it (S-029 FR-4).
-    // Starting cursor: windowed mode opens at the **top of the window** (the
-    // file start unless `initialStartLine` moved it). Ending on `text.length`
-    // would put the cursor at the bottom of a 400-line window, so the first
-    // keystroke would land far from the visible top (gate T-161).
-    var fieldValue by remember {
-        mutableStateOf(
-            TextFieldValue(
-                text,
-                TextRange(if (editWindow != null) 0 else text.length),
+    // The field reports a selection the user chose — typed, tapped, moved by
+    // the IME — through the host. T-376 (m-1 ревью): that is an intent, not a
+    // scroll; a stale scroll-shift marker would misclassify the edit's window
+    // adoption as scroll-driven. It is also the moment the caret matters
+    // again: the field may bring it into view.
+    //
+    // Without an owner of the buffer (direct calls, previews) the field edits
+    // a copy of its own, and what it shows is what the legacy field was
+    // given through the props: the edit window, else the narrowed lines, else
+    // the whole document.
+    val fieldHost = remember(projection) {
+        FieldHost(
+            owner = projection ?: StandaloneProjectionHost(buffer),
+            owned = projection != null,
+        ) { _, _ ->
+            // T-376: a user edit supersedes any pending scroll-anchor
+            // correction (bring-into-view of the cursor owns the position
+            // from now on).
+            pendingScrollAnchor = null
+            scrollShiftPending = false
+            // T-376 (m-3): a user edit must leave the caret VISIBLE (the
+            // window may have scrolled away from it).
+            pendingCaretVisible = true
+            caretFollowSuspended = false
+        }
+    }
+    // Read live: the props the standalone ranges come from change without
+    // the host being recreated.
+    fieldHost.standaloneRanges = { shownRanges() }
+
+    // T-387 (ADR-0027): the text field and its session with the buffer. The
+    // adapter owns the public `TextFieldState` and the scroll state of the
+    // field; the text stays in `EditorBuffer`, the adapter compiles nothing
+    // itself. One adapter belongs to one opened file: its session follows the
+    // edit counter of the buffer, so edits keep it, while a file change — or
+    // a reload, which leaves and re-enters this composition — creates a new
+    // one.
+    val field = remember(fileKey) {
+        val ranges = fieldHost.visibleRanges
+        StateVisibleProjectionAdapter(
+            host = fieldHost,
+            bufferIdentity = fileKey?.toString() ?: "editor",
+            initialRanges = ranges,
+            // The caret where the legacy field opened: the top of the window
+            // in windowed mode (ending on the last line would put the first
+            // keystroke at the bottom of a 400-line window, gate T-161), the
+            // end of the document below the threshold.
+            initialSelection = ProjectionSelection.point(
+                if (windowed) ranges.first().start else ranges.last().endExclusive,
             ),
         )
     }
-    var absoluteSelection by remember { mutableStateOf<TextRange?>(null) }
+    val scrollState = field.scrollState
+
+    // T-387: the selection the viewport settled with. A scroll that comes
+    // together with a changed caret is the field following its caret, not
+    // the user scrolling — the scroll→window collector does not report it.
+    var scrollRestSelection by remember { mutableStateOf(TextRange.Zero) }
+
+    /** The viewport is at rest where it is now: only a scroll away from here is reported. */
+    fun settleScroll() {
+        scrollRestPx = scrollState.value
+        scrollRestSelection = field.selection
+    }
+
+    // T-136: the selection of the field is what the tap handler maps a touch
+    // position to. The adapter (T-387) keeps the canonical selection in
+    // **absolute** LF offsets, so a window shift never loses it (S-029 FR-4);
+    // an external text change (load, undo/redo, conflict reload) shows the
+    // selection the owner publishes.
     var appliedSelectionToken by remember { mutableIntStateOf(-1) }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var lineHeightPx by remember { mutableFloatStateOf(0f) }
     var lastWindowStartLine by remember { mutableIntStateOf(Int.MIN_VALUE) }
     // IME composing guard (S-029, ADR-0020 §4, T-155 §8.1): while the platform
-    // is composing (Gboard/predictive input, `TextFieldValue.composition != null`)
-    // an external rewrite of the field or a window shift would drop the
-    // composing text. Such work is accumulated here and applied in one run when
-    // the composition commits (`composition == null`).
+    // is composing (Gboard/predictive input, `field.composition != null`) a
+    // window shift would rewrite the text under the composing text. Such work
+    // is accumulated here and applied in one run when the composition commits
+    // (`composition == null`).
     var pendingWindowSync by remember { mutableStateOf(false) }
-    var pendingSelectionReport by remember { mutableStateOf<TextRange?>(null) }
     var pendingDatePick by remember { mutableStateOf<PendingDatePick?>(null) }
     // S-047 FR-3c (T-268): аппаратные Emacs-комбинации перехватываются только
     // при фокусе поля редактора (поле запроса панели поиска не трогаем).
     var editorFieldFocused by remember { mutableStateOf(false) }
     // T-272: IME (Gboard) после commitText шлёт selection-only обновления со
-    // СТАРЫМ курсором (reconciliation-эхо). Пока guard жив, такие эхо не
-    // применяются — иначе они откатывают синхронно выставленную выборку
-    // Emacs-команды (0 строк за нажатие) или дают прыжок через строки.
-    // T-371 (dogfood M85: «C-SPC → C-f застревает»): с mark поле чередует
-    // collapsed/region выборки, и ОДНОГО stale-слота не хватает — позднее эхо
-    // промежуточной программной выборки не матчится и откатывает курсор.
-    // Guard хранит очередь последних программных выборок (старая+новая на
-    // каждую синхронную запись); эхо = совпадение с любой из них.
-    val imeEchoSelections = remember { ArrayDeque<TextRange>() }
-    fun pushImeEcho(selection: TextRange) {
-        imeEchoSelections.addLast(selection)
-        while (imeEchoSelections.size > 16) imeEchoSelections.removeFirst()
-    }
-    fun isImeEcho(selection: TextRange): Boolean =
-        imeEchoSelections.any {
-            it == selection || TextRange(it.start + 1, it.end + 1) == selection
-        }
-    /** Программная выборка поля: в очередь эхо — старая и новая выборки (T-371). */
-    fun issueFieldSelection(local: TextRange) {
-        pushImeEcho(fieldValue.selection)
-        pushImeEcho(local)
-        fieldValue = fieldValue.copy(selection = local)
-    }
+    // СТАРЫМ курсором (reconciliation-эхо). T-371 (dogfood M85: «C-SPC → C-f
+    // застревает»): с mark поле чередует collapsed/region выборки, одного
+    // stale-слота не хватает. С T-387 эхо распознаёт адаптер: он помнит
+    // старую и новую выборку каждой программной записи и отбрасывает команду,
+    // повторяющую одну из них.
     // T-273: goal column визуальных шагов C-n/C-p (Emacs visual-line-mode);
     // сбрасывается любой другой командой, правкой, тапом, стрелками.
     var visualGoalColumn by remember { mutableStateOf<Int?>(null) }
-    val scrollState = rememberScrollState()
-    // T-376: single consumer of programmatic scroll deltas (see scrollCommands).
+
+    /**
+     * T-376 (m-3): the smallest scroll that brings the caret line into the
+     * viewport, or the current offset when it is already visible. Computed
+     * by the scroll executor when the command's turn comes, on the layout the
+     * field holds then.
+     */
+    fun caretScrollTarget(offset: Int): Int {
+        val textLayout = layout ?: return scrollState.value
+        val length = textLayout.layoutInput.text.length
+        val viewport = scrollState.viewportSize
+        if (length == 0 || viewport <= 0) return scrollState.value
+        val probe = offset.coerceIn(0, length - 1)
+        val line = textLayout.getLineForOffset(probe)
+        val top = textLayout.getLineTop(line).roundToInt()
+        val bottom = textLayout.getLineBottom(line).roundToInt()
+        val current = scrollState.value
+        return when {
+            top < current -> top
+            bottom > current + viewport -> (bottom - viewport).coerceAtLeast(0)
+            else -> current
+        }
+    }
+
+    // T-376: single consumer of programmatic scrolls (see scrollCommands).
+    // T-387: a scroll is settled — the collector may report again — only once
+    // the queue is empty and no follow-up (the caret, an anchor) is pending;
+    // the settled offset is the new rest. The field brings its caret into view
+    // on its own in the same layout; a counter-scroll that runs after it
+    // would leave the viewport away from the caret, so the caret is the LAST
+    // word here too and is computed when its turn comes.
     LaunchedEffect(windowed) {
         for (cmd in scrollCommands) {
             withContext(NonCancellable) {
                 scrollState.stopScroll()
-                val target = (scrollState.value + cmd.deltaPx)
-                    .coerceIn(0, maxOf(0, scrollState.maxValue))
+                val target = when (cmd) {
+                    is ScrollCommand.By -> (scrollState.value + cmd.deltaPx)
+                        .coerceIn(0, maxOf(0, scrollState.maxValue))
+                    is ScrollCommand.CaretIntoView -> caretScrollTarget(cmd.offset)
+                }
                 if (target != scrollState.value) scrollState.scrollTo(target)
+            }
+            if (scrollCommands.isEmpty && !pendingCaretVisible && pendingScrollAnchor == null) {
+                settleScroll()
             }
         }
     }
@@ -1408,9 +1536,9 @@ private fun EditorContent(
     val recenterScope = rememberCoroutineScope()
     // S-057 FR-1: новый файл — снова «центр», как в новом окне Emacs.
     LaunchedEffect(fileKey) { recenterPosition = RecenterPosition.CENTER }
-    // S-057 (T-309): строки `TextLayout` считаются от 0, а содержимое поля
-    // начинается с верхнего `EditorContentPadding` (см. `padding` ниже).
-    val contentTopPadPx = with(LocalDensity.current) { EditorContentPadding.roundToPx() }
+    // S-057 (T-309): строки `TextLayout` считаются от 0. Отступы поля —
+    // статичный `decorator` (T-387): внутренний скролл и координаты текста
+    // их не включают.
     // S-048 FR-2 (T-280): горизонтальный скролл truncate-lines; при OFF модификатор
     // не подключён, состояние просто не используется (курсор доводится FR-4).
     val hScrollState = rememberScrollState()
@@ -1443,15 +1571,10 @@ private fun EditorContent(
     val mcActive = mc != null && mcUi.active
     val mcKm = remember(onOccur != null) { mcKeymap(onOccur != null) }
     val mcMachine = remember { ModifierMachine() }
-    // Baseline текста поля до начала IME-композиции (FR-4: fan-out по коммиту;
-    // во время композиции модель не меняется, fake-курсоры статичны).
-    var mcCompositionBaseline by remember { mutableStateOf<TextFieldValue?>(null) }
+    // S-064 FR-4: IME-композиция в mc — tentative в сессии адаптера (T-387):
+    // модель на baseline, fake-курсоры статичны; fan-out по коммиту.
     // Локальная подсказка адаптера (isearch-absorb FR-3) — тот же баннер.
     var mcLocalHint by remember { mutableStateOf<String?>(null) }
-    // Выход из mc (RET/C-g/lifecycle) сбрасывает baseline композиции.
-    LaunchedEffect(mcActive) {
-        if (!mcActive) mcCompositionBaseline = null
-    }
     DisposableEffect(Unit) {
         KeyHostRegistry.install(hostController)
         onDispose {
@@ -1467,7 +1590,6 @@ private fun EditorContent(
         // Окно модификаторов умирает при открытии панели (паттерн T-313).
         mcMachine.reset()
     }
-    var imeResyncTick by remember { mutableIntStateOf(0) }
     val clipboard = LocalClipboardManager.current
     LaunchedEffect(noMarkBanner) {
         if (noMarkBanner) {
@@ -1554,8 +1676,8 @@ private fun EditorContent(
     // previous wait, so only a pause of `HIGHLIGHT_DEBOUNCE_MS` reaches the
     // scanner, which then runs on `Dispatchers.Default`. Meanwhile the field
     // keeps painting the last *ready* spans — stale-safe, because the
-    // transformation keeps `OffsetMapping.Identity` and clips the ranges of an
-    // older (longer) text; only the colour lags, like font-lock in Emacs.
+    // output transformation clips the ranges of an older (longer) text; only
+    // the colour lags, like font-lock in Emacs.
     //
     // A shifted window (S-029/T-162) is a different document range, so its
     // spans live in other coordinates: `readyHighlight` is keyed by the window
@@ -1570,20 +1692,22 @@ private fun EditorContent(
     val highlightTicks = remember { AtomicInteger(0) }
     // Last *ready* highlight: the text the spans were scanned from (to reject a
     // raced pass) and the spans themselves.
-    var readyHighlight: Pair<String, List<OrgFaceSpan>>? by remember(
-        fieldValueStartOffset,
-        fieldValueWindow,
-    ) { mutableStateOf(null) }
+    var readyHighlight: Pair<String, List<OrgFaceSpan>>? by remember(field.origin) {
+        mutableStateOf(null)
+    }
     // T-232 (S-021 FR-7): `buffer` is a key too — an edit outside the visible
     // window (e.g. of the `#+TODO:` directive) changes the effective keyword
     // set even when the window text stays the same.
-    LaunchedEffect(fieldValue.text, buffer, todoKeywords) {
-        val sourceText = fieldValue.text
+    // The text the field shows, read once per composition: the key of every
+    // effect that works on it.
+    val fieldText = field.text
+    LaunchedEffect(fieldText, buffer, todoKeywords) {
+        val sourceText = fieldText
         delay(HIGHLIGHT_DEBOUNCE_MS.toLong())
         // Cheap guard first: counting newlines allocates nothing, while
         // `lines()` for a pathological fragment would already build 20k strings.
         val lineCount = sourceText.count { it == '\n' } + 1
-        if (!OrgHighlightTransformation.isHighlightable(lineCount)) {
+        if (!EditorOutputTransformation.isHighlightable(lineCount)) {
             readyHighlight = null
             return@LaunchedEffect
         }
@@ -1618,7 +1742,7 @@ private fun EditorContent(
                 // Publish only if the field still shows the scanned text: a
                 // keystroke that raced the background pass must never receive
                 // the spans of an older document.
-                if (fieldValue.text == sourceText) readyHighlight = sourceText to spans
+                if (field.text == sourceText) readyHighlight = sourceText to spans
             },
             onFailure = { error ->
                 AppLog.event(
@@ -1637,35 +1761,19 @@ private fun EditorContent(
     // S-064 FR-5 (T-364): регион fake-курсора — цвет выделения поля (паритет
     // с master-регионом BasicTextField, читаемость light/dark).
     val mcRegionColor = LocalTextSelectionColors.current.backgroundColor
-    val highlight = remember(readyHighlight, orgFaces) {
-        OrgHighlightTransformation(readyHighlight?.second ?: emptyList(), orgFaces)
-    }
-
-    /**
-     * Maps an absolute selection back to the field's local space. In windowed
-     * mode the field shows `[windowStartOffset, windowStartOffset + text.length]`
-     * of the document; a cursor that left the window is clamped to its edge
-     * (the VM then shifts the window to bring it back).
-     */
-    fun localSelection(target: TextRange): TextRange {
-        if (!windowed) return TextRange(target.start.coerceIn(0, text.length))
-        val start = (target.start - windowStartOffset).coerceIn(0, text.length)
-        val end = (target.end - windowStartOffset).coerceIn(0, text.length)
-        return TextRange(minOf(start, end), maxOf(start, end))
-    }
+    // S-030 FR-C1: faces only — the same characters, styled (T-387: the
+    // State-based field has no `VisualTransformation`; the styles are added by
+    // its output transformation, see [EditorOutputTransformation]).
+    val faceSpans = readyHighlight?.second ?: emptyList()
 
     /**
      * Absolute document offset of the field's first character (S-033 FR-B3):
-     * the tracked window origin in windowed mode, the start of the narrowed
-     * focus range in the narrowed whole-file path, `0` for the whole document.
+     * the window origin in windowed mode, the start of the narrowed focus
+     * range in the narrowed whole-file path, `0` for the whole document —
+     * whatever the field shows NOW: while a window shift waits for an IME
+     * composition the VM prop is already the new window (T-376).
      */
-    fun fieldOrigin(): Int {
-        if (windowed) return fieldValueStartOffset
-        val narrow = narrowWindow ?: return 0
-        var base = 0
-        for (index in 0 until narrow.startLine) base += buffer[index].length + 1
-        return base
-    }
+    fun fieldOrigin(): Int = field.origin
 
     /**
      * Absolute document offset of the field's cursor — координатное
@@ -1681,7 +1789,10 @@ private fun EditorContent(
         if (m != null && ms.start != ms.endExclusive) {
             return if (m == ms.start) ms.endExclusive else ms.start
         }
-        return fieldOrigin() + fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
+        // T-387: the buffer and the canonical selection follow the field
+        // synchronously — a command never reads a point the field has left.
+        field.sync()
+        return field.absoluteSelection.end
     }
 
     /**
@@ -1696,7 +1807,20 @@ private fun EditorContent(
         } else {
             absoluteCursorOffset()
         }
-        return p.coerceIn(0, fieldOrigin() + fieldValue.text.length)
+        return p.coerceIn(0, field.origin + field.textLength)
+    }
+
+    /**
+     * T-387: показывает выборку, выбранную редактором (движение, mark, yank),
+     * СИНХРОННО — асинхронный selectionRequest проигрывает гонку эха IME
+     * после commitText (T-272). Выборка каноническая, в абсолютных LF-offset'ах:
+     * поле показывает её, когда она видима, и диапазоны владельца, если окно
+     * сдвинулось. Каретка снова имеет значение: поле может довести её до
+     * видимости.
+     */
+    fun showSelection(selection: ProjectionSelection) {
+        caretFollowSuspended = false
+        field.syncVm(selection)
     }
 
     /**
@@ -1706,10 +1830,7 @@ private fun EditorContent(
      * рекомпозицию value-based BasicTextField.
      */
     fun applyMcPoint(point: Int) {
-        val local = (point - fieldOrigin()).coerceIn(0, fieldValue.text.length)
-        issueFieldSelection(TextRange(local))
-        absoluteSelection = TextRange(point, point)
-        imeResyncTick += 1
+        showSelection(ProjectionSelection.point(point))
     }
 
     /**
@@ -1718,24 +1839,18 @@ private fun EditorContent(
      * VM уже сдвинул; selectionRequest приходит следом и подтверждает.
      */
     fun applyInsertedRegion(inserted: Region) {
-        val local = (inserted.endExclusive - fieldOrigin()).coerceIn(0, fieldValue.text.length)
-        issueFieldSelection(TextRange(local))
-        absoluteSelection = TextRange(inserted.endExclusive, inserted.endExclusive)
+        showSelection(ProjectionSelection.point(inserted.endExclusive))
     }
 
+
     /**
-     * T-335 круг 4 (стек с устройства, 3 краша `offset(N) is out of bounds`):
-     * после правки/сдвига окна [fieldValue] уже держит НОВЫЙ текст, а
-     * [layout] — проход СТАРОГО (onTextLayout отстаёт на кадр). Оффсет,
-     * валидный в новом тексте, выходит за границы старого layout'а и вали
-     * `MultiParagraph` исключением. Эффекты с ключом `layout` по этому
-     * предикату пропускают кадр (ключ обновится с готовым проходом — эффект
-     * доведёт скролл); обработчики клавиш клампятся к старой геометрии
-     * (следующее нажатие уже согласовано).
+     * T-387: with the State-based field the layout is published while the
+     * current text is laid out, so it always covers the text the field holds.
+     * The check stays as the cheap invariant it was for T-335 (an offset of a
+     * newer text on an older layout crashed `MultiParagraph`).
      */
     fun layoutCoversOffset(textLayout: TextLayoutResult, offset: Int): Boolean =
-        offset <= textLayout.layoutInput.text.text.length
-
+        offset <= textLayout.layoutInput.text.length
 
     // ------------------------------------------------------------------
     // Inplace-поиск буфера (S-043 FR-5, T-254; паттерн S-037 FR-S / S-041
@@ -1745,7 +1860,8 @@ private fun EditorContent(
     // уважает narrowing). Матч вне окна S-029 сдвигает окно через VM
     // ([onFindJumpToLine] = jumpToLine); скролл ставит строку матча на ~10%
     // высоты viewport сверху. Подсветка рисуется ПОВЕРХ faces S-030
-    // (FindOverlayTransformation, identity offsets — курсор/окно не ломаются).
+    // (`EditorOutputTransformation`, T-387 — только стили, курсор/окно не
+    // ломаются).
     // ------------------------------------------------------------------
     val findOpen = findPanelOpen
     var findQuery by rememberSaveable { mutableStateOf("") }
@@ -1831,73 +1947,44 @@ private fun EditorContent(
         pendingFindScroll = match.absoluteStart
     }
     // Доводка скролла: как только поле показывает строку матча (после синка
-    // окна/текста), ставим её на ~10% высоты viewport сверху.
-    // T-262 круг 2: ключ `scrollState.maxValue` — нижний отступ панели поиска
-    // применяется на следующем measure, поэтому первый проход видит СТАРЫЙ
-    // maxValue и цель клампится; при росте maxValue эффект повторяется и
-    // доводит строку (pendingFindScroll снимается только по достижении цели).
-    LaunchedEffect(
-        fieldValue.text,
-        layout,
-        pendingFindScroll,
-        fieldValueStartOffset,
-        scrollState.maxValue,
-    ) {
+    // окна/текста), ставим её на ~10% высоты viewport сверху — одной попыткой.
+    // С внутренним `ScrollState` поля после последней строки нет места (отступ
+    // `decorator` статичен, T-387), поэтому матч у КОНЦА документа клампится
+    // краем и не поднимается — дефолт B [OQ-S066-3]. Повторять нельзя: цель у
+    // конца текста недостижима, и эффект возвращал бы вьюпорт к матчу при
+    // каждой правке.
+    LaunchedEffect(fieldText, layout, pendingFindScroll, scrollState.viewportSize) {
         val target = pendingFindScroll ?: return@LaunchedEffect
         val textLayout = layout ?: return@LaunchedEffect
-        val local = target - fieldOrigin()
-        if (local < 0 || local > fieldValue.text.length) return@LaunchedEffect
-        // T-335: кадр-гонка нового текста/старого layout'а — ждём готовый
-        // проход (ключ `layout` перезапустит эффект), матчи не теряются.
-        if (!layoutCoversOffset(textLayout, local)) return@LaunchedEffect
-        if (fieldValue.text.isEmpty()) {
-            pendingFindScroll = null
-            return@LaunchedEffect
-        }
-        val line = textLayout.getLineForOffset(local.coerceAtMost(fieldValue.text.length - 1))
+        val length = textLayout.layoutInput.text.length
+        // The layout of the text the field shows now, and a measured viewport:
+        // either still missing — the key changes and the effect runs again.
+        if (length != field.textLength || scrollState.viewportSize <= 0) return@LaunchedEffect
+        val local = target - field.origin
+        if (local < 0 || local > length) return@LaunchedEffect
+        pendingFindScroll = null
+        if (length == 0) return@LaunchedEffect
+        val line = textLayout.getLineForOffset(local.coerceAtMost(length - 1))
         val viewport = scrollState.viewportSize
-        val gap = if (viewport > 0) (viewport * 0.1f).roundToInt() else 0
+        val gap = (viewport * 0.1f).roundToInt()
         val targetPx = (textLayout.getLineTop(line) - gap).roundToInt().coerceAtLeast(0)
+        // scrollTo itself clamps to the end of the text.
         scrollState.scrollTo(targetPx)
-        // scrollTo сам клампит по maxValue; если цель не достигнута — ждём
-        // measure с новым отступом (повтор по ключу maxValue).
-        if (abs(scrollState.value - targetPx) <= 1) pendingFindScroll = null
     }
     // Подсветка в координатах поля (absolute → local), только видимые матчи.
-    val findFieldRanges: List<IntRange> = remember(
-        findMatches,
-        findOpen,
-        fieldValueStartOffset,
-        narrowWindow,
-        text.length,
-    ) {
+    val findFieldRanges: List<IntRange> = remember(findMatches, findOpen, field.origin, fieldText) {
         if (!findOpen) {
             emptyList()
         } else {
-            val origin = fieldOrigin()
-            findMatches.mapNotNull { match ->
-                val start = match.absoluteStart - origin
-                val end = match.absoluteEnd - origin
-                if (end <= 0 || start >= text.length) {
-                    null
-                } else {
-                    IntRange(start.coerceIn(0, text.length), (end - 1).coerceIn(0, text.length))
-                }
-            }
+            val origin = field.origin
+            findMatches.mapNotNull { match -> fieldRange(match.absoluteStart, match.absoluteEnd, origin, fieldText.length) }
         }
     }
-    val currentFieldRange: IntRange? = remember(currentMatch, findOpen, fieldValueStartOffset, narrowWindow, text.length) {
+    val currentFieldRange: IntRange? = remember(currentMatch, findOpen, field.origin, fieldText) {
         if (!findOpen || currentMatch == null) {
             null
         } else {
-            val origin = fieldOrigin()
-            val start = currentMatch.absoluteStart - origin
-            val end = currentMatch.absoluteEnd - origin
-            if (end <= 0 || start >= text.length) {
-                null
-            } else {
-                IntRange(start.coerceIn(0, text.length), (end - 1).coerceIn(0, text.length))
-            }
+            fieldRange(currentMatch.absoluteStart, currentMatch.absoluteEnd, field.origin, fieldText.length)
         }
     }
     val findStyle = SpanStyle(
@@ -1908,26 +1995,12 @@ private fun EditorContent(
         background = MaterialTheme.colorScheme.tertiaryContainer,
         color = MaterialTheme.colorScheme.onTertiaryContainer,
     )
-    val findVisualTransformation = remember(
-        highlight,
-        findFieldRanges,
-        currentFieldRange,
-        findStyle,
-        currentFindStyle,
-    ) {
-        if (findFieldRanges.isEmpty() && currentFieldRange == null) {
-            highlight
-        } else {
-            FindOverlayTransformation(highlight, findFieldRanges, currentFieldRange, findStyle, currentFindStyle)
-        }
-    }
-
     // ------------------------------------------------------------------
     // Query-replace буфера (S-044 FR-R1, T-256; инфраструктура T-254).
     // Сессия (паттерн/замена/текущий матч/обход) живёт в VM; экран рисует
     // диалог ввода (M-x query-replace / query-replace-regexp), панель
     // подтверждения y/n/!/q и подсветку текущего матча ПОВЕРХ faces S-030
-    // (FindOverlayTransformation, identity offsets). Позиционирование —
+    // (EditorOutputTransformation поля, T-387 — курсор/окно не ломаются).
     // ~10% от верха viewport (паттерн find); окно S-029 сдвигает VM
     // (applyJump/jumpToLine). Панели взаимоисключающие: старт replace
     // закрывает find, isearch останавливает replace.
@@ -1970,71 +2043,56 @@ private fun EditorContent(
         if (replaceSession != null) onReplaceRefresh()
     }
     // Строка текущего матча ждёт синхронизации поля (окно S-029 могло
-    // сдвинуться) — затем скролл ставит её на ~10% высоты viewport сверху.
+    // сдвинуться) — затем скролл ставит её на ~10% высоты viewport сверху,
+    // одной попыткой (дефолт B [OQ-S066-3], как в find).
     var pendingReplaceScroll by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(replaceSession?.match) {
         val match = replaceSession?.match ?: return@LaunchedEffect
         pendingReplaceScroll = match.absoluteStart
     }
-    LaunchedEffect(fieldValue.text, layout, pendingReplaceScroll, fieldValueStartOffset) {
+    LaunchedEffect(fieldText, layout, pendingReplaceScroll, scrollState.viewportSize) {
         val target = pendingReplaceScroll ?: return@LaunchedEffect
         val textLayout = layout ?: return@LaunchedEffect
-        val local = target - fieldOrigin()
-        if (local < 0 || local > fieldValue.text.length) return@LaunchedEffect
-        // T-335: кадр-гонка нового текста/старого layout'а — ждём готовый
-        // проход (ключ `layout` перезапустит эффект).
-        if (!layoutCoversOffset(textLayout, local)) return@LaunchedEffect
-        if (fieldValue.text.isEmpty()) {
-            pendingReplaceScroll = null
-            return@LaunchedEffect
-        }
-        val line = textLayout.getLineForOffset(local.coerceAtMost(fieldValue.text.length - 1))
-        val viewport = scrollState.viewportSize
-        val gap = if (viewport > 0) (viewport * 0.1f).roundToInt() else 0
-        val targetPx = (textLayout.getLineTop(line) - gap).roundToInt()
-            .coerceIn(0, maxOf(0, scrollState.maxValue))
-        scrollState.scrollTo(targetPx)
+        val length = textLayout.layoutInput.text.length
+        if (length != field.textLength || scrollState.viewportSize <= 0) return@LaunchedEffect
+        val local = target - field.origin
+        if (local < 0 || local > length) return@LaunchedEffect
         pendingReplaceScroll = null
+        if (length == 0) return@LaunchedEffect
+        val line = textLayout.getLineForOffset(local.coerceAtMost(length - 1))
+        val viewport = scrollState.viewportSize
+        val gap = (viewport * 0.1f).roundToInt()
+        val targetPx = (textLayout.getLineTop(line) - gap).roundToInt().coerceAtLeast(0)
+        scrollState.scrollTo(targetPx.coerceAtMost(maxOf(0, scrollState.maxValue)))
     }
     // Подсветка текущего матча в координатах поля (absolute → local).
-    val replaceFieldRange: IntRange? = remember(
-        replaceSession?.match,
-        fieldValueStartOffset,
-        narrowWindow,
-        text.length,
-    ) {
-        val match = replaceSession?.match
-        if (match == null) {
-            null
-        } else {
-            val origin = fieldOrigin()
-            val start = match.absoluteStart - origin
-            val end = match.absoluteEnd - origin
-            if (end <= 0 || start >= text.length) {
-                null
-            } else {
-                IntRange(start.coerceIn(0, text.length), (end - 1).coerceIn(0, text.length))
-            }
-        }
+    val replaceFieldRange: IntRange? = remember(replaceSession?.match, field.origin, fieldText) {
+        val match = replaceSession?.match ?: null
+        match?.let { fieldRange(it.absoluteStart, it.absoluteEnd, field.origin, fieldText.length) }
     }
-    val editorVisualTransformation = remember(
-        findVisualTransformation,
+    // S-030 FR-C1: faces only — the same characters, styled. S-043 FR-5:
+    // подсветка find ПОВЕРХ faces, S-044 FR-R1: текущий матч replace — тем же
+    // слоем, последним (T-387: `OutputTransformation` поля).
+    val editorOutputTransformation = remember(
+        faceSpans,
+        orgFaces,
+        findFieldRanges,
+        currentFieldRange,
         replaceFieldRange,
         findStyle,
         currentFindStyle,
     ) {
-        if (replaceFieldRange == null) {
-            findVisualTransformation
-        } else {
-            FindOverlayTransformation(
-                findVisualTransformation,
-                emptyList(),
-                replaceFieldRange,
-                findStyle,
-                currentFindStyle,
-            )
-        }
+        EditorOutputTransformation(
+            spans = faceSpans,
+            faces = orgFaces,
+            findStyle = findStyle,
+            currentStyle = currentFindStyle,
+            findRanges = findFieldRanges,
+            currentRange = currentFieldRange,
+            replaceRange = replaceFieldRange,
+        )
     }
+
     // Одноразовые баннеры «Заменено: N» (из VM) и «Совпадений не найдено»
     // (результат старта) — авто-скрытие, паттерн editor-mx-no-headline.
     LaunchedEffect(replaceDone) {
@@ -2058,9 +2116,10 @@ private fun EditorContent(
     fun runMcMarking(name: String): Boolean {
         if (mc == null) return false
         val point = mcPoint()
-        val sel = fieldValue.selection
+        field.sync()
+        val sel = field.selection
         val touchRegion = if (!sel.collapsed) {
-            val text = fieldValue.text
+            val text = field.text
             text.substring(
                 sel.min.coerceIn(0, text.length),
                 sel.max.coerceIn(0, text.length),
@@ -2083,7 +2142,6 @@ private fun EditorContent(
         if (name == MxCommands.MC_EDIT_LINES) {
             applyMcPoint(mc.state.value.masterPoint)
         }
-        imeResyncTick += 1
         return true
     }
 
@@ -2096,6 +2154,7 @@ private fun EditorContent(
      * `ui.mx.command` target=buffer (FR-E5), запрос палитры не логируется.
      */
     val runMxCommand: (MxCommand) -> Unit = { command ->
+        field.sync()
         // S-050 FR-6: local commands are buffer commands; cross-screen
         // navigation, export and the shared file dialogs are file commands.
         val target = when (command.id) {
@@ -2178,9 +2237,7 @@ private fun EditorContent(
                 } else {
                     val point = absoluteCursorOffset()
                     if (onSetMark(point)) {
-                        val local = (point - fieldOrigin()).coerceIn(0, fieldValue.text.length)
-                        issueFieldSelection(TextRange(local))
-                        absoluteSelection = TextRange(point, point)
+                        showSelection(ProjectionSelection.point(point))
                     }
                 }
             }
@@ -2194,11 +2251,13 @@ private fun EditorContent(
                         applyMcPoint(mc.state.value.masterPoint)
                     }
                 } else {
-                    val selection = fieldValue.selection
+                    field.sync()
+                    val selection = field.selection
+                    val origin = field.origin
                     val (start, end) = if (selection.collapsed) {
                         markState.start to markState.endExclusive
                     } else {
-                        fieldOrigin() + selection.min to fieldOrigin() + selection.max
+                        origin + selection.min to origin + selection.max
                     }
                     val copied = onKillRingSave(start, end)
                     if (copied == null) {
@@ -2206,9 +2265,7 @@ private fun EditorContent(
                     } else {
                         clipboard.setText(AnnotatedString(copied))
                         val point = minOf(start, end) + copied.length
-                        val local = (point - fieldOrigin()).coerceIn(0, fieldValue.text.length)
-                        issueFieldSelection(TextRange(local))
-                        absoluteSelection = TextRange(point, point)
+                        showSelection(ProjectionSelection.point(point))
                     }
                 }
             }
@@ -2247,7 +2304,6 @@ private fun EditorContent(
             }
             MxCommands.MC_MODE -> {
                 mc?.toggleMode()
-                imeResyncTick += 1
             }
             MxCommands.ORG_TODO ->
                 if (!onMxCycleTodo(absoluteCursorOffset())) mxNoHeadline = true
@@ -2344,83 +2400,61 @@ private fun EditorContent(
     }
 
     /**
-     * External synchronisation of the field (window changed / `selectionRequest`
-     * / undo) plus the counter-scroll correction, in one place so the composing
-     * guard can defer both together.
+     * External synchronisation of the field — the buffer or the window changed
+     * outside it (undo, M-x, a window shift) or the owner published a
+     * selection — plus the counter-scroll correction, in one place so the
+     * composing guard can defer both together. T-387: the adapter brings the
+     * field to the owner's ranges and shows the selection; its session keeps
+     * the canonical selection through the shift.
      *
-     * `fieldValue.composition != null` means the IME is composing; external work
-     * is parked in [pendingWindowSync] and applied when the composition commits.
-     * The user's own keystrokes are not deferred: `onValueChange` keeps
-     * `fieldValue = value` immediately. Below the threshold this effect is the
-     * previous behaviour with no guard (whole-file path untouched).
+     * `field.composition != null` means the IME is composing; in windowed mode
+     * external work is parked in [pendingWindowSync] and applied when the
+     * composition commits. The user's own keystrokes are never deferred: the
+     * field keeps them and its adapter applies them at the next observation.
+     * Below the threshold there is no guard (whole-file path untouched).
      */
+    val fieldComposing = field.composition != null
+    val fieldSelection = field.selection
     LaunchedEffect(
-        text,
-        windowStartOffset,
-        windowed,
+        buffer,
+        windowState,
+        narrowing,
         selectionRequest,
-        editWindow?.startLine,
         lineHeightPx,
-        fieldValue.composition,
+        fieldComposing,
     ) {
         if (!windowed) {
-            // S-064 FR-4 (T-364): IME-композиция в mc — поле держит композицию,
-            // модель на baseline; перезапись поля убила бы композицию. Fan-out
-            // по коммиту; ключ fieldValue.composition перезапустит эффект.
-            if (mcCompositionBaseline != null && fieldValue.composition != null) {
-                return@LaunchedEffect
-            }
             // Whole-file / narrowed path: `selectionRequest` is honoured here as
             // well (S-033 FR-B3, T-183). Before the table operations the request
             // was only ever published in windowed mode; a whole-file `Tab` on a
             // table must move the cursor too.
-            val request = selectionRequest
-            val requestIsNew = request != null && request.token != appliedSelectionToken
-            if (requestIsNew) {
-                appliedSelectionToken = request.token
-                absoluteSelection = TextRange(request.start, request.end)
-            }
-            val target = absoluteSelection
-            if (fieldValue.text != text || requestIsNew) {
-                val selection = if (target != null) {
-                    // Absolute offsets → field-local: the field holds the whole
-                    // document or the narrowed slice.
-                    val origin = fieldOrigin()
-                    val start = (target.start - origin).coerceIn(0, text.length)
-                    val end = (target.end - origin).coerceIn(0, text.length)
-                    TextRange(minOf(start, end), maxOf(start, end))
-                } else {
-                    TextRange(fieldValue.selection.start.coerceIn(0, text.length))
-                }
-                pushImeEcho(fieldValue.selection)
-                pushImeEcho(selection)
-                fieldValue = TextFieldValue(text, selection)
-            }
+            val newRequest = selectionRequest?.takeIf { it.token != appliedSelectionToken }
+            if (newRequest != null) appliedSelectionToken = newRequest.token
+            caretFollowSuspended = false
+            field.syncVm(newRequest?.let { ProjectionSelection(it.start, it.end) })
             lastWindowStartLine = Int.MIN_VALUE
-            fieldValueWindow = null
-            fieldValueStartOffset = 0
             pendingWindowSync = false
             // T-376: scroll-report state belongs to the windowed path only.
             scrollShiftPending = false
             scrollAwaitingAck = false
             pendingScrollAnchor = null
             pendingCaretVisible = false
-            scrollRestPx = scrollState.value
+            settleScroll()
             return@LaunchedEffect
         }
 
-        val composing = fieldValue.composition != null
+        val composing = fieldComposing
         val startLine = editWindow.startLine
         val previousStart = lastWindowStartLine
         val windowShifted = previousStart != Int.MIN_VALUE && startLine != previousStart
-        val request = selectionRequest
-        val requestIsNew = request != null && request.token != appliedSelectionToken
-        val textDiffers = fieldValue.text != text
+        val newRequest = selectionRequest?.takeIf { it.token != appliedSelectionToken }
+        val requestIsNew = newRequest != null
+        val textDiffers = field.visibleRanges != fieldHost.visibleRanges
         val hasExternalWork = textDiffers || requestIsNew || windowShifted || pendingWindowSync
 
         if (!shouldApplyWindowedSync(composing, hasExternalWork)) {
             if (composing) {
-                // Defer: do not touch `fieldValue` (composing lives there) and do
+                // Defer: do not touch the field (composing lives there) and do
                 // not move the scroll offset yet.
                 pendingWindowSync = pendingWindowSync || hasExternalWork
                 return@LaunchedEffect
@@ -2441,30 +2475,13 @@ private fun EditorContent(
         val scrollDrivenShift = scrollShiftPending && windowShifted && !requestIsNew
         scrollShiftPending = false
         scrollAwaitingAck = false
-        val oldFieldText = fieldValue.text
-        val newRequest = request?.takeIf { it.token != appliedSelectionToken }
-        if (newRequest != null) {
-            appliedSelectionToken = newRequest.token
-            absoluteSelection = TextRange(newRequest.start, newRequest.end)
-        }
-        val target = absoluteSelection
-        // A shifted window must re-anchor `fieldValueWindow` and remap the
-        // selection even in the pathological case where the new range renders
-        // the same text (e.g. a document of identical lines).
-        if (fieldValue.text != text || requestIsNew || windowShifted) {
-            val selection = if (target != null) {
-                localSelection(target)
-            } else {
-                TextRange(fieldValue.selection.start.coerceIn(0, text.length))
-            }
-            pushImeEcho(fieldValue.selection)
-            pushImeEcho(selection)
-            fieldValue = TextFieldValue(text, selection)
-            // `fieldValue` now shows this window: subsequent edits/selection
-            // reports must use its coordinates until the next rewrite.
-            fieldValueWindow = editWindow
-            fieldValueStartOffset = windowStartOffset
-        }
+        val oldFieldText = field.text
+        if (newRequest != null) appliedSelectionToken = newRequest.token
+        // The caret matters again unless the viewport itself asked for the
+        // shift: then the field must not follow it (it is away from the
+        // viewport by definition of a scroll).
+        caretFollowSuspended = scrollDrivenShift
+        field.syncVm(newRequest?.let { ProjectionSelection(it.start, it.end) })
 
         if (previousStart != Int.MIN_VALUE && previousStart != startLine) {
             val delta = startLine - previousStart
@@ -2484,7 +2501,7 @@ private fun EditorContent(
             // the average-lineHeight estimate under-subtracts wrapped lines,
             // the viewport lands too deep and caret-into-view pulls it back.
             if (oldLayout != null && lineHeightPx > 0f) {
-                val yOld = (scrollState.value - contentTopPadPx).toFloat().coerceAtLeast(0f)
+                val yOld = scrollState.value.toFloat().coerceAtLeast(0f)
                 val visual = visualLineAt(oldLayout, yOld)
                 val anchorOffset = oldLayout.getLineStart(visual)
                 val starts = lineStartsCache.of(oldFieldText)
@@ -2511,7 +2528,7 @@ private fun EditorContent(
             if (targetPx != scrollState.value) {
                 // Relative delta: the single executor applies it after any
                 // earlier queued scroll, so concurrent shifts compose.
-                scrollCommands.trySend(ScrollDelta(targetPx - scrollState.value))
+                scrollCommands.trySend(ScrollCommand.By(targetPx - scrollState.value))
             }
             // Upshifts prepend lines whose heights the old layout cannot know:
             // the anchor refines the estimate when the NEW layout arrives.
@@ -2522,21 +2539,14 @@ private fun EditorContent(
         // collector samples are discarded, new reports may flow. The settled
         // scroll offset is the new rest: only a REAL scroll away from it is
         // reported (a freshly opened window rests at scroll 0 = window top).
-        scrollRestPx = scrollState.value
+        settleScroll()
         scrollReportEpoch++
         // Caret into view after an external selection request or a user edit
         // (m-3; the edit's window adoption shifts with textDiffers and NO
         // scroll marker). A pure scroll-driven shift keeps the viewport where
         // the user scrolled (textDiffers is true on EVERY window rewrite).
         pendingCaretVisible = pendingCaretVisible || requestIsNew ||
-            (textDiffers && !scrollDrivenShift)
-
-        // The deferred cursor/scroll notifications are flushed only now, after
-        // the visible text (and the scroll offset) match the VM state.
-        pendingSelectionReport?.let { selection ->
-            pendingSelectionReport = null
-            onSelectionChanged(selection.start, selection.end)
-        }
+            (windowShifted && !scrollDrivenShift) || (textDiffers && !scrollDrivenShift)
     }
 
     // T-376: residual counter-scroll correction once the NEW layout arrives.
@@ -2546,26 +2556,26 @@ private fun EditorContent(
     // between the shift and the layout is preserved. Cursor-driven shifts
     // never set the anchor (bring-into-view owns their final position); an
     // anchor that left the window is dropped.
-    LaunchedEffect(pendingScrollAnchor, layout, fieldValue.text, windowed) {
+    LaunchedEffect(pendingScrollAnchor, layout, fieldText, windowed) {
         val anchor = pendingScrollAnchor ?: return@LaunchedEffect
         if (!windowed) {
             pendingScrollAnchor = null
             return@LaunchedEffect
         }
         val tl = layout ?: return@LaunchedEffect
-        if (tl.lineCount == 0 || tl.layoutInput.text.text != fieldValue.text) {
+        if (tl.lineCount == 0 || tl.layoutInput.text.text != field.text) {
             // Frame race (T-335 pattern): wait for the layout of the NEW text.
             return@LaunchedEffect
         }
-        val window = fieldValueWindow
-        if (window == null) {
+        val window = editWindow ?: run {
             pendingScrollAnchor = null
             return@LaunchedEffect
         }
-        val starts = lineStartsCache.of(fieldValue.text)
+        val currentText = field.text
+        val starts = lineStartsCache.of(currentText)
         val localLine = anchor.absoluteLine - window.startLine
         if (localLine < 0 || localLine >= starts.size - 1 ||
-            starts[localLine] >= fieldValue.text.length
+            starts[localLine] >= currentText.length
         ) {
             // The anchor line left the window (a cursor jump superseded the
             // scroll shift) — nothing to preserve.
@@ -2573,14 +2583,15 @@ private fun EditorContent(
             return@LaunchedEffect
         }
         val visual = tl.getLineForOffset(starts[localLine])
-        val exactPx = (tl.getLineTop(visual) + anchor.fractionPx + contentTopPadPx)
+        val exactPx = (tl.getLineTop(visual) + anchor.fractionPx)
             .roundToInt().coerceIn(0, maxOf(0, scrollState.maxValue))
         val correction = exactPx - anchor.estimatedTargetPx
         pendingScrollAnchor = null
         if (correction != 0) {
-            scrollCommands.trySend(ScrollDelta(correction))
+            scrollCommands.trySend(ScrollCommand.By(correction))
         }
         scrollRestPx = scrollState.value + correction
+        scrollRestSelection = field.selection
     }
 
     // T-376 (m-3 ревью): minimal caret bring-into-view once the NEW layout
@@ -2588,88 +2599,39 @@ private fun EditorContent(
     // bring-into-view does not reliably fire across window rewrites; without
     // this a keystroke at a clamped caret (window scrolled away from the
     // cursor) landed off-screen. Minimal scroll: only when the caret line is
-    // outside the viewport; never runs for pure scroll-driven shifts.
-    LaunchedEffect(pendingCaretVisible, layout, fieldValue.text, fieldValue.selection, windowed) {
+    // outside the viewport; never runs for pure scroll-driven shifts. T-387:
+    // the field itself follows the caret in the same layout; this stays as the
+    // net for the cases it does not cover — an unfocused field, a caret the
+    // field was told not to follow — and is a no-op when the caret is visible.
+    LaunchedEffect(pendingCaretVisible, layout, fieldText, fieldSelection, windowed) {
         if (!pendingCaretVisible || !windowed) return@LaunchedEffect
         val tl = layout ?: return@LaunchedEffect
-        if (tl.lineCount == 0 || tl.layoutInput.text.text != fieldValue.text) {
-            // Frame race (T-335 pattern): wait for the layout of the NEW text.
+        if (tl.lineCount == 0 || tl.layoutInput.text.text != field.text) {
+            // The layout of the NEW text is not published yet: wait for it.
             return@LaunchedEffect
         }
         pendingCaretVisible = false
-        val viewport = scrollState.viewportSize
-        if (viewport <= 0 || fieldValue.text.isEmpty()) return@LaunchedEffect
-        val offset = fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
-        val probe = offset.coerceAtMost(fieldValue.text.length - 1)
-        val line = tl.getLineForOffset(probe)
-        val top = tl.getLineTop(line).roundToInt() + contentTopPadPx
-        val bottom = tl.getLineBottom(line).roundToInt() + contentTopPadPx
-        val current = scrollState.value
-        val target = when {
-            top < current -> top
-            bottom > current + viewport -> bottom - viewport
-            else -> return@LaunchedEffect
+        val offset = fieldSelection.start.coerceIn(0, fieldText.length)
+        val target = caretScrollTarget(offset)
+        if (target != scrollState.value) {
+            scrollCommands.trySend(ScrollCommand.CaretIntoView(offset))
+        } else if (pendingScrollAnchor == null && scrollCommands.isEmpty) {
+            settleScroll()
         }
-        scrollCommands.trySend(ScrollDelta(target - current))
-    }
-
-    /**
-     * Records the selection in absolute coordinates and tells the VM.
-     *
-     * While the IME is composing the VM report is deferred: shifting the window
-     * at that moment would replace the text under the composition and cancel it
-     * (ADR-0020 §4, T-155 §8.1). The latest selection is flushed on commit.
-     */
-    fun reportSelection(value: TextFieldValue = fieldValue) {
-        // T-376 (m-1 ревью): пользовательская выборка — намерение, не скролл.
-        // Холостой scroll-репорт мог оставить маркер (синк не перезапускается
-        // на равном окне); тап/выделение сдвигают окно БЕЗ selectionRequest —
-        // маркер обязан сброситься, иначе сдвиг ошибочно классифицируется
-        // scroll-driven и якорь переопределит bring-into-view.
-        scrollShiftPending = false
-        if (!windowed) {
-            // T-372 (S-059 FR-2): whole-file/narrowed — пользовательская выборка
-            // (тап/тач-выделение) идёт в VM и снимает mark. Прежде путь молчал:
-            // mark переживал тач-выделение, modeline врал, следующее движение
-            // якорилось от старого mark-региона и затирало тач-регион.
-            // Композицию не трогаем — коммит пришлёт апдейт без composition
-            // (оконный путь ниже откладывает репорт по той же причине).
-            if (value.composition == null) {
-                val origin = fieldOrigin()
-                onSelectionChanged(
-                    origin + value.selection.start,
-                    origin + value.selection.end,
-                )
-            }
-            return
-        }
-        // The field's own start offset, not the (possibly newer) VM prop: a
-        // deferred window shift means the visible text still belongs to the
-        // previous window.
-        val start = fieldValueStartOffset + value.selection.start
-        val end = fieldValueStartOffset + value.selection.end
-        absoluteSelection = TextRange(start, end)
-        if (value.composition != null) {
-            pendingSelectionReport = TextRange(start, end)
-            pendingWindowSync = true
-            return
-        }
-        pendingSelectionReport = null
-        onSelectionChanged(start, end)
     }
 
     // Публикует строку под курсором для `%p` строки статуса (T-317): считается
     // по ВИДИМОМУ тексту поля + начало видимого диапазона (сужение/окно S-029),
     // поэтому не сериализует весь документ. Срабатывает на ввод, тап, undo.
-    val shownWindow = fieldValueWindow
-    LaunchedEffect(fieldValue.selection, fieldValue.text, shownWindow, narrowWindow) {
-        val offset = fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
+    val cursorShownWindow = editWindow
+    LaunchedEffect(fieldSelection, fieldText, cursorShownWindow, narrowWindow) {
+        val offset = fieldSelection.start.coerceIn(0, fieldText.length)
         var localLine = 0
         for (index in 0 until offset) {
-            if (fieldValue.text[index] == '\n') localLine++
+            if (fieldText[index] == '\n') localLine++
         }
         val firstVisibleLine = when {
-            shownWindow != null -> shownWindow.startLine
+            cursorShownWindow != null -> cursorShownWindow.startLine
             narrowWindow != null -> narrowWindow.startLine
             else -> 0
         }
@@ -2689,8 +2651,8 @@ private fun EditorContent(
     // selectionRequest и на measure (maxValue), идемпотентно.
     LaunchedEffect(
         truncateLinesEnabled,
-        fieldValue.selection,
-        fieldValue.text,
+        fieldSelection,
+        fieldText,
         layout,
         hScrollState.maxValue,
     ) {
@@ -2698,11 +2660,11 @@ private fun EditorContent(
         val textLayout = layout ?: return@LaunchedEffect
         val viewport = hScrollState.viewportSize
         if (viewport <= 0) return@LaunchedEffect
-        if (fieldValue.text.isEmpty()) {
+        if (fieldText.isEmpty()) {
             if (hScrollState.value != 0) hScrollState.scrollTo(0)
             return@LaunchedEffect
         }
-        val offset = fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
+        val offset = fieldSelection.start.coerceIn(0, fieldText.length)
         // T-335: кадр-гонка нового текста/старого layout'а — пропустить;
         // эффект перезапустится по ключу `layout` с готовым проходом.
         if (!layoutCoversOffset(textLayout, offset)) return@LaunchedEffect
@@ -2766,6 +2728,9 @@ private fun EditorContent(
      * команда исполнена (клавиша потреблена).
      */
     fun runEditorCommand(name: String, source: String): Boolean {
+        // T-387: a command reads the point and the buffer after the field has
+        // caught up — its adapter applies what the IME or the semantics changed.
+        field.sync()
         val motion = motionFor(name)
         // S-064 FR-7 (T-364): fan-out движения whitelist'а — от point VM
         // (находка 3 спайка T-361), логические строки ядра; визуальный путь
@@ -2785,7 +2750,7 @@ private fun EditorContent(
                 motion == EmacsMotion.Command.PREVIOUS_LINE
             ) {
                 val textLayout = layout
-                val text = fieldValue.text
+                val text = field.text
                 if (textLayout != null && textLayout.lineCount > 0 && text.isNotEmpty()) {
                     // T-371: якорь — сторона КУРСОРА региона (не selection.start,
                     // который с mark равен mark): иначе C-n/C-p не идут дальше
@@ -2836,9 +2801,7 @@ private fun EditorContent(
                             source,
                             name,
                         ) ?: return false
-                        val applied = (target - fieldOrigin()).coerceIn(0, text.length)
-                        issueFieldSelection(TextRange(applied))
-                        absoluteSelection = TextRange(target, target)
+                        showSelection(ProjectionSelection.point(target))
                         return true
                     }
                 }
@@ -2851,9 +2814,7 @@ private fun EditorContent(
             // T-272: selection СИНХРОННО — асинхронный selectionRequest
             // проигрывает гонку IME-эхо после commitText. Оконный сдвиг окна
             // VM публикует отдельно, синк-эффект перестроит текст консистентно.
-            val local = (target - fieldOrigin()).coerceIn(0, fieldValue.text.length)
-            issueFieldSelection(TextRange(local))
-            absoluteSelection = TextRange(target, target)
+            showSelection(ProjectionSelection.point(target))
             return true
         }
         visualGoalColumn = null
@@ -2878,7 +2839,6 @@ private fun EditorContent(
             MxCommands.MC_MODE -> {
                 if (mc == null) return false
                 mc.toggleMode()
-                imeResyncTick += 1
             }
             // S-064 FR-3: DEL/C-d/C-j режима MC — fan-out удаления/newline.
             EDITOR_CMD_DELETE_BACKWARD -> {
@@ -2918,19 +2878,19 @@ private fun EditorContent(
                 // N4-1 (ревью круга 4): паритет с C-n/C-p — пустой/stale layout
                 // (lineCount == 0) не должен дойти до getLineTop(0).
                 if (textLayout == null || textLayout.lineCount == 0 ||
-                    fieldValue.text.isEmpty() || scrollState.viewportSize <= 0
+                    field.text.isEmpty() || scrollState.viewportSize <= 0
                 ) {
                     return false
                 }
-                val local = fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
+                val local = field.selection.start.coerceIn(0, field.text.length)
                 // T-334 (тот же случай, что в визуальном шаге выше): курсор на
                 // ПУСТОЙ строке стоит на её собственном `\n` — probe без
                 // сдвига; иначе C-l центрирует предыдущую строку.
                 val probe = when {
-                    local < fieldValue.text.length && fieldValue.text[local] == '\n' &&
-                        (local == 0 || fieldValue.text[local - 1] == '\n') -> local
-                    local < fieldValue.text.length && fieldValue.text[local] == '\n' -> local - 1
-                    else -> local.coerceAtMost(fieldValue.text.length - 1)
+                    local < field.text.length && field.text[local] == '\n' &&
+                        (local == 0 || field.text[local - 1] == '\n') -> local
+                    local < field.text.length && field.text[local] == '\n' -> local - 1
+                    else -> local.coerceAtMost(field.text.length - 1)
                 }
                 if (probe < 0) return false
                 // T-335: кадр-гонка нового текста/старого layout'а — кламп
@@ -2940,13 +2900,13 @@ private fun EditorContent(
                     maxOf(0, textLayout.layoutInput.text.text.length - 1),
                 )
                 val line = textLayout.getLineForOffset(layoutProbe)
-                // Строки `TextLayout` начинаются с 0, а содержимое поля —
-                // с верхнего padding: чтобы «верх/центр/низ» были позициями
-                // ВИДИМОЙ области, координата строки — вместе с отступом.
+                // Строки `TextLayout` и скролл поля — в одних координатах
+                // (отступы `decorator` статичны и в них не входят, T-387):
+                // «верх/центр/низ» — позиции видимой области поля.
                 val target = Recenter.editorScrollOffset(
                     position = recenterPosition,
-                    lineTop = textLayout.getLineTop(line).roundToInt() + contentTopPadPx,
-                    lineBottom = textLayout.getLineBottom(line).roundToInt() + contentTopPadPx,
+                    lineTop = textLayout.getLineTop(line).roundToInt(),
+                    lineBottom = textLayout.getLineBottom(line).roundToInt(),
                     viewportHeight = scrollState.viewportSize,
                     maxScroll = maxOf(0, scrollState.maxValue),
                 )
@@ -2976,9 +2936,7 @@ private fun EditorContent(
                     val point = absoluteCursorOffset()
                     if (!onSetMark(point)) return false
                     // Поле получает схлопнутый регион синхронно (mark == point).
-                    val local = (point - fieldOrigin()).coerceIn(0, fieldValue.text.length)
-                    issueFieldSelection(TextRange(local))
-                    absoluteSelection = TextRange(point, point)
+                    showSelection(ProjectionSelection.point(point))
                 }
             }
             // S-059 FR-4: M-w — в системный буфер обмена + внутренний ring.
@@ -2995,11 +2953,13 @@ private fun EditorContent(
                         applyMcPoint(mc.state.value.masterPoint)
                     }
                 } else {
-                    val selection = fieldValue.selection
+                    field.sync()
+                    val selection = field.selection
+                    val origin = field.origin
                     val (start, end) = if (selection.collapsed) {
                         markState.start to markState.endExclusive
                     } else {
-                        fieldOrigin() + selection.min to fieldOrigin() + selection.max
+                        origin + selection.min to origin + selection.max
                     }
                     val copied = onKillRingSave(start, end)
                     if (copied == null) {
@@ -3010,9 +2970,7 @@ private fun EditorContent(
                         // региона: поле получает схлопнутый курсор СИНХРОННО
                         // (T-272), следующий C-y/движение идут оттуда.
                         val point = minOf(start, end) + copied.length
-                        val local = (point - fieldOrigin()).coerceIn(0, fieldValue.text.length)
-                        issueFieldSelection(TextRange(local))
-                        absoluteSelection = TextRange(point, point)
+                        showSelection(ProjectionSelection.point(point))
                     }
                 }
             }
@@ -3082,6 +3040,92 @@ private fun EditorContent(
     }
 
     /**
+     * S-060 (T-330), S-064 (T-364): the commands that come as an IME commit.
+     * Returns what to run after the field took the command back, or `null`
+     * when the command is ordinary text input.
+     *
+     * - Вторая клавиша префикса `M-s` с экранной клавиатуры (спайк T-325:
+     * `Alt+s` — key-событие, буква — коммит); резолв — через тот же Keymap
+     * (T-313): `o` — occur, прочее — «undefined key»; в буфер не вставляется.
+     * - Ctrl-коммит внутри окна модификаторов (ЙЦУКЕН, вердикт спайка T-361
+     * OQ-S064-1): хорда резолвится, символ не вставляется. ВНЕ mc
+     * потребляются только маркирующие команды пакета и префиксы (AC-4:
+     * прочие ctrl-коммиты — прежний текстовый поток).
+     * - RET (IME-newline) в mc — выход режима БЕЗ вставки (FR-3); с активным
+     * регионом такой коммит заменяет регион (M-4).
+     *
+     * Команда, начатая при открытой композиции, — не коммит: её текст
+     * tentative, и классификатор его не разбирает.
+     */
+    fun consumeImeCommit(base: ProjectedValue, candidate: ProjectedValue): (() -> Unit)? {
+        if (field.composing) return null
+        val old = TextFieldValue(base.text, TextRange(base.selection.start, base.selection.end))
+        val new = TextFieldValue(candidate.text, TextRange(candidate.selection.start, candidate.selection.end))
+        val armed = hostController.pending
+        if (armed != null && armed.active(SystemClock.elapsedRealtime())) {
+            val inserted = insertedChar(old, new)
+            if (inserted != null) return { hostController.inject(KeyInput.commit(inserted)) }
+        }
+        val winMods = mcMachine.currentMods()
+        if (winMods.ctrl || winMods.alt) {
+            // M-4 (ревью M85): коммит хорды с АКТИВНЫМ регионом —
+            // односимвольная замена региона (commitText), не вставка.
+            val ins = insertedChar(old, new) ?: replacedRegionChar(old, new)
+            if (ins != null) {
+                val commitInput = KeyInput.commit(ins, winMods.copy(shift = ins.isUpperCase()))
+                val now = SystemClock.elapsedRealtime()
+                val resolution = hostController.keymap.resolve(commitInput, null, now)
+                val isMcMarking = resolution is Resolution.Command &&
+                    resolution.name in MC_MARKING_NAMES
+                val consumed = when {
+                    // C-s/C-r в mc — Absorb+подсказка (FR-3): коммит ЙЦУКЕН не
+                    // должен вставлять символ fan-out'ом.
+                    mcActive && mcIsearchAbsorb(ins) -> {
+                        mcLocalHint = "mc: поиск недоступен (C-s/C-r)"
+                        true
+                    }
+                    // M-5 (ревью M85): префиксы C-S-c/C-c взводятся коммитом и
+                    // ВНЕ mc (FR-9 исключение; других префиксов в EDITOR нет) —
+                    // иначе вход edit-lines/mark-all коммитом недостижим.
+                    mcActive || isMcMarking || resolution is Resolution.Prefix ->
+                        resolution is Resolution.Command || resolution is Resolution.Prefix
+                    else -> false
+                }
+                if (consumed) return { hostController.injectConsuming(commitInput) }
+            }
+        }
+        if (mcActive && (insertedChar(old, new) == '\n' || replacedRegionChar(old, new) == '\n')) {
+            return { mc?.toggleMode() }
+        }
+        return null
+    }
+
+    // T-387: a command that reaches the field as an IME commit and is not text
+    // input is consumed before the session admits it, and the adapter reverts
+    // the field. The command itself cannot run inside the transformation —
+    // the field is being edited, and a command moves its selection —, so it
+    // is run right after the observation of the reverted command.
+    val consumedInput = remember { DeferredCommand() }
+    SideEffect {
+        field.commandInterceptor = { base, candidate ->
+            // A command of the user is about the caret: the field may follow it.
+            caretFollowSuspended = false
+            visualGoalColumn = null
+            consumedInput.action = consumeImeCommit(base, candidate)
+            consumedInput.action != null
+        }
+    }
+    // T-387: the observer of the field. Every command of the IME or the
+    // semantics and every selection the field chose on its own is applied
+    // here: the admitted edits go to the buffer through the adapter, in order.
+    LaunchedEffect(field) {
+        snapshotFlow { field.observation }.collect {
+            field.sync()
+            consumedInput.take()?.invoke()
+        }
+    }
+
+    /**
      * Аппаратный аккорд → Keymap (S-060 FR-7, T-330): первый резолв — по
      * физической клавише (позиция не зависит от раскладки — тот же маппинг
      * `AndroidKeys`, что у KeyHostView); если аккорд не найден и событие
@@ -3107,22 +3151,26 @@ private fun EditorContent(
     // the collector paired a NEW scroll offset with an OLD window projection
     // (`rememberUpdatedState` lags a frame) and asked the VM to shift again —
     // 2196 `perf.editor.window` events, typing at the window edge. Defences:
-    // 1. the sample reads scroll, the window that ACTUALLY owns the field text
-    //    (`fieldValueWindow`), the text and its layout in ONE snapshot — the
-    //    pair can never desync (T-162 lesson 3);
+    // 1. the sample reads scroll, the ranges the field ACTUALLY shows (its
+    //    adapter's session, T-387), the text and its layout in ONE snapshot —
+    //    the pair can never desync (T-162 lesson 3);
     // 2. the sync effect bumps `scrollReportEpoch` after rewrite + counter-
     //    scroll; samples that went stale while queued are discarded;
-    // 3. while a shift is pending application (`fieldValueWindow` != the VM
-    //    prop) or an anchor correction is pending, no new report is issued —
-    //    one shift per scroll event;
+    // 3. while a shift is pending application (the ranges the field shows are
+    //    not the VM's) or an anchor correction is pending, no new report is
+    //    issued — one shift per scroll event;
     // 4. the counter-scroll of a scroll-driven shift is exact (old-layout
     //    pixel heights, anchor correction), so the post-shift emission
     //    computes the SAME absolute line and the controller stays put;
     // 5. the VM/controller still only shifts when the viewport + margin
     //    leaves the window, in `EditWindowPolicy.chunkLines` chunks.
-    // The window keeps following the **cursor** as before (`reportSelection`
-    // → `onSelectionChanged` → `ensureVisible`).
+    // The window keeps following the **cursor** as before (the adapter
+    // reports the selection of the field → `onSelectionChanged` →
+    // `ensureVisible`).
     val latestEditWindow by rememberUpdatedState(editWindow)
+    // T-387: the ranges the field actually shows are its adapter's; they are
+    // compared with the ranges the owner published in the same composition.
+    val latestVisibleRanges by rememberUpdatedState(fieldHost.visibleRanges)
     // scrollAwaitingAck is a KEY: the collector's own state writes are not
     // composition reads, so without a keyed read no recomposition (and thus
     // no SideEffect ack release) would ever happen (live telemetry 2026-12-11).
@@ -3131,25 +3179,38 @@ private fun EditorContent(
         snapshotFlow {
             ScrollReportSample(
                 scrollPx = scrollState.value,
-                window = fieldValueWindow,
-                text = fieldValue.text,
-                composing = fieldValue.composition != null,
+                visible = field.visibleRanges,
+                text = field.text,
+                composing = field.composition != null,
+                selection = field.selection,
                 layout = layout,
+                settling = pendingCaretVisible || pendingScrollAnchor != null,
                 epoch = scrollReportEpoch,
             )
         }.collect { sample ->
             if (sample.epoch != scrollReportEpoch) return@collect
             // At rest = not a scroll (fresh open / post-sync settle).
             if (sample.scrollPx == scrollRestPx) return@collect
+            if (sample.selection != scrollRestSelection) {
+                // The caret moved since the viewport settled: the field brought
+                // it into view. The new position is the rest.
+                settleScroll()
+                return@collect
+            }
             // Single-flight: a previous report is not applied/detected yet.
             if (scrollAwaitingAck) return@collect
-            val window = sample.window ?: return@collect
+            // T-387: a window shift is still moving the viewport (counter-scroll,
+            // caret, anchor): what it shows is not where the user scrolled.
+            if (sample.settling || !scrollCommands.isEmpty) return@collect
+            // The field still shows the previous window: the shift is pending.
+            if (sample.visible != latestVisibleRanges) return@collect
+            val window = latestEditWindow ?: return@collect
             if (sample.composing || pendingWindowSync) return@collect
-            if (pendingScrollAnchor != null) return@collect
+
             if (window != latestEditWindow) return@collect
             val tl = sample.layout ?: return@collect
             if (tl.lineCount == 0 || tl.layoutInput.text.text != sample.text) return@collect
-            val y = (sample.scrollPx - contentTopPadPx).toFloat().coerceAtLeast(0f)
+            val y = sample.scrollPx.toFloat().coerceAtLeast(0f)
             val visual = visualLineAt(tl, y)
             val local = logicalLineOfOffset(lineStartsCache.of(sample.text), tl.getLineStart(visual))
             val topAbs = window.startLine + local
@@ -3161,6 +3222,9 @@ private fun EditorContent(
             lastScrollReportLine = topAbs
             lastScrollReportWindowStart = window.startLine
             scrollShiftPending = true
+            // The viewport asked for the shift: the caret, away from it,
+            // must not pull the viewport back when the field is rewritten.
+            caretFollowSuspended = true
             lastReportedWindow = window
             scrollAwaitingAck = true
             onWindowScrolledToLine(topAbs)
@@ -3186,7 +3250,7 @@ private fun EditorContent(
     SideEffect {
         if (scrollAwaitingAck && editWindow == lastReportedWindow) {
             scrollAwaitingAck = false
-            scrollRestPx = scrollState.value
+            settleScroll()
         }
     }
 
@@ -3403,164 +3467,28 @@ private fun EditorContent(
         // нижнем углу. При открытой IME Column сжимается существующим
         // imePadding — FAB над клавиатурой и видна всегда в Loaded (решение
         // владельца 2026-11-22).
-        // S-043 FR-5 (ред. T-262): пока открыта панель поиска, скроллируемый
-        // контент поля получает нижний отступ ≈ viewport − gap — иначе матч у
-        // КОНЦА документа не поднимается на 10% верха (scrollTo клампится
-        // maxValue). Высота — scrollState.viewportSize (0 на первом кадре →
-        // пересчёт после меры); при закрытой панели отступа нет.
-        val findBottomPad = with(LocalDensity.current) {
-            MatchScrollPosition
-                .bottomPadding(scrollState.viewportSize, findOpen)
-                .toDp()
-        }
+        // S-043 FR-5 (T-262): прокручиваемого нижнего отступа под панелью
+        // поиска больше нет: с внутренним `ScrollState` поля отступ
+        // `decorator` статичен, и матч у КОНЦА документа клампится краем
+        // (дефолт B, OQ-S066-3 — доводка выше).
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-            // T-313: после отклонённого IME-коммита (второй ключ `M-s`) поле
-            // должно пересобраться — value-based API сверяет своё внутреннее
-            // состояние с value только при рекомпозиции, иначе «поглощённый»
-            // символ остался бы в поле. Чтение тика — и есть эта рекомпозиция.
-            @Suppress("UNUSED_EXPRESSION")
-            imeResyncTick
+            // T-387 (ADR-0027 §2): the public State-based field. The adapter
+            // owns its state: every command of the IME or the semantics passes
+            // its input transformation, everything the field shows is the
+            // visible projection of the buffer. There is no value to put back
+            // after a consumed commit — a reverted command restores the
+            // buffer of the field itself (former T-313 resync tick).
             BasicTextField(
-                value = fieldValue,
-                onValueChange = { value ->
-                    // S-060 (T-330): вторая клавиша префикса `M-s` с экранной
-                    // клавиатуры приходит IME-коммитом (спайк T-325:
-                    // `Alt+s` — key-событие, буква — коммит); резолв — через
-                    // тот же Keymap (T-313): `o` — occur, прочее —
-                    // «undefined key»; в буфер не вставляется.
-                    val armed = hostController.pending
-                    if (armed != null && armed.active(SystemClock.elapsedRealtime())) {
-                        val inserted = insertedChar(fieldValue, value)
-                        if (inserted != null) {
-                            hostController.inject(KeyInput.commit(inserted))
-                            imeResyncTick += 1
-                            return@BasicTextField
-                        }
-                    }
-                    // S-064 (T-364): ctrl-коммит внутри окна модификаторов
-                    // (ЙЦУКЕН, вердикт спайка T-361 OQ-S064-1): двухступенчатый
-                    // chordFor резолвит хорду, символ не вставляется. ВНЕ mc
-                    // потребляются только маркирующие команды пакета (AC-4:
-                    // прочие ctrl-коммиты — прежний текстовый поток).
-                    val winMods = mcMachine.currentMods()
-                    if (winMods.ctrl || winMods.alt) {
-                        // M-4 (ревью M85): коммит хорды с АКТИВНЫМ регионом —
-                        // односимвольная замена региона (commitText), не
-                        // вставка; резолв ДО fan-out, иначе символ заменяет
-                        // регионы всех курсоров.
-                        val ins = insertedChar(fieldValue, value)
-                            ?: replacedRegionChar(fieldValue, value)
-                        if (ins != null) {
-                            // C-s/C-r в mc — Absorb+подсказка (FR-3): коммит
-                            // ЙЦУКЕН не должен вставлять символ fan-out'ом.
-                            if (mcActive && mcIsearchAbsorb(ins)) {
-                                mcLocalHint = "mc: поиск недоступен (C-s/C-r)"
-                                imeResyncTick += 1
-                                return@BasicTextField
-                            }
-                            val commitInput = KeyInput.commit(ins, winMods.copy(shift = ins.isUpperCase()))
-                            val resolution = hostController.keymap.resolve(
-                                commitInput,
-                                null,
-                                SystemClock.elapsedRealtime(),
-                            )
-                            val isMcMarking = resolution is Resolution.Command &&
-                                resolution.name in MC_MARKING_NAMES
-                            // M-5 (ревью M85): префиксы C-S-c/C-c взводятся
-                            // коммитом и ВНЕ mc (FR-9 исключение; других
-                            // префиксов в EDITOR нет) — иначе вход edit-lines/
-                            // mark-all коммитом недостижим.
-                            if (mcActive || isMcMarking || resolution is Resolution.Prefix) {
-                                val consumed = hostController.injectConsuming(commitInput)
-                                if (consumed) {
-                                    imeResyncTick += 1
-                                    return@BasicTextField
-                                }
-                            }
-                        }
-                    }
-                    // S-064 FR-4 (T-364): mc-адаптер — diff ДО submitText.
-                    // Модель — единственный писатель fan-out (ADR-0025 п.3);
-                    // поле переиздаётся из модели синк-эффектом.
-                    if (mcActive) {
-                        // T-272: selection-only эхо IME со старым курсором.
-                        val echoMc = value.text == fieldValue.text && isImeEcho(value.selection)
-                        if (echoMc) return@BasicTextField
-                        // RET (IME-newline коммит) — выход БЕЗ вставки (FR-3);
-                        // с активным регионом коммит заменяет регион (M-4).
-                        if (insertedChar(fieldValue, value) == '\n' ||
-                            replacedRegionChar(fieldValue, value) == '\n'
-                        ) {
-                            mc!!.toggleMode()
-                            imeResyncTick += 1
-                            return@BasicTextField
-                        }
-                        // Композиция у master: поле держит её, модель — на
-                        // baseline, fake-курсоры статичны; fan-out по коммиту.
-                        if (value.composition != null) {
-                            if (mcCompositionBaseline == null) mcCompositionBaseline = fieldValue
-                            fieldValue = value
-                            return@BasicTextField
-                        }
-                        val baseline = mcCompositionBaseline
-                        val oldForDiff = if (baseline != null) {
-                            mcCompositionBaseline = null
-                            baseline
-                        } else {
-                            fieldValue
-                        }
-                        val edit = classifyMcImeDiff(oldForDiff, value).toAbsolute(fieldOrigin())
-                        if (edit != null) {
-                            mc!!.imeEdit(edit)
-                            pushImeEcho(value.selection)
-                            // Поле временно держит master-only правку; синк-
-                            // эффект переиздаст его из модели (fan-out).
-                            fieldValue = value
-                            imeResyncTick += 1
-                            return@BasicTextField
-                        }
-                        // NoChange (отмена композиции/selection-only): тап
-                        // двигает master-point, mark снимается (FR-6) —
-                        // обычный поток ниже (текст не менялся).
-                        if (baseline != null) {
-                            pushImeEcho(value.selection)
-                            fieldValue = value
-                            return@BasicTextField
-                        }
-                    }
-                    // T-272: selection-only эхо IME со старым курсором после
-                    // потреблённого commit не применяем (откат выборки).
-                    // T-371: эхо матчится с ЛЮБОЙ из последних программных
-                    // выборок (очередь), а не с одним stale-слотом.
-                    val echo = value.text == fieldValue.text && isImeEcho(value.selection)
-                    if (!echo) {
-                        visualGoalColumn = null
-                        // Compare against the field's OWN previous text, not the VM
-                        // `text` prop (which is derived from the possibly newer
-                        // `editWindow`). Comparing to the prop produced a false
-                        // `changed` after every window publication and re-submitted the
-                        // old window text into a new coordinate space (T-162 hypothesis
-                        // 3).
-                        val changed = value.text != fieldValue.text
-                        if (changed) imeEchoSelections.clear()
-                        fieldValue = value
-                        if (changed) submitText(value.text)
-                        // The VM needs the cursor in document coordinates to shift the
-                        // window when it reaches the edge (S-029 FR-4). Reported after
-                        // the edit so the new buffer is already in place.
-                        reportSelection(value)
-                    }
-                },
+                state = field.state,
+                inputTransformation = field.inputTransformation,
                 modifier = Modifier
                     .fillMaxSize()
-                    // FR-E11 (T-139): the document scrolls; the Box caps the
-                    // height and padding stays inside the scrollable content.
-                    .verticalScroll(scrollState)
                     // S-048 FR-2 (T-280): truncate-lines — поле меряется без
-                    // ограничения ширины и раскладывает строку одной линией
-                    // (у BasicTextField нет softWrap); контент шире экрана,
-                    // отсюда горизонтальный скролл. Порядок: вертикальный
-                    // снаружи, горизонтальный внутри (прецедент ClocktableScreen).
+                    // ограничения ширины и раскладывает строку одной линией;
+                    // контент шире экрана, отсюда горизонтальный скролл. Он
+                    // снаружи, вертикальный скролл поля — внутри (порядок
+                    // прежний: внешний горизонтальный, внутренний
+                    // вертикальный; прецедент ClocktableScreen).
                     .then(
                         if (truncateLinesEnabled) {
                             Modifier.horizontalScroll(hScrollState)
@@ -3568,222 +3496,199 @@ private fun EditorContent(
                             Modifier
                         },
                     )
-                    .padding(
-                        start = EditorContentPadding,
-                        top = EditorContentPadding,
-                        end = EditorContentPadding,
-                        // T-262: нижний отступ под панель поиска (обычно 16 dp).
-                        bottom = EditorContentPadding + findBottomPad,
-                    )
-                    // S-047 FR-5 (T-269): курсор-блок рисуется ПОД содержимым
-                    // поля в координатах текста (скроллится вместе с ним);
-                    // кламп offset — прецедент T-235 (getBoundingBox требует
-                    // offset < length). При OFF слой не рисует ничего.
-                    .drawWithContent {
-                        if (blockCursorEnabled) {
-                            val textLayout = layout
-                            val fieldText = fieldValue.text
-                            // T-280: layout может отстать от текста на кадр
-                            // (ввод меняет fieldValue до публикации нового
-                            // TextLayoutResult). getBoundingBox требует
-                            // offset < длины layout-текста — на устаревшем
-                            // layout блок просто не рисуем (один кадр).
-                            if (textLayout != null &&
-                                textLayout.layoutInput.text.length == fieldText.length
-                            ) {
-                                val offset =
-                                    fieldValue.selection.start.coerceIn(0, fieldText.length)
-                                val minWidth = 2.dp.toPx()
-                                val box = if (fieldText.isEmpty()) {
-                                    val height = if (lineHeightPx > 0f) {
-                                        lineHeightPx
-                                    } else {
-                                        textLayout.getLineBottom(0)
-                                    }
-                                    Rect(0f, 0f, minWidth, height)
-                                } else {
-                                    val boxOffset = offset.coerceAtMost(fieldText.length - 1)
-                                    val charBox = textLayout.getBoundingBox(boxOffset)
-                                    val left = if (offset > boxOffset) charBox.right else charBox.left
-                                    // Позиция `\n` (конец строки, пустая строка) даёт
-                                    // нулевую ширину: Emacs рисует блок полной шириной
-                                    // ячейки — берём advance ближайшего не-`\n` символа.
-                                    val advance = cellAdvance(textLayout, fieldText, boxOffset)
-                                    Rect(
-                                        left = left,
-                                        top = charBox.top,
-                                        right = left + maxOf(advance, minWidth),
-                                        bottom = charBox.bottom,
-                                    )
-                                }
-                                drawRoundRect(
-                                    color = blockCursorColor,
-                                    topLeft = Offset(box.left, box.top),
-                                    size = Size(box.width, box.height),
-                                    cornerRadius = CornerRadius(2.dp.toPx()),
-                                )
-                            }
-                        }
-                        // S-064 FR-5 (T-364): fake-курсоры и их регионы — спаны
-                        // в координатах поля (абсолютные → локальные, маппинг
-                        // T-157/T-158); курсоры вне edit-window/narrowing не
-                        // рисуются (правки их достигают — fan-out VM).
-                        if (mcActive) {
-                            val tl = layout
-                            val ft = fieldValue.text
-                            if (tl != null && tl.layoutInput.text.length == ft.length) {
-                                val origin = fieldOrigin()
-                                mcUi.cursors.forEach { cursor ->
-                                    // Регион fake-курсора — цвет выделения поля.
-                                    if (cursor.mark != null && ft.isNotEmpty()) {
-                                        val s = cursor.regionStart - origin
-                                        val e = cursor.regionEnd - origin
-                                        if (e > 0 && s < ft.length && e > s) {
-                                            val from = s.coerceIn(0, ft.length)
-                                            val to = e.coerceIn(0, ft.length)
-                                            if (to > from) {
-                                                val firstLine = tl.getLineForOffset(from.coerceAtMost(ft.length - 1))
-                                                val lastLine = tl.getLineForOffset((to - 1).coerceAtMost(ft.length - 1))
-                                                for (line in firstLine..lastLine) {
-                                                    val segStart = maxOf(from, tl.getLineStart(line))
-                                                    val segEnd = minOf(to, tl.getLineEnd(line, visibleEnd = false))
-                                                    if (segEnd > segStart) {
-                                                        val left = tl.getHorizontalPosition(segStart, true)
-                                                        val right = tl.getHorizontalPosition(segEnd, true)
-                                                        drawRect(
-                                                            color = mcRegionColor,
-                                                            topLeft = Offset(left, tl.getLineTop(line)),
-                                                            size = Size(
-                                                                right - left,
-                                                                tl.getLineBottom(line) - tl.getLineTop(line),
-                                                            ),
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    // Курсор — блок цвета master (FR-5).
-                                    val local = cursor.point - origin
-                                    if (local in 0..ft.length) {
-                                        val minWidth = 2.dp.toPx()
-                                        val box = if (ft.isEmpty()) {
-                                            val height = if (lineHeightPx > 0f) {
-                                                lineHeightPx
-                                            } else {
-                                                tl.getLineBottom(0)
-                                            }
-                                            Rect(0f, 0f, minWidth, height)
-                                        } else {
-                                            val boxOffset = local.coerceAtMost(ft.length - 1)
-                                            val charBox = tl.getBoundingBox(boxOffset)
-                                            val left = if (local > boxOffset) charBox.right else charBox.left
-                                            val advance = cellAdvance(tl, ft, boxOffset)
-                                            Rect(
-                                                left = left,
-                                                top = charBox.top,
-                                                right = left + maxOf(advance, minWidth),
-                                                bottom = charBox.bottom,
-                                            )
-                                        }
-                                        drawRoundRect(
-                                            color = blockCursorColor,
-                                            topLeft = Offset(box.left, box.top),
-                                            size = Size(box.width, box.height),
-                                            cornerRadius = CornerRadius(2.dp.toPx()),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        drawContent()
-                    }
-                    // Observe gestures in the Initial pass without consuming them:
-                    // the text field still moves the cursor. A tap on a planning
-                    // line opens the date picker (S-024 FR-D1).
-                    .pointerInput(Unit) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(
-                                requireUnconsumed = false,
-                                pass = PointerEventPass.Initial,
-                            )
-                            // T-372: тач на поле — намерение пользователя (тап/
-                            // тач-выделение), не эхо IME. Очередь эхо (T-371 D-C)
-                            // чистится: пользовательская выборка, совпавшая с
-                            // недавней программной (mark-регион/курсор), не должна
-                            // поглощаться — иначе mark не снимается и поле откатывает
-                            // тач-регион. Программные записи (issueFieldSelection/
-                            // синк-эффекты) наполняют очередь заново — эхо после
-                            // потреблённых коммитов снова под guard'ом.
-                            imeEchoSelections.clear()
-                            val up = waitForUpOrCancellation(pass = PointerEventPass.Initial) ?: return@awaitEachGesture
-                            val drag = up.position - down.position
-                            if (drag.getDistance() > viewConfiguration.touchSlop) {
-                                return@awaitEachGesture
-                            }
-                            // T-372 (S-059 FR-2): тап/long-press — пользовательская
-                            // выборка, mark снимается. Обычно это делает
-                            // onValueChange→reportSelection, но Compose НЕ стреляет
-                            // onValueChange при неизменившемся диапазоне (long-press
-                            // слова, уже выделенного mark-регионом) — снимаем на жесте.
-                            // Скролл/fling (drag > slop) mark не трогает.
-                            onClearMark()
-                            val textLayout = layout ?: return@awaitEachGesture
-                            val current = fieldValue.text
-                            val offset = textLayout.getOffsetForPosition(up.position)
-                                .coerceIn(0, current.length)
-                            val lineIndex = textLayout.getLineForOffset(offset)
-                            val lineStart = textLayout.getLineStart(lineIndex)
-                            val lineEnd = textLayout.getLineEnd(lineIndex, visibleEnd = false)
-                            val lineText = current.substring(lineStart, lineEnd)
-                            val target = PlanningDate.nearest(
-                                PlanningDate.find(lineText),
-                                offset - lineStart,
-                            ) ?: return@awaitEachGesture
-                            // Only trigger DatePicker when the tap is on the
-                            // timestamp itself, not on the keyword (SCHEDULED: /
-                            // DEADLINE:). A tap on the keyword area places the
-                            // cursor for text editing, while a tap on the
-                            // timestamp opens the date picker (S-024 FR-D1).
-                            val tsStart = target.timestampStart
-                            if (tsStart != null && offset - lineStart < tsStart) {
-                                return@awaitEachGesture
-                            }
-                            pendingDatePick = PendingDatePick(
-                                lineStart = lineStart,
-                                lineEndExclusive = lineEnd,
-                                lineText = lineText,
-                                target = target,
-                                window = fieldValueWindow,
-                            )
-                        }
-                    }
                     .testTag("editor-text")
+                    // T-387: внутренний скролл поля не публикует свой диапазон
+                    // в semantics. Без него узел не «scrollable» для
+                    // TalkBack/autofill (жесты прокрутки, действия
+                    // ScrollForward/Backward), и его читают тесты геометрии.
+                    .semantics {
+                        verticalScrollAxisRange = ScrollAxisRange(
+                            value = { scrollState.value.toFloat() },
+                            maxValue = { scrollState.maxValue.toFloat() },
+                        )
+                    }
                     .onFocusChanged { editorFieldFocused = it.isFocused },
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
                     fontFamily = AppMono,
                     color = MaterialTheme.colorScheme.onSurface,
                 ),
-                // S-048 FR-2 (T-280): перенос отключается самим
-                // `horizontalScroll` выше — поле меряется без ограничения
-                // ширины и раскладывает строку одной линией; у BasicTextField
-                // параметра `softWrap` нет. OFF — прежняя ширина экрана.
                 // S-047 FR-5 (T-269): при блоке тонкая палочка скрыта.
+                // T-387: `Color.Unspecified` выключает и курсор, и доводку
+                // каретки до видимости, которую делает само поле при каждой
+                // смене текста или выборки, — пока действие идёт по вьюпорту
+                // (`caretFollowSuspended`), а не по каретке.
                 cursorBrush = SolidColor(
-                    if (blockCursorEnabled) Color.Transparent else MaterialTheme.colorScheme.primary,
+                    when {
+                        caretFollowSuspended -> Color.Unspecified
+                        blockCursorEnabled -> Color.Transparent
+                        else -> MaterialTheme.colorScheme.primary
+                    },
                 ),
-                // S-030 FR-C1 (T-170): faces only — identity offsets, same text.
-                // S-043 FR-5 (T-254): find-подсветка ПОВЕРХ faces (тот же identity).
+                // S-030 FR-C1 (T-170): faces only — те же символы со стилями.
+                // S-043 FR-5 (T-254): подсветка find ПОВЕРХ faces.
                 // S-044 FR-R1 (T-256): текущий матч replace — тем же слоем.
-                visualTransformation = editorVisualTransformation,
+                outputTransformation = editorOutputTransformation,
+                scrollState = scrollState,
+                decorator = { innerTextField ->
+                    // T-387: отступы поля статичны — скроллится только текст
+                    // внутри; координаты этого Box и есть координаты вьюпорта.
+                    Box(
+                        modifier = Modifier
+                            .padding(
+                                start = EditorContentPadding,
+                                top = EditorContentPadding,
+                                end = EditorContentPadding,
+                            )
+                            // S-047 FR-5 (T-269): курсор-блок рисуется ПОД
+                            // содержимым поля в координатах текста; текст
+                            // скроллится внутри этого Box, поэтому позиция
+                            // курсора сдвигается на скролл, а рисование
+                            // обрезано по вьюпорту. Кламп offset — прецедент
+                            // T-235 (getBoundingBox требует offset < length).
+                            .drawWithContent {
+                                val textLayout = layout
+                                val text = textLayout?.layoutInput?.text?.text
+                                if (textLayout != null && text != null &&
+                                    textLayout.lineCount > 0 && text.length == field.textLength
+                                ) {
+                                    val top = -scrollState.value.toFloat()
+                                    val minWidth = 2.dp.toPx()
+                                    clipRect(0f, 0f, size.width, size.height) {
+                                        if (blockCursorEnabled) {
+                                            val offset = field.selection.start.coerceIn(0, text.length)
+                                            val box = blockCursorRect(textLayout, text, offset, lineHeightPx, minWidth)
+                                            drawBlockCursor(box, top, blockCursorColor)
+                                        }
+                                        // S-064 FR-5 (T-364): fake-курсоры и их
+                                        // регионы — спаны в координатах поля
+                                        // (абсолютные → локальные); курсоры вне
+                                        // edit-window/narrowing не рисуются
+                                        // (правки их достигают — fan-out VM).
+                                        if (mcActive) {
+                                            val origin = field.origin
+                                            mcUi.cursors.forEach { cursor ->
+                                                // Регион fake-курсора — цвет выделения поля.
+                                                if (cursor.mark != null && text.isNotEmpty()) {
+                                                    val s = cursor.regionStart - origin
+                                                    val e = cursor.regionEnd - origin
+                                                    if (e > 0 && s < text.length && e > s) {
+                                                        val from = s.coerceIn(0, text.length)
+                                                        val to = e.coerceIn(0, text.length)
+                                                        if (to > from) {
+                                                            val firstLine = textLayout.getLineForOffset(from.coerceAtMost(text.length - 1))
+                                                            val lastLine = textLayout.getLineForOffset((to - 1).coerceAtMost(text.length - 1))
+                                                            for (line in firstLine..lastLine) {
+                                                                val segStart = maxOf(from, textLayout.getLineStart(line))
+                                                                val segEnd = minOf(to, textLayout.getLineEnd(line, visibleEnd = false))
+                                                                if (segEnd > segStart) {
+                                                                    val left = textLayout.getHorizontalPosition(segStart, true)
+                                                                    val right = textLayout.getHorizontalPosition(segEnd, true)
+                                                                    drawRect(
+                                                                        color = mcRegionColor,
+                                                                        topLeft = Offset(left, textLayout.getLineTop(line) + top),
+                                                                        size = Size(
+                                                                            right - left,
+                                                                            textLayout.getLineBottom(line) - textLayout.getLineTop(line),
+                                                                        ),
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                // Курсор — блок цвета master (FR-5).
+                                                val local = cursor.point - origin
+                                                if (local in 0..text.length) {
+                                                    val box = blockCursorRect(textLayout, text, local, lineHeightPx, minWidth)
+                                                    drawBlockCursor(box, top, blockCursorColor)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                drawContent()
+                            }
+                            // Observe gestures in the Initial pass without consuming them:
+                            // the text field still moves the cursor. A tap on a planning
+                            // line opens the date picker (S-024 FR-D1).
+                            .pointerInput(Unit) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(
+                                        requireUnconsumed = false,
+                                        pass = PointerEventPass.Initial,
+                                    )
+                                    // T-372: тач на поле — намерение пользователя (тап/
+                                    // тач-выделение), не эхо IME. Память эхо
+                                    // адаптера чистится: пользовательская выборка,
+                                    // совпавшая с недавней программной
+                                    // (mark-регион/курсор), не должна поглощаться —
+                                    // иначе mark не снимается и поле откатывает
+                                    // тач-регион. Программные записи адаптера
+                                    // наполняют её заново — эхо после
+                                    // потреблённых коммитов снова под guard'ом.
+                                    field.forgetEchoes()
+                                    val up = waitForUpOrCancellation(pass = PointerEventPass.Initial) ?: return@awaitEachGesture
+                                    val drag = up.position - down.position
+                                    if (drag.getDistance() > viewConfiguration.touchSlop) {
+                                        return@awaitEachGesture
+                                    }
+                                    // T-372 (S-059 FR-2): тап/long-press — пользовательская
+                                    // выборка, mark снимается. Обычно это делает
+                                    // наблюдение поля → onSelectionChanged, но Compose НЕ
+                                    // меняет выборку при неизменившемся диапазоне (long-press
+                                    // слова, уже выделенного mark-регионом) — снимаем на жесте.
+                                    // Скролл/fling (drag > slop) mark не трогает.
+                                    onClearMark()
+                                    val textLayout = layout ?: return@awaitEachGesture
+                                    val current = field.text
+                                    // T-387: касание — в координатах вьюпорта, текст
+                                    // поля скроллится внутри него.
+                                    val offset = textLayout.getOffsetForPosition(
+                                        Offset(up.position.x, up.position.y + scrollState.value),
+                                    ).coerceIn(0, current.length)
+                                    val lineIndex = textLayout.getLineForOffset(offset)
+                                    val lineStart = textLayout.getLineStart(lineIndex)
+                                    val lineEnd = textLayout.getLineEnd(lineIndex, visibleEnd = false)
+                                    val lineText = current.substring(lineStart, lineEnd)
+                                    val target = PlanningDate.nearest(
+                                        PlanningDate.find(lineText),
+                                        offset - lineStart,
+                                    ) ?: return@awaitEachGesture
+                                    // Only trigger DatePicker when the tap is on the
+                                    // timestamp itself, not on the keyword (SCHEDULED: /
+                                    // DEADLINE:). A tap on the keyword area places the
+                                    // cursor for text editing, while a tap on the
+                                    // timestamp opens the date picker (S-024 FR-D1).
+                                    val tsStart = target.timestampStart
+                                    if (tsStart != null && offset - lineStart < tsStart) {
+                                        return@awaitEachGesture
+                                    }
+                                    pendingDatePick = PendingDatePick(
+                                        lineStart = lineStart,
+                                        lineEndExclusive = lineEnd,
+                                        lineText = lineText,
+                                        target = target,
+                                        origin = field.origin,
+                                    )
+                                }
+                            },
+                    ) {
+                        innerTextField()
+                    }
+                },
+                // T-387: the layout is published while the text is laid out, so
+                // it is always the layout of the text the field holds (the
+                // former one-frame lag of T-335 is gone).
                 onTextLayout = { result ->
-                    layout = result
-                    if (result.lineCount > 0) {
-                        val height = result.getLineBottom(0) - result.getLineTop(0)
+                    val textLayout = result()
+                    layout = textLayout
+                    if (textLayout != null && textLayout.lineCount > 0) {
+                        val height = textLayout.getLineBottom(0) - textLayout.getLineTop(0)
                         if (height > 0f) lineHeightPx = height
                     }
                 },
             )
+
             // FR-E1: FAB вне поля ввода — вертикальный скролл и ввод не
             // ломает; видна всегда в Loaded (Loading/Error не рендерят
             // EditorContent). Диалоги рисуются поверх неё.
@@ -3921,12 +3826,14 @@ private fun EditorContent(
             pending = pending,
             onDismiss = { pendingDatePick = null },
             onDateSelected = { newDate ->
-                val current = fieldValue.text
-                // The buffer/window may have changed while the dialog was open;
-                // only rewrite the line when it is still exactly what was
-                // tapped in the same window (a shifted window invalidates the
-                // local offsets).
-                if (pending.window == fieldValueWindow &&
+                // The buffer, the window or a composition may have changed
+                // while the dialog was open; only rewrite the line when it is
+                // still exactly what was tapped in the same visible range (a
+                // shifted window invalidates the local offsets).
+                field.finishComposition()
+                val current = field.text
+                val origin = field.origin
+                if (pending.origin == origin &&
                     pending.lineEndExclusive <= current.length &&
                     current.substring(pending.lineStart, pending.lineEndExclusive) ==
                     pending.lineText
@@ -3936,17 +3843,17 @@ private fun EditorContent(
                         pending.target,
                         newDate,
                     )
-                    val newText = current.replaceRange(
-                        pending.lineStart,
-                        pending.lineEndExclusive,
-                        newLine,
+                    // One edit of the line through the buffer (T-387), as a
+                    // keystroke: one undo step, the caret after the date.
+                    val start = origin + pending.lineStart
+                    field.editSource(
+                        EditorBuffer.RangeEdit(
+                            start,
+                            origin + pending.lineEndExclusive,
+                            newLine,
+                        ),
+                        ProjectionSelection.point(origin + pending.lineStart + newLine.length),
                     )
-                    fieldValue = TextFieldValue(
-                        newText,
-                        TextRange(pending.lineStart + newLine.length),
-                    )
-                    submitText(newText)
-                    reportSelection()
                 }
                 AppLog.event(
                     "ui.editor.date_picker",
@@ -4030,24 +3937,78 @@ private fun LargeFileWarningDialog(
 }
 
 /**
- * Whether the windowed editor may apply an external sync now (T-158).
- *
- * External sync = rewriting `TextFieldValue` after a window shift / selection
- * restore / undo, plus the matching counter-scroll correction. It must be
- * deferred while the IME is composing (`TextFieldValue.composition != null`):
- * replacing the field state cancels the composing text (ADR-0020 §4, risk
- * T-155 §8.1). Pure decision so it is unit-testable without an emulator.
- *
- * @param composing `true` while a composition is active
- * @param hasExternalWork there is sync work pending (new text, selection, window shift)
+ * Ячейка курсора-блока (S-047 FR-5, T-269) в КООРДИНАТАХ ТЕКСТА — тот же
+ * расчёт для курсора master и для fake-курсоров mc (S-064 FR-5). Позиция
+ * `\n` (конец строки, пустая строка) даёт нулевую ширину: Emacs рисует блок
+ * полной шириной ячейки — берётся advance ближайшего не-`\n` символа
+ * ([cellAdvance]). [offset] клампится — прецедент T-235 (getBoundingBox
+ * требует offset < length).
  */
+private fun blockCursorRect(
+    textLayout: TextLayoutResult,
+    text: CharSequence,
+    offset: Int,
+    lineHeightPx: Float,
+    minWidth: Float,
+): Rect {
+    if (text.isEmpty()) {
+        val height = if (lineHeightPx > 0f) lineHeightPx else textLayout.getLineBottom(0)
+        return Rect(0f, 0f, minWidth, height)
+    }
+    val boxOffset = offset.coerceAtMost(text.length - 1)
+    val charBox = textLayout.getBoundingBox(boxOffset)
+    val left = if (offset > boxOffset) charBox.right else charBox.left
+    val advance = cellAdvance(textLayout, text, boxOffset)
+    return Rect(
+        left = left,
+        top = charBox.top,
+        right = left + maxOf(advance, minWidth),
+        bottom = charBox.bottom,
+    )
+}
+
+/** Курсор-блок в [rect] координат текста, сдвинутый на скролл поля ([top] ≤ 0). */
+private fun DrawScope.drawBlockCursor(rect: Rect, top: Float, color: Color) {
+    drawRoundRect(
+        color = color,
+        topLeft = Offset(rect.left, rect.top + top),
+        size = Size(rect.width, rect.height),
+        cornerRadius = CornerRadius(2.dp.toPx()),
+    )
+}
+
+/**
+ * Полуоткрытый абсолютный диапазон `[absoluteStart, absoluteEnd)` как
+ * inclusive-диапазон в координатах поля (подсветка find/replace): `null`,
+ * если диапазон не касается текста; пересекающий начало или конец — обрезан.
+ */
+private fun fieldRange(absoluteStart: Int, absoluteEnd: Int, origin: Int, length: Int): IntRange? {
+    val start = absoluteStart - origin
+    val end = absoluteEnd - origin
+    if (end <= 0 || start >= length) return null
+    return IntRange(start.coerceIn(0, length), (end - 1).coerceIn(0, length))
+}
+
+
+/**
+ * Абсолютный LF-offset первого символа строки [line] (координаты
+ * `editableText`: один `\n` между строками); за последней строкой — конец
+ * документа.
+ */
+private fun lineStartOffset(buffer: EditorBuffer, line: Int): Int {
+    var offset = 0
+    for (index in 0 until line.coerceIn(0, buffer.lineCount)) offset += buffer[index].length + 1
+    return offset
+}
+
+
 /**
  * Ширина ячейки моноширинного текста для курсора-блока (S-047 FR-5, T-269):
  * advance ближайшего к [offset] символа, не являющегося `\n` (у переноса
  * нулевая ширина, в т.ч. на пустых строках и в конце строки). Поиск ограничен
  * ближайшим символом — O(run of newlines), не скан документа.
  */
-private fun cellAdvance(layout: TextLayoutResult, text: String, offset: Int): Float {
+private fun cellAdvance(layout: TextLayoutResult, text: CharSequence, offset: Int): Float {
     var index = offset
     while (index >= 0 && text[index] == '\n') index--
     if (index >= 0) return layout.getBoundingBox(index).width
@@ -4056,6 +4017,19 @@ private fun cellAdvance(layout: TextLayoutResult, text: String, offset: Int): Fl
     return if (index < text.length) layout.getBoundingBox(index).width else 0f
 }
 
+/**
+ * Whether the windowed editor may apply an external sync now (T-158).
+ *
+ * External sync = bringing the field to the owner's ranges after a window
+ * shift / selection restore / undo, plus the matching counter-scroll
+ * correction. It must be deferred while the IME is composing
+ * (`field.composition != null`): rewriting the field cancels the composing
+ * text (ADR-0020 §4, risk T-155 §8.1). Pure decision so it is unit-testable
+ * without an emulator.
+ *
+ * @param composing `true` while a composition is active
+ * @param hasExternalWork there is sync work pending (new text, selection, window shift)
+ */
 internal fun shouldApplyWindowedSync(composing: Boolean, hasExternalWork: Boolean): Boolean =
     hasExternalWork && !composing
 
@@ -4066,7 +4040,16 @@ internal fun shouldApplyWindowedSync(composing: Boolean, hasExternalWork: Boolea
  * position), [estimatedTargetPx] the counter-scroll value actually applied —
  * the correction effect compares the exact new-layout position against it.
  */
-private data class ScrollDelta(val deltaPx: Int)
+/**
+ * T-376: one programmatic scroll of the single executor. [By] is a relative
+ * delta. [CaretIntoView] brings the caret line into the viewport — computed
+ * when its turn comes, after the counter-scrolls queued before it (T-387).
+ */
+private sealed interface ScrollCommand {
+    data class By(val deltaPx: Int) : ScrollCommand
+
+    class CaretIntoView(val offset: Int) : ScrollCommand
+}
 
 private data class ScrollAnchor(
     val absoluteLine: Int,
@@ -4075,16 +4058,21 @@ private data class ScrollAnchor(
 )
 
 /**
- * T-376: atomic (scroll, window, text, layout) sample of the scroll→window
+ * T-376: atomic (scroll, visible ranges, text, layout) sample of the scroll→window
  * collector — all values read in ONE snapshot so the pair can never desync
  * (the T-162 ratchet was a new scroll paired with an old window projection).
  */
 private data class ScrollReportSample(
     val scrollPx: Int,
-    val window: EditorWindow?,
+    /** What the field shows, in source ranges: the window that owns the text. */
+    val visible: List<SourceRange>,
     val text: String,
     val composing: Boolean,
     val layout: TextLayoutResult?,
+    /** The caret: compared with the one the viewport settled with. */
+    val selection: TextRange,
+    /** A window shift is still moving the viewport. */
+    val settling: Boolean,
     val epoch: Int,
 )
 
@@ -4145,8 +4133,12 @@ private data class PendingDatePick(
     val lineEndExclusive: Int,
     val lineText: String,
     val target: PlanningDate.Target,
-    /** Window the local offsets refer to; `null` in whole-file/narrowed mode. */
-    val window: EditorWindow? = null,
+    /**
+     * Absolute offset the local offsets were counted from: the first
+     * character the field showed when the line was tapped (T-387).
+     */
+    val origin: Int,
+
 )
 
 /**

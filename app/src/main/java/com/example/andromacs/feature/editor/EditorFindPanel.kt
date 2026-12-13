@@ -18,13 +18,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.andromacs.R
 import com.example.andromacs.ui.theme.AppMono
@@ -176,46 +170,5 @@ fun EditorFindPanel(
                     .testTag("editor-find-error"),
             )
         }
-    }
-}
-
-/**
- * Paints the editor find matches OVER the org faces without breaking them
- * (S-043 FR-5, T-254; S-030 FR-C1): delegates to the base
- * [OrgHighlightTransformation] (identity offsets, same text), then adds the
- * find/current styles on top of the resulting [AnnotatedString]. The text
- * length and [OffsetMapping] are preserved, so the cursor, selection, tap
- * mapping and window coordinates are untouched (the S-030 invariant).
- *
- * The ranges are FIELD-LOCAL (the text the field currently shows); out-of-range
- * ranges of a stale list are clipped, never thrown (the OrgHighlightTransformation
- * rule). Later `addStyle` spans win over earlier ones on overlap, so the find
- * layer never breaks the faces underneath.
- */
-internal class FindOverlayTransformation(
-    private val base: VisualTransformation,
-    private val findRanges: List<IntRange>,
-    private val currentRange: IntRange?,
-    private val findStyle: SpanStyle,
-    private val currentStyle: SpanStyle,
-) : VisualTransformation {
-
-    override fun filter(text: AnnotatedString): TransformedText {
-        val baseResult = base.filter(text)
-        if (findRanges.isEmpty() && currentRange == null) return baseResult
-        val styled = buildAnnotatedString {
-            append(baseResult.text)
-            for (range in findRanges) {
-                val start = range.first.coerceIn(0, length)
-                val end = (range.last + 1).coerceIn(0, length)
-                if (end > start) addStyle(findStyle, start, end)
-            }
-            if (currentRange != null) {
-                val start = currentRange.first.coerceIn(0, length)
-                val end = (currentRange.last + 1).coerceIn(0, length)
-                if (end > start) addStyle(currentStyle, start, end)
-            }
-        }
-        return TransformedText(styled, baseResult.offsetMapping)
     }
 }

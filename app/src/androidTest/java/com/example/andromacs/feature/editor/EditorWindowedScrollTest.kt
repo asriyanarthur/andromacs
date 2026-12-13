@@ -22,7 +22,9 @@ import org.junit.runner.RunWith
  * T-376 (S-029 chunked-scroll, AC-1): чистое листание оконного редактора
  * сдвигает окно чанками до любого места файла — «преграды» нет, ратчета нет
  * (счётчик `perf.editor.window` ограничен — канарейка T-162), визуальная
- * позиция сохраняется при сдвиге, набор после листания идёт в каретку поля.
+ * позиция сохраняется при сдвиге. Набор после листания: T-387 (ADR-0027
+ * §5–§6) — на клампнутый caret правка отклоняется, окно возвращается к
+ * курсору; тапнутая каретка принимает ввод как прежде.
  * Зона «прогулок» — прогоняется отдельно (R-INSTR).
  */
 @RunWith(AndroidJUnit4::class)
@@ -95,9 +97,20 @@ class EditorWindowedScrollTest : EditorScreenTestBase() {
         val shifts = windowRecords() - baseline
         assertTrue("сдвигов окна $shifts — ожидается 1..50 (ратчет?)", shifts in 1..50)
 
-        // Набор сразу после листания идёт в каретку поля (видимый курсор),
-        // не «размазывается» по файлу (инвариант T-162): маркер ровно один,
-        // каретка сразу за ним (окно могло сдвинуться, дав каретке margin).
+        // T-387 (ADR-0027 §5–§6, AC-4): набор на КЛАМПНУТЫЙ caret не
+        // перенаправляется на край окна и не «размазывается» по файлу — правка
+        // отклоняется (fail-closed, буфер не меняется), окно возвращается к
+        // истинному курсору (reveal). Прежний инвариант T-162 («ровно один
+        // маркер») держится без перенаправления: маркера нет вовсе.
+        composeRule.onNodeWithTag("editor-text").performTextInput("Z")
+        composeRule.waitForIdle()
+        val revealed = fieldGeometry()
+        assertEquals("правка на клампнутом caret не применена", 0, revealed.text.count { it == 'Z' })
+        assertTrue("окно вернулось к курсору: ${revealed.text.take(40)}", revealed.text.contains("* line 0 "))
+        assertEquals("курсор там, где был до листания", 0, revealed.selection.start)
+
+        // Повторный ввод идёт в ВИДИМЫЙ курсор: маркер ровно один, каретка
+        // сразу за ним.
         composeRule.onNodeWithTag("editor-text").performTextInput("Z")
         composeRule.waitForIdle()
         val typed = fieldGeometry()

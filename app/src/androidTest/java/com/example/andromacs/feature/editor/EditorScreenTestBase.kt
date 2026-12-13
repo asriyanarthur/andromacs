@@ -11,6 +11,7 @@ import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.TextRange
 import androidx.test.espresso.Espresso
@@ -164,6 +165,19 @@ abstract class EditorScreenTestBase {
             AndroidKeyEvent.KEYCODE_COMMA,
             AndroidKeyEvent.META_ALT_ON or AndroidKeyEvent.META_SHIFT_ON,
         )
+    }
+
+    /**
+     * T-387: позиция в ТЕКСТЕ поля (координаты `TextLayoutResult`) как
+     * позиция касания в узле `editor-text`. Узел покрывает и отступы
+     * `decorator`, а текст скроллится внутри него; до T-387 тег стоял внутри
+     * отступов, и координаты совпадали.
+     */
+    protected fun fieldTouchPosition(textPosition: Offset): Offset {
+        val node = composeRule.onNodeWithTag("editor-text").fetchSemanticsNode()
+        val scroll = node.config[SemanticsProperties.VerticalScrollAxisRange].value()
+        val padding = with(composeRule.density) { EditorContentPadding.toPx() }
+        return Offset(textPosition.x + padding, textPosition.y + padding - scroll)
     }
 
     /** Текущий layout поля, прокрутка и высота видимой области. */

@@ -62,7 +62,9 @@ class StateVisibleProjectionAdapterTest {
         }
 
         override fun onSelectionChanged(start: Int, end: Int) {
-            reported += ProjectionSelection(start, end)
+            // As the view model's host: the owner holds what the field reports.
+            selection = ProjectionSelection(start, end)
+            reported += selection
         }
     }
 
@@ -269,6 +271,8 @@ class StateVisibleProjectionAdapterTest {
     fun `a typed edit after a clamped caret is revealed first and dropped`() {
         val host = FakeHost("ab\ncd\nef\n")
         val adapter = StateVisibleProjectionAdapter(host, "buf", listOf(SourceRange(0, 3)), point(1))
+        // The owner holds the caret the field opened with.
+        host.selection = point(1)
         // The window moves away from the caret: it is clamped to the window edge.
         host.window = listOf(SourceRange(3, 6))
         adapter.syncVm()
@@ -279,10 +283,44 @@ class StateVisibleProjectionAdapterTest {
         assertEquals(listOf(point(3)), host.revealed)
         assertTrue(host.applied.isEmpty())
         assertEquals(1, adapter.revealRejectCount)
+        // The canonical selection was retained (ADR-0027 §6): the reveal
+        // shows the caret where it was before the window moved, not the edge
+        // it was clamped to.
         assertEquals("ab\ncd\nef\n", adapter.text)
-        // The retry edits the visible text.
+        assertEquals(TextRange(1), adapter.selection)
+        assertEquals(point(1), adapter.absoluteSelection)
+        assertFalse(adapter.caretClamped)
+        // The retry edits the visible text, at that caret.
         assertTrue(adapter.type("X"))
-        assertEquals(listOf(EditorBuffer.RangeEdit(3, 3, "X")), host.applied)
+        assertEquals(listOf(EditorBuffer.RangeEdit(1, 1, "X")), host.applied)
+    }
+
+    @Test
+    fun `a window that comes back over a clamped caret shows the caret, not the edge it was clamped to`() {
+        val host = FakeHost("ab\ncd\nef\n")
+        val adapter = StateVisibleProjectionAdapter(host, "buf", listOf(SourceRange(0, 3)), point(1))
+        host.selection = point(1)
+        // The caret at 1 is hidden twice: the canonical selection stays the
+        // boundary nearest to it, never drifts to the far edge of a window.
+        host.window = listOf(SourceRange(3, 6))
+        adapter.syncVm()
+        assertEquals(point(3), adapter.absoluteSelection)
+        host.window = listOf(SourceRange(6, 9))
+        adapter.syncVm()
+        assertEquals(point(6), adapter.absoluteSelection)
+        assertTrue(adapter.caretClamped)
+        host.window = listOf(SourceRange(3, 6))
+        adapter.syncVm()
+        assertEquals("cd\n", adapter.text)
+        assertEquals(point(3), adapter.absoluteSelection)
+        // Back over the caret: it is the caret again.
+        host.window = listOf(SourceRange(0, 3))
+        adapter.syncVm()
+        assertEquals("ab\n", adapter.text)
+        assertEquals(TextRange(1), adapter.selection)
+        assertEquals(point(1), adapter.absoluteSelection)
+        assertFalse(adapter.caretClamped)
+        assertTrue(host.applied.isEmpty())
     }
 
     // --- multiple cursors ---------------------------------------------------

@@ -27,26 +27,27 @@ import org.junit.runner.RunWith
  *  - D-B: whole-file/narrowed reportSelection молчал — выборка не доходила
  *    до VM, mark переживал тач, mc-master не двигался (FR-6).
  * Тач — longClick/click по геометрии layout (прецедент EditorFindReplaceTest);
- * контент мал, scroll=0 — координаты layout совпадают с координатами поля.
+ * контент мал, scroll=0; координаты layout → координаты узла поля через
+ * `fieldTouchPosition` (T-387).
  */
 @RunWith(AndroidJUnit4::class)
 class EditorTouchSelectionTest : EditorScreenTestBase() {
 
-    /** Центр bounding-box символа в координатах поля (scroll=0). */
-    private fun charCenter(offset: Int): Offset {
-        val node = composeRule.onNodeWithTag("editor-text").fetchSemanticsNode()
-        val layouts = mutableListOf<TextLayoutResult>()
-        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-        return layouts.first().getBoundingBox(offset).center
-    }
+    /** Центр bounding-box символа; контент мал, scroll=0. */
+    private fun charCenter(offset: Int): Offset =
+        fieldTouchPosition(fieldLayout().getBoundingBox(offset).center)
 
     /** Левый край символа — тап сюда ставит курсор РОВНО в [offset] (не offset+1). */
     private fun charLeftEdge(offset: Int): Offset {
+        val box = fieldLayout().getBoundingBox(offset)
+        return fieldTouchPosition(Offset(box.left + 1f, box.center.y))
+    }
+
+    private fun fieldLayout(): TextLayoutResult {
         val node = composeRule.onNodeWithTag("editor-text").fetchSemanticsNode()
         val layouts = mutableListOf<TextLayoutResult>()
         node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-        val box = layouts.first().getBoundingBox(offset)
-        return Offset(box.left + 1f, box.center.y)
+        return layouts.first()
     }
 
     private fun longClickWord(wordOffset: Int) {

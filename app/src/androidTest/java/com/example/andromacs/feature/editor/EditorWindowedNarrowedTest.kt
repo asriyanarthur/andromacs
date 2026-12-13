@@ -90,11 +90,24 @@ class EditorWindowedNarrowedTest : EditorScreenTestBase() {
      * пока org-подсветка жива, их десятки (головы/TODO); смерть подсветки —
      * число падает к нулю.
      */
+    /**
+     * T-387: читается на UI-потоке. Действие `GetTextLayoutResult` State-поля
+     * читает snapshot-состояние через наблюдателя узла; из `waitUntil` оно
+     * вызывается с потока теста — параллельно с кадрами main это
+     * «multithreaded access to SnapshotStateObserver» и «DepthSortedSet.add
+     * called on an unattached node» в measure поля.
+     */
     private fun spanStylesCount(): Int {
+        // Узел ищется в потоке теста (синхронизация с main запрещена из main).
         val node = composeRule.onNodeWithTag("editor-text").fetchSemanticsNode()
-        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-        return layouts.firstOrNull()?.layoutInput?.text?.spanStyles?.size ?: 0
+        val action = node.config[SemanticsActions.GetTextLayoutResult].action ?: return 0
+        var count = 0
+        composeRule.runOnUiThread {
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            action(layouts)
+            count = layouts.firstOrNull()?.layoutInput?.text?.spanStyles?.size ?: 0
+        }
+        return count
     }
 
     @Test

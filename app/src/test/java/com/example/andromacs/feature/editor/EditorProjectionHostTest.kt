@@ -1,5 +1,6 @@
 package com.example.andromacs.feature.editor
 
+import androidx.compose.ui.text.TextRange
 import com.example.andromacs.core.editor.EditorBuffer
 import com.example.andromacs.core.editor.ProjectionSelection
 import com.example.andromacs.core.editor.ProjectedValue
@@ -239,6 +240,9 @@ class EditorProjectionHostTest {
         // The user puts the caret on line 10, then scrolls far below it.
         val caret = viewModel.lineStart(10)
         viewModel.onSelectionChanged(caret, caret)
+        // A region is active: only an applied edit or a selection the user
+        // chose ends it — never a command that was refused.
+        assertTrue(viewModel.setMark(caret))
         adapter.syncVm(point(caret))
         viewModel.onWindowScrolledToLine(first.startLine + 600)
         val shifted = requireNotNull(viewModel.windowState.value.window)
@@ -255,8 +259,14 @@ class EditorProjectionHostTest {
         assertEquals(1, adapter.revealRejectCount)
         val revealed = requireNotNull(viewModel.windowState.value.window)
         assertTrue(revealed.startLine <= 10 && 10 < revealed.endExclusive)
+        // Nothing is reported for a refused command: the region survives...
+        assertEquals(caret, viewModel.markState.value.mark)
+        // ...and the caret is where it was before the window moved — the
+        // canonical selection was retained —, not the edge it was clamped to.
+        assertEquals(point(caret), adapter.absoluteSelection)
         adapter.syncVm()
         assertEquals(viewModel.windowText(), adapter.text)
+        assertEquals(TextRange(caret - viewModel.lineStart(revealed.startLine)), adapter.selection)
         assertFalse(viewModel.isDirty)
     }
 
