@@ -467,6 +467,15 @@
       в следующие флоу (п.37) — флоу, фильтрующий drawer, ОБЯЗАН очистить
       фильтр в конце (паттерн самоочистки 30b: drawer-filter → eraseText N →
       закрыть drawer); без этого следующий флоу подсети не найдёт свой файл.
+    - Повтор T-387 (2026-12-13): полный Maestro, 101/111 оба упали на
+      `scrollUntilVisible demo.org DOWN`; снимки/иерархии показали drawer с
+      первой строкой `id-source.org`, файлы на устройстве целы. R-RERUN
+      `00,101,111` без изменения assertions — 3/3 PASS
+      (`build/T-387-review2-maestro-rerun-101-111.log`). Позже тот же класс дал 88
+      и 30a; `00,30a` — 2/2 PASS. Это ≥3 повторения, поэтому заведён follow-up
+      [T-392](tasks/T-392-maestro-drawer-file-lookup.md) на устранение причины во
+      всех drawer-флоу. Не продукт; до T-392 применять фильтр/двусторонний скролл
+      из этого пункта либо R-RERUN с 00 и исходными assertions.
 44. **visual-sanity.sh сразу после Maestro-прогона: «Устройство не отвечает»**
     (T-378, 2026-12-11, 3/3 повторений). Первый запуск после завершения
     run.sh падает на проверке отклика устройства; adb devices при этом
@@ -534,3 +543,19 @@
       чтобы поле отключается до Activity teardown. Это закрыло и main-only репродьюсер
       `composingText… → fling`, а расширенный набор projection+IME+narrowed+windowed
       прошёл 34/34. Ни один тест не удалён и не ослаблен.
+49. **Off-main публикация подсветки → Compose measure/SnapshotStateObserver race**
+    (T-387, полный connected 2026-12-13): `performMeasureAndLayout called during
+    measure layout` в windowed/fling и `Detected multithreaded access…` в narrowed —
+    два проявления одного механизма. После `withContext(Dispatchers.Default)`
+    continuation highlight `LaunchedEffect` на unconfined test dispatcher мог
+    продолжиться на worker; запись `readyHighlight` будила следующий measure уже
+    вне Main. Доказательства: `build/connected-shard/20261213-175834/` и
+    `…/20261213-182920/shard0-narrowed.log`; temporary check непосредственно перед
+    публикацией дал точный RED `highlight publication thread=DefaultDispatcher-worker-*`
+    на обоих narrowed (`build/T-387-review2-highlight-thread-negative-control.log`).
+    - **Production fix:** тело highlight effect, включая публикацию, выполняется в
+      `withContext(Dispatchers.Main.immediate)`; только scanner остаётся на Default.
+      Это не test retry/process-обход. Narrowed 2/2 и fling 1/1 с исходными assertions
+      зелёные (`build/T-387-review2-highlight-main-green.log`,
+      `…-highlight-main-fling-green.log`). Попытки wall-clock polling и дополнительной
+      process isolation были отвергнуты как нерешающие поток писателя.

@@ -17,6 +17,22 @@
 
 ### T-387 — интеграция State-проекции (M87, в работе)
 
+- **T-387 ревью 1 — same-frame команды и leak oracle:** (1) Очередь только
+  consumed actions недостаточна: следующий candidate нельзя классифицировать до
+  исполнения предыдущей команды, поэтому в FIFO попадают и ещё не классифицированные
+  candidates. `beginBatchEdit` для репродьюсера не подходит — Compose схлопывает
+  RET+текст в один неоднозначный candidate; подавать отдельные public commands в
+  одном UI-task. (2) Постоянная утечка large-буфера не видна в paired deltas:
+  прошлая утечка уже входит в обе стороны следующей пары. Нужен абсолютный settled
+  large-side slope на каждом stage; вычитание baseline slope может погасить реальную
+  утечку шумом. PSS содержит большой native/driver drift, поэтому его absolute slope
+  — диагностика, а решение остаётся за paired median/reproducible assertions;
+  mutation «один retained large editor на цикл» обязателен. (3) В Compose unconfined
+  test dispatcher `withContext(Dispatchers.Default)` может продолжить LaunchedEffect
+  на scanner worker; последующая запись Snapshot state будит measure вне Main.
+  Публикацию оборачивать в `Dispatchers.Main.immediate`, оставляя только вычисление
+  на Default. Temporary Looper-check перед записью даёт детерминированный RED и
+  отличает писателя от позднего Espresso/LayoutNode crash.
 - **T-387 итерация 4 — запускаемый Bash не редактировать:** Bash читает длинный
   скрипт инкрементально; in-place правка `connected-shard.sh` во время ожидания
   `wait` сдвинула байтовую позицию и после фактического конца обоих шардов дала

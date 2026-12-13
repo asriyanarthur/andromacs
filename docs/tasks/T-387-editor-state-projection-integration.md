@@ -297,6 +297,42 @@ handoff-коммитом. Feature-toggle нет: поле переключает
      существующий allocation guard `isDirty` сохранён.
 4. **Гейт**: `check.sh`, visual light/dark, R-REVIEW-IND, деплой, документы.
 
+## Формы классов независимого ревью, круг 1
+
+Исходные находки: [круг 1 — 0 blocker / 4 major / 1 minor](../reviews/T-387-state-projection-review-round1.md).
+До повторного PASS закрываются все формы, не только primary-репродьюсеры:
+
+- **M-1, same-frame FIFO:** consumed RET → ordinary commit (выход из MC до одной
+  правки master); RET → RET (после выхода второй newline обычный); ordinary →
+  consumed RET (fan-out до выхода); consumed prefix → consumed prefix-command
+  (второй разрешается только после первого); два consumed действия не
+  перезаписываются. Классификатор и диспетчер читают live MC/keymap, не Compose
+  snapshot до первого действия. Каждая instrumented-форма — один UI-task без
+  `beginBatchEdit` (batch схлопывает команды); exact source/MC/undo либо JVM FIFO
+  oracle. Отложенный candidate классифицируется заново после предыдущего действия.
+- **M-2, deferred visibility × explicit selection:** collapsed и reversed selection
+  маппятся после terminal commit через новую projection; collapsed дополнительно
+  доказывает следующий live edit. Скрытый canonical endpoint вызывает reveal policy,
+  stale visible offset применять запрещено.
+- **M-3, canonical copy/cut:** M-x и hardware M-w, forward и reversed; exact canonical
+  range/clipboard/source/folds и следующий edit из point после copy. Production
+  adapter: первый cross-run CutText — reveal+reject без source edit, retry после
+  reveal и PasteText имеют exact source/edit/point/clipboard.
+- **M-4, постоянная линейная утечка:** для каждого stage сравниваются абсолютные
+  settled large-side серии; robust median pairwise slope retained heap ≤ file/2 на
+  measured cycle. Baseline и signed PSS/heap серии публикуются. Абсолютный PSS slope
+  диагностический из-за независимого native/driver drift; прежние paired median ≤3×
+  file и monotonic PSS/heap assertions не ослаблены. Mutation на 400 КиБ,
+  удерживающий один large editor на цикл, падает именно на absolute heap guard;
+  normal protocol зелёный для 400 КиБ и ≥1 МиБ.
+- **m-1, pinned real IME:** уже установленный UK не принимается по package name:
+  установленный base APK скачивается и сверяется с официальным SHA-256; при
+  отсутствии/несовпадении ставится проверенный 2.2.1 либо provisioning fail-closed.
+- **Гейт, off-main snapshot writer:** после Default-scanner вся публикация
+  `readyHighlight` и связанные State-чтения возвращаются на `Main.immediate`;
+  measure/SnapshotStateObserver race закрыт temporary Looper negative control и
+  исходными narrowed/fling assertions, без test retry или новой изоляции.
+
 ## Acceptance criteria
 
 - **AC-1.** Public State/InputTransformation/ScrollState, без внешнего verticalScroll,
@@ -360,17 +396,23 @@ parser-per-keystroke, полного source в semantics и соседнего �
 5. Проверить narrowing + поиск + MC → нет невидимого ввода/выхода за bounds.
 6. На файле с `#+TITLE` перейти в конец → M-x `org-id-get-create` → явный save →
    повторить команду → появляется «У заголовка уже есть ID», а caret не уходит в начало.
+7. В MC быстро выполнить RET+x и RET+RET → x идёт только в бывший master, второй
+   RET вставляет один обычный newline, MC остаётся выключенным, undo откатывает
+   одну текстовую правку. На selection через fold joint M-w копирует скрытые байты;
+   первый cut делает reveal+reject без скрытой правки, retry/paste сохраняют point.
 
 ## Точка возобновления
 
-Итерации 1–3 закрыты; итерация 3 — `e6f21c55`: real IME/a11y 16/16,
-paired memory 2/2, полный T387_STATE_GUARDS 95/95, JVM app 1393 + core 652,
-`check.sh` SUCCESS и мутации 14+2+5 (доказательства — «История изменений»).
-**Активна итерация 4:** полный connected (`688`), Maestro, visual, R-REVIEW-IND,
-затем debug deploy. Открыты [OQ-S066-1], [OQ-S066-2], [OQ-S066-3] и новый
-[OQ-S066-4] (bundled direct suffix fail-closed, после reveal — отдельная
-live-команда). Решения владельца по T-390/T-391 не менять. Любой No-Go
-исправляется fix-forward; Outline/B/C не восстанавливаются.
+Итерации 1–3 закрыты; итерация 3 — `e6f21c55`. В итерации 4 получен первый
+независимый FAIL (0/4/1), все M-1…M-4/m-1 исправлены fix-forward. Финальный
+контур исправлений: `check.sh` SUCCESS (app JVM 1396 + core editor 652),
+connected **700/700** на канонических main+IME фазах (`build/connected-shard/20261213-191603/`),
+Maestro 34 уникальных флоу зелёные на production Main-fix (18/18 + 16/17 и
+R-RERUN `00,30a` 2/2), `check-90` PASS, visual State-редактора light/dark прочитан
+(`build/visual-sanity/T-387-review2-main-fix-editor/`). **Активен R-REVIEW-IND круг 2.** Деплой заблокирован до независимого PASS; APK
+собирать после коммита на чистом HEAD. Открыты [OQ-S066-1], [OQ-S066-2],
+[OQ-S066-3], [OQ-S066-4]. Решения владельца по T-390/T-391 не менять; Outline/B/C
+не восстанавливаются.
 
 ## История изменений
 
@@ -390,3 +432,5 @@ live-команда). Решения владельца по T-390/T-391 не м
 | 2026-12-13 | Четвёртый connected (`build/T-387-iter4-connected-final-3.log`, `build/connected-shard/20261213-124706/`) — **690/690 PASS**. Полный Maestro: шард 1 — 18/18 + check-90 FAIL=0; шард 2 — 16 PASS + `98_id_create` FAIL. Снимок показал caret на `#+TITLE`: начальный canonical selection поля не публиковался VM, и первая внешняя M-x правка делала rebase на stale `host.selection=0`. C-x save route-тест с exact point PASS — save не виноват. Instrumented red→green: `#+TITLE` перед первым заголовком + повтор ДО undo/redo (`…-id-initial-point-red-2.log` / `…-green.log`). Добавлен одноразовый `reportSelectionToOwner()` при `LaunchedEffect(field)` + JVM handshake guard. Исходный Maestro `00,98` после фикса PASS (`build/T-387-iter4-maestro-98-fixed.log`). Изменилась production-логика — полный connected/Maestro повторяются на финальном коде |
 | 2026-12-13 | Повтор после initial-selection fix: шард 1 — 338/338, шард 0 — Process crashed на Narrowed после 9 IME (`build/connected-shard/20261213-133045/`). Cleanup снизил, но не устранил общий UiAutomation/SnapshotStateObserver риск; hidden `disconnect()` не существует в public SDK и попытка была полностью отменена. `connected-shard.sh` теперь исполняет main с `notClass` трёх real-IME классов, затем те же методы отдельной `am instrument`-сессией с `class`, тем же shardIndex; логи/RC/счётчики обеих фаз обязательны и входят в 690. Это process isolation, не пропуск тестов |
 | 2026-12-13 | Main-only повтор после process isolation всё ещё содержал observer crash; A/B дал `EditorStateProjectionTest.composingText… → fling`. Общие State/Editor базы теперь делают явный `setContent {}` + idle в `@After` до Activity teardown; production-only hidden `disconnect()` не использовался (в SDK его нет, попытка отменена). Минимальная пара и расширенные projection+IME+narrowed+windowed — 34/34 (`build/T-387-iter4-dispose-broad.log`). Полный повтор — впереди |
+| 2026-12-13 | Итерация 4, фикс-круг ревью 1 (primary Kimi K3.1 Pro): M-1 — FIFO deferred candidates с повторной классификацией; M-2 — mapping explicit selection после terminal reissue + reveal скрытого endpoint; M-3 — обе M-w ветки на canonical absolute range; M-4 — absolute large-side heap slope на каждом stage + mutation control; m-1 — digest уже установленного UK. Добавлены 10 connected guards (+2 JVM), все формы перечислены выше; RET→RET сначала красный (второй newline потерян), после live MC/keymap dispatch 4 same-frame формы зелёные (`build/T-387-review2-m1-live-mode-green.log`). `check.sh` SUCCESS (app 1396, core editor 652; `build/T-387-review2-check.log`), connected **699/699** (`build/T-387-review2-connected.log`, `build/connected-shard/20261213-170906/`), M-4 normal PASS + mutation RED по heap slope (`…-m4-final-green.log`, `…-m4-final-mutation-red.log`). Maestro: шард 1 — 16 PASS + 101/111 FAIL на drawer overscroll, шард 2 — 17/17; исходные `00,101,111` — 3/3 PASS (`build/T-387-review2-maestro-rerun-101-111.log`), итого 34 уникальных флоу; `check-90` FAIL=0. Visual State-редактора light/dark прочитан (`build/visual-sanity/T-387-review2-editor-open/`). Ожидается независимый круг 2; APK не выпускался |
+| 2026-12-13 | Гейт после R-ESC (read-only architect, затем primary): off-main `readyHighlight` после Default-scanner доказан temporary Looper-check на обоих narrowed; production effect теперь публикует через `Dispatchers.Main.immediate`, scanner остаётся Default. Negative control RED и narrowed 2/2 + fling 1/1 GREEN сохранены (`build/T-387-review2-highlight-{thread-negative-control,main-green,main-fling-green}.log`). Временные isolation/polling откачены. `check.sh` SUCCESS + connected **700/700** без дополнительных фаз (`build/T-387-review2-{check-main-fix,connected-main-fix}.log`). Полный Maestro на этом коде: 18/18 + 16/17 (30a — известный drawer п.43), `00,30a` 2/2 PASS, итого все 34 уникальных; check-90 FAIL=0. Повторяющийся drawer-класс вынесен в [T-392](T-392-maestro-drawer-file-lookup.md). Visual editor Main-fix light/dark PASS. Деплой ждёт R-REVIEW-IND |
