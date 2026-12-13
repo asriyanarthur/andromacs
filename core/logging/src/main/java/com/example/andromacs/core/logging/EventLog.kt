@@ -78,12 +78,27 @@ class EventLog(
         val startedAt = System.nanoTime()
         return try {
             val result = block()
-            recordTiming(name, elapsedMillis(startedAt), TimingOutcome.SUCCESS, attributes)
+            publishTiming(name, elapsedMillis(startedAt), TimingOutcome.SUCCESS, attributes)
             result
         } catch (throwable: Throwable) {
-            recordTiming(name, elapsedMillis(startedAt), TimingOutcome.FAILURE, attributes)
+            publishTiming(name, elapsedMillis(startedAt), TimingOutcome.FAILURE, attributes)
             throw throwable
         }
+    }
+
+    /**
+     * Records a duration the caller has measured (T-393): the same
+     * [LogRecord.Timing] and aggregates as [measure], for work that decides
+     * whether it is worth a record only after it has run — a sampled keystroke.
+     * The outcome is [TimingOutcome.SUCCESS]; a failure of the measured work is
+     * reported by its own error event.
+     */
+    fun recordTiming(
+        name: String,
+        durationMillis: Long,
+        attributes: Map<String, String> = emptyMap(),
+    ) {
+        publishTiming(name, durationMillis, TimingOutcome.SUCCESS, attributes)
     }
 
     /**
@@ -107,13 +122,13 @@ class EventLog(
         val startedAt = System.nanoTime()
         return try {
             val result = block()
-            recordTiming(name, elapsedMillis(startedAt), outcomeOf(result), attributes)
+            publishTiming(name, elapsedMillis(startedAt), outcomeOf(result), attributes)
             result
         } catch (cancellation: CancellationException) {
-            recordTiming(name, elapsedMillis(startedAt), TimingOutcome.COALESCED, attributes)
+            publishTiming(name, elapsedMillis(startedAt), TimingOutcome.COALESCED, attributes)
             throw cancellation
         } catch (throwable: Throwable) {
-            recordTiming(name, elapsedMillis(startedAt), TimingOutcome.FAILURE, attributes)
+            publishTiming(name, elapsedMillis(startedAt), TimingOutcome.FAILURE, attributes)
             throw throwable
         }
     }
@@ -134,7 +149,7 @@ class EventLog(
         counterTotals.clear()
     }
 
-    private fun recordTiming(
+    private fun publishTiming(
         name: String,
         durationMillis: Long,
         outcome: TimingOutcome,

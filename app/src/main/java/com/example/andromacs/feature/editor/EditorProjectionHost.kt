@@ -27,6 +27,9 @@ class EditorProjectionHost(private val viewModel: EditorViewModel) : StateProjec
     override val selection: ProjectionSelection
         get() = viewModel.projectionSelection()
 
+    override val lineCount: Int
+        get() = buffer?.lineCount ?: 0
+
     override fun applySourceEdit(edit: EditorBuffer.RangeEdit) {
         viewModel.onProjectionEdit(edit)
     }

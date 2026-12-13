@@ -58,6 +58,13 @@ interface StateProjectionHost {
 
     /** The canonical selection changed through the field: typing, tap, drag. */
     fun onSelectionChanged(start: Int, end: Int)
+
+    /**
+     * Lines of the buffer (T-393). Diagnostics only: the journal record of a
+     * sampled sync says how large the document is. `0` when the owner does not
+     * know.
+     */
+    val lineCount: Int get() = 0
 }
 
 /** Key of the observation of the field; equal keys mean there is nothing to observe. */
@@ -67,6 +74,56 @@ data class FieldObservation(
     val textLength: Int,
     val changes: Int,
 )
+
+/**
+ * One sync of the field, sampled for the journal (T-393): what it cost and
+ * where it happened. Numbers are for diagnostics only.
+ *
+ * @property edited `true`: the sync applied a source edit; `false`: it only
+ *   observed a composition in progress
+ * @property composing a composition was involved: open when the sync started
+ *   or begun by a command of this very sync — an edit with `edited == true`
+ *   ended it
+ * @property durationNanos the whole sync
+ * @property editNanos the part spent inside the host applying source edits
+ * @property windowLines lines of the text the field shows after the sync
+ * @property documentLines lines of the buffer after the sync
+ */
+data class SyncSample(
+    val edited: Boolean,
+    val composing: Boolean,
+    val durationNanos: Long,
+    val editNanos: Long,
+    val windowLines: Int,
+    val documentLines: Int,
+)
+
+/**
+ * Which syncs are worth a journal record (T-393): one in [every] that applied
+ * an edit and one in [every] that observed a composition — counted apart, so a
+ * session of commits is sampled at the same rate as one of composing updates.
+ */
+internal class SyncSampler(private val every: Int = SYNC_MEASURE_EVERY) {
+    private var edits = 0
+    private var compositions = 0
+
+    /** The sync applied an edit: `true` for the 1st, the (every+1)th, … */
+    fun edited(): Boolean {
+        edits++
+        return edits % every == 1
+    }
+
+    /** The sync observed a composition and applied nothing: same rule, its own count. */
+    fun composed(): Boolean {
+        compositions++
+        return compositions % every == 1
+    }
+
+    companion object {
+        /** One journal record per this many syncs of a kind (precedent: the highlight scan). */
+        const val SYNC_MEASURE_EVERY = 5
+    }
+}
 
 /**
  * The text field of the editor and its [ProjectedEditSession] with the buffer
@@ -111,6 +168,18 @@ class StateVisibleProjectionAdapter(
      * reverts it); `null` — every command goes to the session.
      */
     var commandInterceptor: ((base: ProjectedValue, candidate: ProjectedValue) -> Boolean)? = null
+
+    /**
+     * Receives the sampled syncs of the field (T-393), most of them are not
+     * reported: one in five that applied an edit, one in five that observed a
+     * composition. `null` — nothing is timed. Main thread only.
+     */
+    var syncSampler: ((SyncSample) -> Unit)? = null
+
+    private val sampler = SyncSampler()
+
+    /** An admitted command was issued while the field was composing; read by the next [sync]. */
+    private var composedCommand = false
 
     /** Bumped by every command of the input transformation, applied or reverted. */
     private var changeCounter by mutableIntStateOf(0)
@@ -198,7 +267,12 @@ class StateVisibleProjectionAdapter(
     fun admit(base: ProjectedValue, candidate: ProjectedValue): Boolean {
         if (commandInterceptor?.invoke(base, candidate) == true) return false
         if (candidate.text == base.text && isEcho(candidate.selection)) return false
-        return session.requestLive(base, candidate, state.composition != null) == ProjectionDecision.ACCEPT
+        val composing = state.composition != null
+        val accepted = session.requestLive(base, candidate, composing) == ProjectionDecision.ACCEPT
+        // T-393: a composition that begins and ends before the next observation
+        // is committed as one edit; the journal still calls it what it ended.
+        if (accepted && composing) composedCommand = true
+        return accepted
     }
 
     /**
@@ -212,6 +286,11 @@ class StateVisibleProjectionAdapter(
      * last observation, no composition — it does nothing.
      */
     fun sync() {
+        // T-393: the journal samples one sync in five; the clock runs for a sampler only.
+        val startedAt = if (syncSampler != null) System.nanoTime() else 0L
+        var editNanos = 0L
+        val composingCommand = composedCommand
+        composedCommand = false
         val before = session.fieldValue
         val selection = state.selection.toProjection()
         val composition = state.composition
@@ -234,12 +313,16 @@ class StateVisibleProjectionAdapter(
                 is ProjectionEffect.ApplySourceEdit -> {
                     edited = true
                     if (host.fanOutActive) {
+                        val editStartedAt = System.nanoTime()
                         host.applyFanOut(effect.edit, effect.selectionBefore)
+                        editNanos += System.nanoTime() - editStartedAt
                         // The other cursors changed the source too: the session
                         // cannot know it, the field is rebuilt from the buffer.
                         fannedOut = true
                     } else {
+                        val editStartedAt = System.nanoTime()
                         host.applySourceEdit(effect.edit)
+                        editNanos += System.nanoTime() - editStartedAt
                     }
                 }
 
@@ -263,6 +346,30 @@ class StateVisibleProjectionAdapter(
             val now = session.absoluteSelection
             host.onSelectionChanged(now.start, now.end)
         }
+        reportSync(startedAt, editNanos, edited || fannedOut, open || composingCommand)
+    }
+
+    /**
+     * Hands the sampler what this sync cost (T-393): the 1st, 6th, 11th… sync
+     * that applied an edit, and the 1st, 6th, 11th… that observed a composition
+     * without applying one. Nothing without a sampler, and nothing for a sync
+     * that neither edited nor composed.
+     */
+    private fun reportSync(startedAt: Long, editNanos: Long, edited: Boolean, composing: Boolean) {
+        val listener = syncSampler ?: return
+        val sample = SyncSample(
+            edited = edited,
+            composing = composing,
+            durationNanos = System.nanoTime() - startedAt,
+            editNanos = editNanos,
+            windowLines = state.text.count { it == '\n' } + 1,
+            documentLines = host.lineCount,
+        )
+        if (edited) {
+            if (sampler.edited()) listener(sample)
+        } else if (composing) {
+            if (sampler.composed()) listener(sample)
+        }
     }
 
     /**
@@ -281,6 +388,8 @@ class StateVisibleProjectionAdapter(
     fun syncVm(selection: ProjectionSelection? = null) {
         val previous = session.fieldValue.selection
         if (host.editCount != session.projection.editCount) {
+            // Everything in flight is dropped with the rebase, composing commands too.
+            composedCommand = false
             apply(session.rebase(host.editCount, host.source, host.visibleRanges, selection ?: host.selection), previous)
             return
         }
@@ -350,6 +459,7 @@ class StateVisibleProjectionAdapter(
     fun cancelComposition() {
         val observed = ProjectedValue(text, state.selection.toProjection())
         apply(session.cancelComposition(observed, state.composition != null, host.source), observed.selection)
+        composedCommand = false
     }
 
     /**

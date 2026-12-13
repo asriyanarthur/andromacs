@@ -38,6 +38,8 @@ class StateVisibleProjectionAdapterTest {
             get() = window ?: listOf(SourceRange(0, source.length))
         override var selection: ProjectionSelection = ProjectionSelection.point(0)
 
+        override val lineCount: Int get() = buffer.lineCount
+
         override fun applySourceEdit(edit: EditorBuffer.RangeEdit) {
             buffer = buffer.replaceRanges(listOf(edit))
             editCount++
@@ -184,6 +186,65 @@ class StateVisibleProjectionAdapterTest {
         assertEquals("ab\n", adapter.text)
         assertTrue(host.applied.isEmpty())
         assertEquals(0, adapter.staleCount)
+    }
+
+    // --- journal samples (T-393) --------------------------------------------
+
+    @Test
+    fun `one sync in five that applied an edit is sampled`() {
+        val host = FakeHost("ab\ncd\n")
+        val adapter = StateVisibleProjectionAdapter(host, "buf", host.visibleRanges, point(0))
+        val samples = mutableListOf<SyncSample>()
+        adapter.syncSampler = { samples += it }
+
+        repeat(7) { adapter.type("x") }
+
+        assertEquals(2, samples.size)
+        val first = samples[0]
+        assertTrue(first.edited)
+        assertFalse(first.composing)
+        assertEquals(2, first.documentLines)
+        assertEquals(3, first.windowLines)
+        assertTrue(first.editNanos >= 0)
+        assertTrue(first.durationNanos >= first.editNanos)
+    }
+
+    @Test
+    fun `a sync that only moved the selection or followed an external edit is not sampled`() {
+        val host = FakeHost("ab\ncd\n")
+        val adapter = StateVisibleProjectionAdapter(host, "buf", host.visibleRanges, point(0))
+        val samples = mutableListOf<SyncSample>()
+        adapter.syncSampler = { samples += it }
+
+        repeat(6) { index -> adapter.fieldSelects(point(index)) }
+        // An edit outside the field (M-x, undo): the session rebases, no sync runs.
+        host.buffer = host.buffer.replaceRanges(listOf(EditorBuffer.RangeEdit(0, 0, "Z")))
+        host.editCount++
+        adapter.syncVm()
+
+        assertEquals("Zab\ncd\n", adapter.text)
+        assertTrue(samples.isEmpty())
+    }
+
+    @Test
+    fun `a refused command and an echo are not sampled`() {
+        val host = FakeHost("abcdef\n")
+        val adapter = StateVisibleProjectionAdapter(host, "buf", host.visibleRanges, point(2))
+        val samples = mutableListOf<SyncSample>()
+        adapter.syncSampler = { samples += it }
+
+        // The echo of a selection the editor has just left.
+        adapter.syncVm(point(3))
+        assertFalse(adapter.command { ProjectedValue(it.text, point(2)) })
+        // A command the screen consumed before admission.
+        adapter.commandInterceptor = { base, _ -> base.text.isNotEmpty() }
+        assertFalse(adapter.type("X"))
+        // A candidate with no live origin is stale; the field did not change.
+        assertFalse(adapter.admit(ProjectedValue("abcdef\n", point(3)), ProjectedValue("Xabcdef\n", point(1))))
+        adapter.sync()
+
+        assertEquals(0L, host.editCount)
+        assertTrue(samples.isEmpty())
     }
 
     // --- echo of the IME ----------------------------------------------------

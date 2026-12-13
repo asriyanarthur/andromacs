@@ -99,6 +99,49 @@ class EventLogTest {
     }
 
     @Test
+    fun `recordTiming publishes a measured duration and feeds the aggregates`() {
+        val sink = CollectingSink()
+        val log = EventLog(clock = fixedClock())
+        log.addSink(sink)
+
+        log.recordTiming("perf.editor.keystroke", 12, mapOf("lines" to "10831"))
+        log.recordTiming("perf.editor.keystroke", 30)
+
+        val records = log.recentRecords()
+        assertEquals(
+            listOf(
+                LogRecord.Timing(
+                    name = "perf.editor.keystroke",
+                    durationMillis = 12,
+                    outcome = TimingOutcome.SUCCESS,
+                    timestampMillis = TIMESTAMP,
+                    attributes = mapOf("lines" to "10831"),
+                ),
+                LogRecord.Timing(
+                    name = "perf.editor.keystroke",
+                    durationMillis = 30,
+                    outcome = TimingOutcome.SUCCESS,
+                    timestampMillis = TIMESTAMP,
+                    attributes = emptyMap(),
+                ),
+            ),
+            records,
+        )
+        assertEquals(records, sink.records)
+        assertEquals(
+            TimingStat(
+                name = "perf.editor.keystroke",
+                count = 2,
+                totalMillis = 42,
+                minMillis = 12,
+                maxMillis = 30,
+                lastMillis = 30,
+            ),
+            log.stat("perf.editor.keystroke"),
+        )
+    }
+
+    @Test
     fun `measure rethrows failure and records failed timing`() {
         val log = EventLog(clock = fixedClock())
 

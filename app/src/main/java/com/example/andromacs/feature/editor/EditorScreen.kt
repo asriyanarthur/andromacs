@@ -1,6 +1,13 @@
 package com.example.andromacs.feature.editor
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.view.FrameMetrics
+import android.view.Window
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -76,6 +83,7 @@ import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -1194,6 +1202,13 @@ private fun effectiveTodoKeywords(buffer: EditorBuffer, fallback: TodoKeywordSet
     return fallback
 }
 
+/** The activity that hosts the editor, through the wrappers of its view (T-393). */
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 /**
  * Внутренний отступ содержимого поля редактора (S-057/T-309): по нему же
  * recenter переводит координаты строки `TextLayout` в позиции видимой области.
@@ -1468,6 +1483,29 @@ private fun EditorContent(
         )
     }
     val scrollState = field.scrollState
+
+    // T-393: what a typed character costs reaches the journal — one sync in
+    // five that applied an edit, one composition observation in five — together
+    // with the frames rendered in between (EditorKeystrokeDiagnostics).
+    val keystrokeDiagnostics = remember { EditorKeystrokeDiagnostics(AppLog.log) }
+    DisposableEffect(field, keystrokeDiagnostics) {
+        field.syncSampler = keystrokeDiagnostics::onSync
+        onDispose { field.syncSampler = null }
+    }
+    val editorActivity = LocalView.current.context.findActivity()
+    DisposableEffect(editorActivity, keystrokeDiagnostics) {
+        // The frames of the window the editor is composed in; none outside an
+        // activity (a preview).
+        val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+            // The first frame of a window says nothing about typing.
+            if (metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 0L) {
+                keystrokeDiagnostics.onFrame(metrics.getMetric(FrameMetrics.TOTAL_DURATION))
+            }
+        }
+        val window = editorActivity?.window
+        window?.addOnFrameMetricsAvailableListener(listener, Handler(Looper.getMainLooper()))
+        onDispose { window?.removeOnFrameMetricsAvailableListener(listener) }
+    }
 
     // T-387: the selection the viewport settled with. A scroll that comes
     // together with a changed caret is the field following its caret, not
