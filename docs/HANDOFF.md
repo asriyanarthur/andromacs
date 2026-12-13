@@ -6,25 +6,20 @@
 
 ## Статус дерева
 
-- HEAD — `c7870c6e` (отчёт T-387 ревью 1). Поверх — **незакоммиченный fix-пакет**:
-  production `EditorScreen.kt`/`StateVisibleProjectionAdapter.kt`, instrumented/JVM
-  guards, `scripts/connected-shard.sh` и docs. `DeferredCommandTest.kt` отмечен
-  intent-to-add для полного diff. Не откатывать эти изменения.
+- Код/тесты fix-пакета закоммичены как `d637fea2`; независимый отчёт — `5db54130`,
+  docs-checkpoint — `bbb7c8e6`. Фоновых субагентов нет. Не откатывать эти изменения.
 - Активен [T-387](tasks/T-387-editor-state-projection-integration.md), итерация 4.
-  **Запущен независимый круг 2:** reviewer session `ses_d8fb03623ffeYD87viRjzq7LWZ`;
-  ожидаемый отчёт — `docs/reviews/T-387-state-projection-review-round2.md`.
-  Не запускать дублирующего reviewer и не менять входной diff, пока он работает.
-- После отчёта сначала закоммитить его отдельно. При findings — fix-forward;
-  при PASS — код/тесты на чистый HEAD, затем debug deploy по R-DEPLOY.
+  [Независимый круг 2](reviews/T-387-state-projection-review-round2.md) —
+  **PASS 0/0/0**. Текущий шаг — debug deploy по R-DEPLOY на чистом HEAD.
 - T-390/T-391 не менять. Outline и legacy fallback не восстанавливать.
 
 ## Что уже зелёное на текущем коде
 
 - `check.sh` SUCCESS, app JVM 1396 + core editor 652:
   `build/T-387-review2-check-main-fix.log`.
-- Полный connected **700/700**, канонические main + отдельный real-IME процесс,
-  без SKIP/NOT-RUN: `build/connected-shard/20261213-191603/`, лог
-  `build/T-387-review2-connected-main-fix.log`. Raw `@Test` = 700.
+- Полный connected **2×700/700**, канонические main + отдельный real-IME процесс,
+  без SKIP/NOT-RUN: `build/connected-shard/20261213-191603/` и stability
+  `build/connected-shard/20261213-195553/`. Raw `@Test` = 700.
 - Полный Maestro на production Main-fix: шард 1 — 18/18 + check-90 PASS;
   шард 2 — 16/17, затем исходный `00,30a` — 2/2 PASS. Все **34 уникальных флоу**
   имеют PASS; логи `build/T-387-review2-maestro-main-fix-*` и
@@ -51,14 +46,12 @@
 
 ## Следующие шаги
 
-1. Дождаться круг 2, сохранить/закоммитить отчёт. Blocker/major/minor либо
-   исправить с red→green и повторить нужные проверки, либо получить PASS.
-2. После PASS: self-review + коммит кода/тестов; проверить чистое дерево.
-3. Собрать `:app:assembleDebug`, скопировать APK в папку тестирования как
+1. Проверить чистое дерево после docs-checkpoint.
+2. Собрать `:app:assembleDebug`, скопировать APK в папку тестирования как
    `andromacs-app-debug-arm64-v8a.apk`, сверить полный SHA-256 и размер; добавить
    строку в [deployments.md](history/deployments.md). Выдать 7 пунктов Dogfood
    из T-387. M87 не закрыт до T-388/T-389 и подтверждения владельца.
-4. Затем [T-388](tasks/T-388-editor-folding-sparse-structural-parity.md), после
+3. Затем [T-388](tasks/T-388-editor-folding-sparse-structural-parity.md), после
    него T-389. T-392 — test-harness follow-up; T-390/T-391 только по команде.
 
 ## Открытые вопросы
