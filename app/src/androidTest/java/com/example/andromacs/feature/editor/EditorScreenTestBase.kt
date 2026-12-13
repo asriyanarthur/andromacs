@@ -26,6 +26,7 @@ import com.example.andromacs.ui.navigation.NavState
 import com.example.andromacs.ui.navigation.NavigationBackHandler
 import com.example.andromacs.ui.navigation.Screen
 import com.example.andromacs.ui.theme.AndromacsTheme
+import org.junit.After
 import org.junit.Rule
 import org.junit.runner.RunWith
 
@@ -85,6 +86,14 @@ abstract class EditorScreenTestBase {
         composeRule.waitUntil(5000) {
             composeRule.onAllNodesWithTag("editor-text").fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    @After
+    fun disposeEditorContent() {
+        // Dispose the State field before the Activity/rule teardown, while the
+        // Compose test owner still serializes measure and draw.
+        runCatching { composeRule.setContent {} }
+        composeRule.waitForIdle()
     }
 
     protected fun openPalette() {

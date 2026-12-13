@@ -137,6 +137,10 @@ abstract class EditorStateProjectionTestBase {
     @After
     fun closeProjectionSoftKeyboard() {
         runCatching { Espresso.closeSoftKeyboard() }
+        // Detach the State field while the test owner is still controlled; the
+        // Activity teardown must not race a live text-field observer.
+        runCatching { composeRule.setContent {} }
+        composeRule.waitForIdle()
     }
 
     protected fun point(offset: Int) = ProjectionSelection.point(offset)

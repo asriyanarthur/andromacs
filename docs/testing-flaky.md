@@ -530,3 +530,7 @@
       конструкция — три real-IME класса исполняются отдельной `am instrument`-сессией
       на каждом шарде после main (`notClass` → `class`), с тем же numShards/shardIndex.
       Все методы обязательны и суммируются в EXPECTED_TOTAL; скрытого retry/skip нет.
+      Наконец, общие State/Editor базы явно делают `setContent {}` + idle в `@After`,
+      чтобы поле отключается до Activity teardown. Это закрыло и main-only репродьюсер
+      `composingText… → fling`, а расширенный набор projection+IME+narrowed+windowed
+      прошёл 34/34. Ни один тест не удалён и не ослаблен.
