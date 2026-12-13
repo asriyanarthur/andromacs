@@ -3119,6 +3119,10 @@ private fun EditorContent(
     // semantics and every selection the field chose on its own is applied
     // here: the admitted edits go to the buffer through the adapter, in order.
     LaunchedEffect(field) {
+        // The owner's default zero is not the caret of a whole-file field.
+        // Publish the real canonical selection before the first external M-x
+        // edit can rebase the session back to that stale value (T-387).
+        field.reportSelectionToOwner()
         snapshotFlow { field.observation }.collect {
             field.sync()
             consumedInput.take()?.invoke()

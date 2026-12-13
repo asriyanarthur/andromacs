@@ -164,6 +164,18 @@ class StateVisibleProjectionAdapterTest {
     }
 
     @Test
+    fun `opening publishes the real canonical selection to the owner`() {
+        val host = FakeHost("ab\ncd\n")
+        val adapter = StateVisibleProjectionAdapter(host, "buf", host.visibleRanges, point(6))
+
+        adapter.reportSelectionToOwner()
+
+        assertEquals(point(6), adapter.absoluteSelection)
+        assertEquals(point(6), host.selection)
+        assertEquals(listOf(point(6)), host.reported)
+    }
+
+    @Test
     fun `a command consumed by the screen is not admitted`() {
         val host = FakeHost("ab\n")
         val adapter = StateVisibleProjectionAdapter(host, "buf", host.visibleRanges, point(1))

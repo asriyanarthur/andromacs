@@ -18,6 +18,7 @@ import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.InsertGesture
 import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -877,6 +878,7 @@ class EditorStateProjectionImeTest : EditorStateProjectionTestBase() {
     @Test
     fun editorRoute_gboardCommitThenSave_writesExactSourceBytes() {
         setGboardEnglish()
+        prepareAccessibility()
         val save = CapturingSaveRepository()
         composeRule.setContent {
             AndromacsTheme {
@@ -908,6 +910,12 @@ class EditorStateProjectionImeTest : EditorStateProjectionTestBase() {
         clickNode(waitForKey("q", "q key"))
         SystemClock.sleep(250)
         composeRule.waitForIdle()
+        assertEquals(
+            "point before save",
+            TextRange(16, 16),
+            composeRule.onNodeWithTag("editor-text").fetchSemanticsNode()
+                .config[SemanticsProperties.TextSelectionRange],
+        )
         repeat(2) { key ->
             composeRule.onNodeWithTag("editor-text").performKeyPress(
                 KeyEvent(
@@ -924,6 +932,12 @@ class EditorStateProjectionImeTest : EditorStateProjectionTestBase() {
             composeRule.waitForIdle()
         }
         composeRule.waitUntil(5000) { save.lastBytes != null }
+        assertEquals(
+            "point after save",
+            TextRange(16, 16),
+            composeRule.onNodeWithTag("editor-text").fetchSemanticsNode()
+                .config[SemanticsProperties.TextSelectionRange],
+        )
         assertEquals(
             "* Head\nSECRET\nbqody\n* Tail\n",
             save.lastBytes!!.toString(Charsets.UTF_8),

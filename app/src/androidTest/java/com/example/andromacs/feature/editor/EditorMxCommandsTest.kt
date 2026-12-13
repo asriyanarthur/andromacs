@@ -514,7 +514,8 @@ class EditorMxCommandsTest : EditorScreenTestBase() {
 
     @Test
     fun mxIdGetCreate_createsUuidOnce_andRepeatReportsExisting() {
-        setRouteContent("* Task\nBody\n")
+        // A title before the first headline makes a stale caret=0 observable.
+        setRouteContent("#+TITLE: Demo\n\n* Task\nBody\n")
 
         openPalette()
         composeRule.onNodeWithTag("mx-item-org-id-get-create").performClick()
@@ -532,18 +533,20 @@ class EditorMxCommandsTest : EditorScreenTestBase() {
         composeRule.onNodeWithTag("editor-status-flags", useUnmergedTree = true)
             .assertTextEquals("*UUU:----F1")
 
-        // Один шаг undo откатывает правку целиком; redo возвращает тот же UUID.
-        composeRule.onNodeWithTag("editor-undo").performClick()
-        composeRule.waitUntil(5000) { !editorText().contains(":ID:") }
-        composeRule.onNodeWithTag("editor-redo").performClick()
-        composeRule.waitUntil(5000) { editorText().contains(":ID: $uuid") }
-
-        // Повтор команды: «уже есть», буфер не меняется (значение то же).
+        // T-387: повтор ДО undo/redo — начальный caret поля обязан быть уже
+        // известен VM; иначе rebase внешней M-x правки сбрасывает его на 0.
         openPalette()
         composeRule.onNodeWithTag("mx-item-org-id-get-create").performClick()
         composeRule.onNodeWithTag("editor-id-exists").assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.editor_id_exists))
             .assertIsDisplayed()
+        assertEquals(created, editorText())
+
+        // Один шаг undo откатывает правку целиком; redo возвращает тот же UUID.
+        composeRule.onNodeWithTag("editor-undo").performClick()
+        composeRule.waitUntil(5000) { !editorText().contains(":ID:") }
+        composeRule.onNodeWithTag("editor-redo").performClick()
+        composeRule.waitUntil(5000) { editorText().contains(":ID: $uuid") }
         assertEquals(created, editorText())
     }
 

@@ -343,6 +343,17 @@ class StateVisibleProjectionAdapter(
         apply(session.cancelComposition(observed, state.composition != null, host.source), observed.selection)
     }
 
+    /**
+     * Publishes the canonical selection when the field is opened. The screen
+     * calls this once from its launched observer: before that handshake the
+     * owner may still hold the default zero, and an external M-x rebase would
+     * otherwise replace the real initial caret with that stale value.
+     */
+    fun reportSelectionToOwner() {
+        val selection = session.absoluteSelection
+        host.onSelectionChanged(selection.start, selection.end)
+    }
+
     /** The user touched the field: what follows is the user's selection, never an echo (T-372). */
     fun forgetEchoes() {
         echoSelections.clear()
