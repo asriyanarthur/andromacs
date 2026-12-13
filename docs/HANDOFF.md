@@ -1,12 +1,24 @@
-# HANDOFF — точка возобновления (2026-12-13; **T-386 ЗАКРЫТ (`done`): ревью круга 6 PASS 0/0/0, код `5c48c7aa` + пин `f4627d46`; следующая задача — T-387, не начата; фоновых субагентов нет; **лимит ревью — не более 5 кругов на задачу (решение владельца 2026-12-13, docs/15 R-REVIEW-IND)**; M87 активен (остались T-387, T-388, T-389); pure JVM, production Editor не подключён, последний APK — T-384 `5e1974a` ([реестр](history/deployments.md)); `:core:editor:test` 643/643, профильный 183/183, `check.sh` SUCCESS, мутационный контроль 59/64 (5 defense in depth); контур AVD не поднимался, демоны Gradle/Kotlin тёплые, free ~80%; R-DEBT = 0; Outline/B/C НЕ восстанавливать)
+# HANDOFF — точка возобновления (2026-12-13; **T-387 in-progress: итерация 1 закрыта — адаптер `StateVisibleProjectionAdapter`, хост VM и `onProjectionEdit` + JVM-тесты (`b52e1e1f`, `477157f4`); production-поле НЕ переключено; продолжать с итерации 2, шаг 0 — зонды на эмуляторе (пять вопросов в плане интеграции T-387); T-386 закрыт (`done`); фоновых субагентов нет; **лимит ревью — не более 5 кругов на задачу (docs/15 R-REVIEW-IND)**; M87 активен (T-387, T-388, T-389); pure JVM, последний APK — T-384 `5e1974a` ([реестр](history/deployments.md)); `:app:testDebugUnitTest` 1391/1391, `:core:editor:test` 647/647, `check.sh` SUCCESS, мутации итерации 1 12/12; контур AVD не поднимался, демоны Gradle/Kotlin тёплые, free ~73%; R-DEBT = 0; Outline/B/C НЕ восстанавливать)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md),
-> [BACKLOG.md](BACKLOG.md). **Активен M87. T-386 закрыт (`done`). Следующая задача —
-> T-387, не начата.** Фоновых субагентов нет. Перед работой всё равно проверить живые
+> [BACKLOG.md](BACKLOG.md). **Активен M87. T-387 in-progress: итерация 1 закрыта
+> (`StateVisibleProjectionAdapter` + `EditorProjectionHost` + `EditorViewModel.onProjectionEdit`,
+> JVM 1391/1391 и 647/647, `check.sh` SUCCESS, мутации 12/12). Поле `EditorScreen` ещё на
+> legacy `TextFieldValue` — приложение для пользователя не изменилось. Продолжать с
+> итерации 2, шаг 0: пять зондов на эмуляторе (пункты a–e в плане интеграции
+> [T-387](tasks/T-387-editor-state-projection-integration.md)) — ДО правки экрана.**
+> Фоновых субагентов нет. Перед работой всё равно проверить живые
 > сессии этого репозитория: `opencode api get '/api/session?limit=10'` — основная сессия
 > (`agent: build`) с дочерним `reviewer`, который ещё работает (без `outcome`), жива.
 > Поле `outcome` основной сессии: `failed` — умерла по ошибке, по ней продолжать нельзя;
 > `succeeded` — ход закончен.
+> **T-387 итерация 1 — что сделано (2026-12-13):** core: сессия открывается на счётчике
+> правок буфера (`initialEditCount`), `ApplySourceEdit` несёт `selectionBefore`
+> (`b52e1e1f`). app: адаптер поля (public `TextFieldState` + `ScrollState` + сессия;
+> `inputTransformation` → `requestLive`, `sync()` — наблюдатель, `syncVm()` — rebase/окно,
+> фильтр эха IME, fan-out MC + rebase), хост реальной VM, `onProjectionEdit` — точный
+> write-path (`replaceRanges`, один undo-шаг) (`477157f4`). Новые JVM-классы 18+16+11+4.
+> Не проверено (нужен real IME): composition-пути адаптера — итерации 2–3.
 > **T-386 ЗАКРЫТ (`done`, 2026-12-13):** чистые `VisibleProjection`, projected-edit compiler и
 > `ProjectedEditSession` (`core/editor`, pure JVM); production Editor не подключён. Шесть
 > кругов: ревью круга 1 — NO-GO 0/3/6 ([отчёт](reviews/T-386-visible-projection-core-review.md));
@@ -19,9 +31,8 @@
 > переносы строк команды того же кадра stale. Открыт [OQ-S066-2](OPEN-QUESTIONS.md) (ввод на
 > клампнутом caret при folding). Правила кругов 2–6, 19 отличий от oracle, мутационный
 > контроль и вход для T-387 — [T-386](tasks/T-386-visible-projection-core.md).
-> **Возобновление:** начинать T-387 по её контракту
-> ([T-387](tasks/T-387-editor-state-projection-integration.md), раздел «Вход из T-386») —
-> в новой сессии: контекст этой ушёл на T-386.
+> Вход T-387 из T-386 — разделы «Вход из T-386» и «План интеграции» контракта
+> [T-387](tasks/T-387-editor-state-projection-integration.md).
 > **Столкновение сессий (20:27–20:43, разобрано, ничего не потеряно):** прежняя
 > основная сессия `ses_d95254…` проснулась на завершение своего фонового ревьюера и
 > ~7 минут вела тот же круг фиксов параллельно с `ses_d94c4d…`. Обе остановились,
@@ -210,11 +221,15 @@
 
 ## Следующие шаги (порядок)
 
-1. **M87 / T-387 — State integration:** подключить примитивы `core/editor` к полю
-   редактора по контракту [T-387](tasks/T-387-editor-state-projection-integration.md)
-   («Вход из T-386» дополнен по кругам 3–6, включая предел selection-only после
-   нормализующей). Стартовать в новой сессии. T-386 закрыт; вопросы владельца —
-   OQ-S066-1/2, проверка на устройстве — внутри T-387. **Ревью — не более 5 кругов
+1. **M87 / T-387 — State integration, продолжать:** итерация 1 закрыта. Далее по
+   плану интеграции в контракте [T-387](tasks/T-387-editor-state-projection-integration.md):
+   итерация 2 (шаг 0 — пять зондов на эмуляторе: завершение composition публичным
+   `replace(k,k,"")`, завершение composition любым `state.edit`, путь `setSelection`
+   через/мимо transformation, `decorator`+внутренний `ScrollState`, начальный caret;
+   затем переключение `EditorScreen.kt` — точки перечислены в контракте), итерация 3
+   (instrumented: `EditorStateProjection*Test` + именованные guards), итерация 4 (гейт,
+   ревью, деплой). T-386 закрыт; вопросы владельца — OQ-S066-1/2, проверка на
+   устройстве — внутри T-387. **Ревью — не более 5 кругов
    на задачу (решение владельца 2026-12-13): minor после PASS закрываются без нового
    круга; после пятого круга с blocker/major — доклад владельцу.** Первый осмысленный APK — после
    T-387 (до него T-386 в приложении ничего не меняет); итоговый — T-389.
@@ -229,6 +244,29 @@
 
 ## Подводные камни (проверено этой сессией)
 
+- **T-387 итерация 1 — уроки адаптера:** (1) Аргументы Kotlin вычисляются слева
+  направо: `apply(session.select(sel), session.fieldValue.selection)` читал УЖЕ
+  новую выборку — память эха оставалась пустой; выборку до вызова сессии читать
+  отдельной строкой. Поймали только JVM-тесты эха. (2) После отказа (reveal/stale)
+  выборку в VM не сообщать: `onSelectionChanged` → `ensureVisible` уводил окно к
+  краю, где refusal оставил caret, и отменял reveal. (3) `TextFieldState.finishEditing()`
+  — internal; единственный public способ завершить composition — нулевая
+  `replace(k, k, "")` (`TextFieldBuffer.replace` → `commitComposition`, javap 1.10.2);
+  любой `state.edit {}` с изменением текста/selection тоже завершает composition
+  (`syncMainBufferToTemporaryBuffer`) — подтвердить на устройстве. (4) Композицию на
+  plain JVM создать нельзя: composition-пути адаптера проверяются только на
+  эмуляторе; JVM-тесты гоняют команду так, как это делает IME (candidate → admit →
+  `state.edit` → `sync()`). (5) `app/src/test` — JUnit 4 (`org.junit.Assert`), не
+  `kotlin.test`. (6) Паттерн мутанта обязан быть уникален в файле: то же выражение
+  `lineOfAbsoluteOffset(next, after - 1) + 1` живёт в `replaceRange` и в
+  `onProjectionEdit` — мутант пропускался, пока паттерн не расширили контекстом.
+  (7) Undo в whole-file не восстанавливает выборку VM (legacy: caret оставался в
+  поле и клампился) — тест должен ожидать паритет, а не «идеал»; в windowed
+  выборка восстанавливается из снапшота. (8) Ожидания в углах сужения считать по
+  фактическим offset'ам, а не по имени legacy-теста: точная правка даёт байты
+  Emacs (Backspace через перенос склеивает строку), построчная замена окна
+  legacy восстанавливала перенос — теперь закреплено как Emacs-exact.
+  (9) `EditorViewModel.editCount` растёт и на загрузке (после `load()` равен 1).
 - **T-386 итог — шесть кругов ревью, круги 3–6 — один класс:** «команда или выделение после
   нормализующей команды кадра». Каждый круг закрывал остаток предыдущего (m-5 → m-6 → m-1 →
   одиночный CR), потому что контракт не перечислял формы нормализации текста целиком. Вывод
@@ -586,6 +624,10 @@
 - Деплой (R-DEPLOY): сборка ПОСЛЕ коммита → `cp` в
   `/Users/asriyanarthur/all/projects/2021-01-01 progs/` → sha256 → строка в
   [реестр](history/deployments.md) + dogfood-чек-лист в task-файле.
+- T-387: мутационный контроль адаптера/VM — `python3 build/mutation-t387/mutate.py`
+  (восстанавливает исходники и сверяет sha256; во время прогона не запускать gradle);
+  итог итерации 1 — 12/12 (`build/mutation-t387/summary-iter1.log`); JVM-лог
+  `build/T-387-iter1-jvm.log`, check.sh — `build/T-387-iter1-check.log`.
 - T-386 / pure-этапы M87: мутационный контроль — `python3
   build/mutation-t386/mutate.py` (восстанавливает исходники и сверяет sha256;
   во время прогона не запускать gradle и не править `core/editor`); логи

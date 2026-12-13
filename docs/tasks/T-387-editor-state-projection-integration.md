@@ -28,8 +28,11 @@ projection не переносится.
 
 - `app/src/main/java/com/example/andromacs/feature/editor/EditorScreen.kt`,
   `EditorViewModel.kt`.
-- Новый узкий `app/src/main/java/com/example/andromacs/feature/editor/StateVisibleProjectionAdapter.kt`.
-- JVM: `app/src/test/.../EditorViewModelWindowScrollTest.kt`, `EditorViewModelTest.kt`.
+- Новый узкий `app/src/main/java/com/example/andromacs/feature/editor/StateVisibleProjectionAdapter.kt`
+  и его хост реальной VM `EditorProjectionHost.kt` (добавлен в итерации 1).
+- JVM: `app/src/test/.../EditorViewModelWindowScrollTest.kt`, `EditorViewModelTest.kt`;
+  новые (итерация 1): `StateVisibleProjectionAdapterTest.kt`,
+  `EditorProjectionHostTest.kt`, `EditorViewModelProjectionEditTest.kt`.
 - Новые production instrumented классы `app/src/androidTest/.../feature/editor/EditorStateProjectionTest.kt`,
   `EditorStateProjectionImeTest.kt` (real Gboard Korean + UK Compose, TalkBack и
   handwriting) и `EditorStateProjectionMemoryTest.kt`.
@@ -110,10 +113,14 @@ projection не переносится.
 handoff-коммитом. Feature-toggle нет: поле переключается целиком в одной
 итерации. Промежуточные итерации APK не выпускают (деплой — AC-7, последняя).
 
-1. **Адаптер + вход VM + JVM-тесты** (поле ещё не переключено).
+1. **Адаптер + вход VM + JVM-тесты** — выполнено 2026-12-13 (`b52e1e1f`, `477157f4`;
+   поле ещё не переключено).
    - `ProjectedEditSession(initialEditCount)` — счётчик правок буфера на старте:
      сессия и VM держат одно значение (инвариант закреплён тестом; до этого
      сессия всегда начинала с `0`).
+   - `ProjectionEffect.ApplySourceEdit(edit, selectionBefore)` — эффект несёт
+     каноническую выборку, на которой была основана команда: владельцу
+     нескольких курсоров нужно отличить правку у caret от прочей.
    - `EditorViewModel.onProjectionEdit(edit)` — единственный write-path правки
      поля вне MC: `buffer.replaceRanges(listOf(edit))`, один undo-шаг; сужение,
      маркер EGV и окно пересчитываются существующими helper'ы VM.
@@ -126,14 +133,51 @@ handoff-коммитом. Feature-toggle нет: поле переключает
    - Видимость: после правки поля поле держит диапазоны сессии (правка не
      переписывает поле); окно VM запрашивается через `requestVisibility` только
      при внешнем сдвиге/прыжке/сужении — одинаковые runs дают no-op.
-   - При активном MC правка мастера уходит в fan-out VM одним batch, после чего
-     адаптер делает `rebase` (скрытых активных целей нет).
+   - При активном MC правка мастера уходит в fan-out VM одним batch
+     (`EditorViewModel.projectionFanOut`: классификация как в
+     `classifyMcImeDiff`), после чего адаптер делает `rebase` (скрытых активных
+     целей нет).
+   - Хост реальной VM — `EditorProjectionHost`; диапазоны видимости =
+     `EditorViewModel.projectionVisibleRanges()` (тот же срез, что получало
+     legacy-поле: окно, иначе сужение, иначе документ; partial-EGV клипнет).
+   - Reveal в оконном режиме (`projectionReveal`): политика окна вокруг строки
+     true-point VM, если он скрыт (caret клампнут к краю), иначе вокруг
+     последнего endpoint'а выборки; VM принимает это окно, так что следующий
+     `syncVm` не требует старое. Лимит байт ADR-0020 сохраняет контроллер.
+   - В `sync()` выборка сообщается VM только после правки или после выборки,
+     которую выбрало само поле; отказ (reveal/stale) не сообщается — иначе VM
+     следует за caret, оставленным на краю окна, и отменяет reveal.
+   - Не проверено на JVM (нужен real IME — итерации 2–3): composition-пути
+     адаптера (`finishComposition`, `cancelComposition`, отложенная видимость).
 2. **Переключение поля** `EditorScreen` на public
-   `BasicTextField(TextFieldState, scrollState=…)` без внешнего `verticalScroll`:
-   перехваты `onValueChange` (префикс `M-s`, окно модификаторов, mc) переезжают
-   в transformation; отступы и рисунок курсора-блока/fake-курсоров — в
-   `decorator` (координаты текста); тап на planning-дату пересчитывает
-   координаты с учётом внутреннего скролла.
+   `BasicTextField(TextFieldState, scrollState=…)` без внешнего `verticalScroll`.
+
+   **Шаг 0 — зонды на эмуляторе до правки экрана** (одним точечным
+   instrumented-классом; результат — в этот пункт):
+   (a) `state.edit { replace(k, k, "") }` завершает composition:
+   `TextFieldState.finishEditing()` — internal, public способ только этот
+   (`TextFieldBuffer.replace` → `commitComposition`, javap 1.10.2);
+   (b) каждый `state.edit {}` с изменением текста/selection завершает
+   composition (javap: `syncMainBufferToTemporaryBuffer` → `commitComposition`);
+   (c) `setSelection`/ACTION_SET_TEXT приходят через `InputTransformation` или
+   мимо него — от этого зависит, какой из двух фильтров эха работает;
+   (d) `decorator` + внутренний `ScrollState`: отступы скроллятся с текстом,
+   `maxValue` учитывает нижний отступ find-панели, `drawBehind` в decorator
+   даёт координаты текста для курсора-блока и fake-курсоров;
+   `horizontalScroll` (truncate-lines) снаружи поля;
+   (e) начальный caret: legacy в whole-file открывался в конце текста, выборка
+   VM — `0` (Emacs point-min).
+
+   **Точки в `EditorScreen.kt`** (номера строк на `477157f4`):
+   - 94 чтения `fieldValue` → `field.text`/`textLength`/`selection`/`composition`;
+   - 8 записей: синк-эффект 2397/2462 → `field.syncVm(request)`; `onValueChange`
+     3502/3518/3527/3546 → transformation + `commandInterceptor`; DatePicker
+     3944 → `RangeEdit` строки + `syncVm`;
+   - 7 `issueFieldSelection` и 4 `submitText` → `syncVm(selection)` / эффекты
+     адаптера;
+   - обработчики команд: синхронный `field.sync()` до чтения point;
+   - тап по planning-дате: координаты касания + внутренний скролл;
+   - `imeResyncTick` (ресинк value-based поля) больше не нужен.
 3. **Instrumented**: `EditorStateProjectionTest`, `EditorStateProjectionImeTest`
    (real Gboard Korean, UK Compose, TalkBack, handwriting),
    `EditorStateProjectionMemoryTest`; именованные guards зелёные.
@@ -203,8 +247,11 @@ parser-per-keystroke, полного source в semantics и соседнего �
 
 ## Точка возобновления
 
-Старт после T-386 done и ADR accepted. Любой No-Go интеграции исправляется fix-forward;
-Outline/B/C не восстанавливаются.
+Итерация 1 закрыта (адаптер, вход VM, JVM-тесты; дерево зелёное, поле не
+переключено, APK не выпускался). **Продолжать с итерации 2, шаг 0: зонды на
+эмуляторе** — пять вопросов пункта 2 плана интеграции, до правки
+`EditorScreen.kt`. Любой No-Go интеграции исправляется fix-forward; Outline/B/C
+не восстанавливаются.
 
 ## История изменений
 
@@ -213,3 +260,4 @@ Outline/B/C не восстанавливаются.
 | 2026-12-12 | Создан контракт после GO T-385; primary Kimi K3.1 Pro |
 | 2026-12-13 | «Вход из T-386» дополнен фактами кругов 3–5 T-386 (нормализация текста команды кадра, `select()` между командой и наблюдателем, указатель на предусловия адаптера); primary — модель основной сессии (GLM-5.4) |
 | 2026-12-13 | T-386 закрыт (ревью круга 6 PASS 0/0/0) — старт T-387 разрешён; в «Вход из T-386» добавлен предел selection-only команды после нормализующей (решение владельца, OQ-S066-1) |
+| 2026-12-13 | Итерация 1 (primary — модель основной сессии, GLM-5.4): `ProjectedEditSession(initialEditCount)` и `ApplySourceEdit.selectionBefore` — `b52e1e1f`; `StateVisibleProjectionAdapter`, `EditorProjectionHost`, `onProjectionEdit`/`projectionFanOut`/`projectionVisibleRanges`/`projectionReveal` — `477157f4`. Новые JVM-классы: `EditorViewModelProjectionEditTest` 18, `StateVisibleProjectionAdapterTest` 16, `EditorProjectionHostTest` 11, `ProjectedEditSessionInitialEditCountTest` 4. `:app:testDebugUnitTest` 1391/1391, `:core:editor:test` 647/647 (`build/T-387-iter1-jvm.log`), `check.sh` SUCCESS (`build/T-387-iter1-check.log`), мутационный контроль 12/12 (`build/mutation-t387/summary-iter1.log`). Production-поле не переключено, APK не деплоился. Отличие от прежнего пути: в оконных и суженных углах байты теперь Emacs-exact (`replaceRanges`), а не построчная замена окна — закреплено тестами (Backspace, склеивающий слитую строку, не восстанавливает перенос) |
