@@ -84,8 +84,13 @@ for d in "$D1" "$D2"; do
     || { fail "Установка app на $d упала"; exit 1; }
   adb -s "$d" install -r -d "$TEST_APK" >> "$OUT_DIR/install-$d.log" 2>&1 \
     || { fail "Установка test на $d упала"; exit 1; }
+  # T-387 AC-6: paired memory tests read the same fixture on whichever shard
+  # receives them; a cold second AVD must not depend on a manual push to 5554.
+  adb -s "$d" push "$REPO_ROOT/test-fixtures/org/large-400k.org" \
+    /data/local/tmp/andromacs-t385-large-400k.org >> "$OUT_DIR/install-$d.log" 2>&1 \
+    || { fail "Установка memory fixture на $d упала"; exit 1; }
 done
-ok "APK установлены на оба устройства"
+ok "APK и memory fixture установлены на оба устройства"
 
 # T-369 (testing-flaky п.38): визуальные классы (OccurVisualTest, MxVisualTest)
 # публикуют снимки в Pictures/ через MediaStore — на живущем AVD копии
