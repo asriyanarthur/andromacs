@@ -14,7 +14,8 @@
 #   5. в журнале есть perf.editor.window и ui.editor.save.
 # Каждая проверка печатает PASS/FAIL; exit 1, если есть хоть один FAIL.
 #
-# Аргументы: <device> [seed_dir] [out_dir]
+# Аргументы: <device> [seed_dir] [out_dir]; без out_dir артефакты — в
+# build/check-90/ репозитория (каталог игнорируется git).
 # Информационная строка PSS (не PASS/FAIL) — для отчёта гейта.
 #
 # Рутинных скриншотов не делает (правило T-116).
@@ -23,14 +24,22 @@ set -uo pipefail
 
 DEVICE="${1:?не передан device (adb -s)}"
 SEED_DIR="${2:-org-e2e}"
-OUT_DIR="${3:-.}"
+
+DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="$(cd "$DIR/.." && pwd)"
+# Без третьего аргумента артефакты кладутся в build/ (игнорируется git), а не в
+# текущий каталог: standalone-запуск из корня репозитория оставлял там
+# незакоммиченные check-90.anr.after / check-90.logcat / large-edit.pulled.org.
+OUT_DIR="${3:-$REPO_ROOT/build/check-90}"
+mkdir -p "$OUT_DIR" || {
+  echo "[check-90] FAIL не создать каталог артефактов $OUT_DIR" >&2
+  exit 1
+}
 
 APP_ID="com.example.andromacs"
 MARKER="T161-MARKER-LARGE-E2E"
 MARKER_LEN=${#MARKER}
 
-DIR="$(cd "$(dirname "$0")" && pwd)"
-REPO_ROOT="$(cd "$DIR/.." && pwd)"
 ORIG="$REPO_ROOT/test-fixtures/org/large-400k.org"
 DEV_FILE="/sdcard/Documents/$SEED_DIR/large-edit.org"
 PULLED="$OUT_DIR/large-edit.pulled.org"
@@ -39,6 +48,7 @@ FAILED=0
 pass() { printf '\033[1;32m[check-90]\033[0m PASS %s\n' "$*"; }
 bad()  { printf '\033[1;31m[check-90]\033[0m FAIL %s\n' "$*"; FAILED=$((FAILED + 1)); }
 info() { printf '\033[1;34m[check-90]\033[0m %s\n' "$*"; }
+info "артефакты: $OUT_DIR"
 
 # --- 0. Исходник на хосте -----------------------------------------------------
 if [[ ! -f "$ORIG" ]]; then
