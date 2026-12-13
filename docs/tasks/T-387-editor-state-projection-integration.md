@@ -1,7 +1,7 @@
 # T-387: State VisibleProjection в существующем Editor
 
 - **ID:** T-387
-- **Статус:** `todo`
+- **Статус:** `in-progress` (2026-12-13, итерация 1)
 - **Milestone:** M87 (S-066, этап 4a)
 - **Спека/ADR:** [S-066](../specs/S-066-editor-only-org-buffer.md),
   [ADR-0027](../adr/0027-editor-only-visible-projection.md)
@@ -103,6 +103,41 @@ projection не переносится.
   проверка на устройстве).
 
 [OQ-S066-2]: ../OPEN-QUESTIONS.md
+
+## План интеграции (договор реализации, 2026-12-13)
+
+Итерации идут по одной, каждая оставляет зелёное дерево и заканчивается
+handoff-коммитом. Feature-toggle нет: поле переключается целиком в одной
+итерации. Промежуточные итерации APK не выпускают (деплой — AC-7, последняя).
+
+1. **Адаптер + вход VM + JVM-тесты** (поле ещё не переключено).
+   - `ProjectedEditSession(initialEditCount)` — счётчик правок буфера на старте:
+     сессия и VM держат одно значение (инвариант закреплён тестом; до этого
+     сессия всегда начинала с `0`).
+   - `EditorViewModel.onProjectionEdit(edit)` — единственный write-path правки
+     поля вне MC: `buffer.replaceRanges(listOf(edit))`, один undo-шаг; сужение,
+     маркер EGV и окно пересчитываются существующими helper'ы VM.
+   - `StateVisibleProjectionAdapter`: владеет `TextFieldState`, `ScrollState` и
+     сессией. `inputTransformation` → `requestLive` (отказ — `revertAllChanges`);
+     `sync()` — наблюдатель public State: тот же вызов идёт из `snapshotFlow` и
+     синхронно из обработчиков команд, поэтому буфер не отстаёт от поля, когда
+     команда читает point. Эффекты применяются по порядку: `ApplySourceEdit` →
+     хост (VM), `RewriteField`/`MoveSelection` → `state.edit`.
+   - Видимость: после правки поля поле держит диапазоны сессии (правка не
+     переписывает поле); окно VM запрашивается через `requestVisibility` только
+     при внешнем сдвиге/прыжке/сужении — одинаковые runs дают no-op.
+   - При активном MC правка мастера уходит в fan-out VM одним batch, после чего
+     адаптер делает `rebase` (скрытых активных целей нет).
+2. **Переключение поля** `EditorScreen` на public
+   `BasicTextField(TextFieldState, scrollState=…)` без внешнего `verticalScroll`:
+   перехваты `onValueChange` (префикс `M-s`, окно модификаторов, mc) переезжают
+   в transformation; отступы и рисунок курсора-блока/fake-курсоров — в
+   `decorator` (координаты текста); тап на planning-дату пересчитывает
+   координаты с учётом внутреннего скролла.
+3. **Instrumented**: `EditorStateProjectionTest`, `EditorStateProjectionImeTest`
+   (real Gboard Korean, UK Compose, TalkBack, handwriting),
+   `EditorStateProjectionMemoryTest`; именованные guards зелёные.
+4. **Гейт**: `check.sh`, visual light/dark, R-REVIEW-IND, деплой, документы.
 
 ## Acceptance criteria
 
