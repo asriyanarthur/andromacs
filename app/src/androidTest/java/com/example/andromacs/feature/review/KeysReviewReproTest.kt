@@ -280,14 +280,20 @@ class KeysReviewReproTest {
         repeat(5) {
             performKeyInput(KeyCode.V, ctrl = true)
             composeRule.waitForIdle()
+            var layout: TextLayoutResult? = null
+            composeRule.onNodeWithTag("version-view").performSemanticsAction(
+                SemanticsActions.GetTextLayoutResult,
+            ) { action ->
+                val layouts = mutableListOf<TextLayoutResult>()
+                action(layouts)
+                layout = layouts.first()
+            }
+            val current = checkNotNull(layout)
             val node = composeRule.onNodeWithTag("version-view").fetchSemanticsNode()
-            val layouts = mutableListOf<TextLayoutResult>()
-            node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-            val layout = layouts.first()
             val scroll = node.config[SemanticsProperties.VerticalScrollAxisRange].value()
             var first = 0
-            while (first < layout.lineCount && padTopPx + layout.getLineBottom(first) <= scroll) first++
-            cuts += (scroll - (padTopPx + layout.getLineTop(first))).toInt()
+            while (first < current.lineCount && padTopPx + current.getLineBottom(first) <= scroll) first++
+            cuts += (scroll - (padTopPx + current.getLineTop(first))).toInt()
         }
         assertTrue(
             "контроль: страницы снимка начинаются с целой строки (срез: $cuts)",

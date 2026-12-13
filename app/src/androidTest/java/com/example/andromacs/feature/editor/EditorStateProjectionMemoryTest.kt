@@ -251,8 +251,12 @@ class EditorStateProjectionMemoryTest : EditorStateProjectionTestBase() {
                         requestVisibility(
                             listOf(SourceRange(0, (folded + 20_000).coerceAtMost(editor.host.source.length))),
                         )
-                        val node = composeRule.onNodeWithTag(EDITOR_STATE_PROJECTION_TEST_TAG).fetchSemanticsNode()
-                        node.config[SemanticsActions.ScrollBy].action?.invoke(0f, 1000f)
+                        var scrolled = false
+                        composeRule.onNodeWithTag(EDITOR_STATE_PROJECTION_TEST_TAG)
+                            .performSemanticsAction(SemanticsActions.ScrollBy) { action ->
+                                scrolled = action(0f, 1000f)
+                            }
+                        assertTrue(scrolled)
                         composeRule.waitForIdle()
                         monitor.sample()
                         requestVisibility(listOf(SourceRange(0, folded + 5)))

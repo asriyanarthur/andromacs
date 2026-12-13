@@ -20,6 +20,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
@@ -310,9 +311,13 @@ class StateScrollProjectionSpikeTest {
     }
 
     private fun scrollBy(dy: Float) {
-        val node = composeRule.onNodeWithTag(STATE_SCROLL_SPIKE_TAG).fetchSemanticsNode()
-        val action = node.config[SemanticsActions.ScrollBy].action ?: error("ScrollBy missing")
-        assertTrue(action.invoke(0f, dy))
+        var result = false
+        composeRule.onNodeWithTag(STATE_SCROLL_SPIKE_TAG).performSemanticsAction(
+            SemanticsActions.ScrollBy,
+        ) { action ->
+            result = action(0f, dy)
+        }
+        assertTrue(result)
         composeRule.waitForIdle()
     }
 

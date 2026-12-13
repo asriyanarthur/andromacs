@@ -248,8 +248,12 @@ class StateProjectionMemorySpikeTest {
                             )
                         }
                         composeRule.waitForIdle()
-                        val node = composeRule.onNodeWithTag(STATE_PROJECTION_SPIKE_TAG).fetchSemanticsNode()
-                        node.config[SemanticsActions.ScrollBy].action?.invoke(0f, 1000f)
+                        var scrolled = false
+                        composeRule.onNodeWithTag(STATE_PROJECTION_SPIKE_TAG)
+                            .performSemanticsAction(SemanticsActions.ScrollBy) { action ->
+                                scrolled = action(0f, 1000f)
+                            }
+                        assertTrue(scrolled)
                         composeRule.waitForIdle()
                         monitor.sample()
                         composeRule.runOnUiThread { editor.requestVisibility(listOf(0 to folded + 5)) }

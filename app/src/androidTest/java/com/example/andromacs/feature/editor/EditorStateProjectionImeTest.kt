@@ -87,13 +87,17 @@ class EditorStateProjectionImeTest : EditorStateProjectionTestBase() {
         ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command))
             .use { it.bufferedReader().readText() }
 
-    private fun showAndFocus(selection: Int = 8, withFocusTarget: Boolean = false): InputConnection {
+    private fun prepareAccessibility() {
         val accessibilityInfo = automation.serviceInfo
         accessibilityInfo.flags = accessibilityInfo.flags or
             android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
             android.accessibilityservice.AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
         automation.setServiceInfo(accessibilityInfo)
         dismissPermissionPrompt()
+    }
+
+    private fun showAndFocus(selection: Int = 8, withFocusTarget: Boolean = false): InputConnection {
+        prepareAccessibility()
         show(
             text = INITIAL_SOURCE,
             initialRanges = listOf(SourceRange(0, 7), SourceRange(14, 26)),
@@ -115,7 +119,11 @@ class EditorStateProjectionImeTest : EditorStateProjectionTestBase() {
     }
 
     private fun showWholeAndFocus(source: String, selection: Int): InputConnection {
+        // Whole-document tests need the same real IME windows as the folded helper;
+        // otherwise mInputShown=true but only the app window is visible to a11y.
+        prepareAccessibility()
         show(source)
+        dismissPermissionPrompt()
         val connection = inputConnection()
         composeRule.runOnUiThread {
             connection.setSelection(selection, selection)
@@ -126,6 +134,7 @@ class EditorStateProjectionImeTest : EditorStateProjectionTestBase() {
             }
         }
         composeRule.waitForIdle()
+        dismissPermissionPrompt()
         return connection
     }
 
@@ -739,7 +748,28 @@ class EditorStateProjectionImeTest : EditorStateProjectionTestBase() {
     @Test
     fun selectionStorm_realComposeInputDoesNotRestartServedConnection() {
         setGboardEnglish()
-        var connection = showAndFocus()
+        val connection = showAndFocus()
+        fun served(): String = shell("dumpsys input_method").lines()
+            .firstOrNull { it.contains("mServedInputConnection=") }?.trim().orEmpty()
+        val before = served()
+        assertTrue(before.isNotEmpty())
+        repeat(20) { index ->
+            composeRule.runOnUiThread {
+                val point = if (index % 2 == 0) 8 else 9
+                connection.setSelection(point, point)
+                adapter.sync()
+            }
+        }
+        SystemClock.sleep(300)
+        composeRule.waitForIdle()
+        assertEquals("selection-only commands must not restart input", before, served())
+        assertEquals(0, host.editCount)
+    }
+
+    @Test
+    fun explicitRestartInput_changesServedConnection_positiveControl() {
+        setGboardEnglish()
+        showAndFocus()
         fun served(): String = shell("dumpsys input_method").lines()
             .firstOrNull { it.contains("mServedInputConnection=") }?.trim().orEmpty()
         val before = served()
@@ -750,22 +780,7 @@ class EditorStateProjectionImeTest : EditorStateProjectionTestBase() {
         }
         SystemClock.sleep(300)
         composeRule.waitForIdle()
-        val afterPositiveControl = served()
-        assertNotEquals("Observable must register explicit restartInput", before, afterPositiveControl)
-        connection = composeRule.runOnUiThread {
-            composeRule.activity.currentFocus!!.onCreateInputConnection(EditorInfo())
-        }
-        repeat(20) { index ->
-            composeRule.runOnUiThread {
-                val point = if (index % 2 == 0) 8 else 9
-                connection.setSelection(point, point)
-                adapter.sync()
-            }
-        }
-        SystemClock.sleep(300)
-        composeRule.waitForIdle()
-        assertEquals(afterPositiveControl, served())
-        assertEquals(0, host.editCount)
+        assertNotEquals("Observable must register explicit restartInput", before, served())
     }
 
     @Test

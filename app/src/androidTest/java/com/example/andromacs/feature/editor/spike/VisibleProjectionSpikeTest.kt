@@ -808,11 +808,15 @@ class VisibleProjectionSpikeTest {
 
         composeRule.onNodeWithTag(PROJECTION_SPIKE_TAG).performTouchInput { swipeUp() }
         composeRule.waitForIdle()
-        val node = composeRule.onNodeWithTag(PROJECTION_SPIKE_TAG).fetchSemanticsNode()
-        val scrollBy = node.config[SemanticsActions.ScrollBy].action
-            ?: error("BasicTextField internal ScrollBy is missing")
-        assertTrue(scrollBy.invoke(0f, 1000f))
+        var scrolled = false
+        composeRule.onNodeWithTag(PROJECTION_SPIKE_TAG).performSemanticsAction(
+            SemanticsActions.ScrollBy,
+        ) { action ->
+            scrolled = action(0f, 1000f)
+        }
+        assertTrue(scrolled)
         composeRule.waitForIdle()
+        val node = composeRule.onNodeWithTag(PROJECTION_SPIKE_TAG).fetchSemanticsNode()
         assertEquals(controller.field.text, node.config[SemanticsProperties.InputText].text)
         assertEquals(controller.field.text, node.config[SemanticsProperties.FillableData].textValue?.toString())
         assertFalse(node.config[SemanticsProperties.InputText].text.contains("body line"))

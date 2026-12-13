@@ -212,16 +212,21 @@ class SharedKillRingFlowTest {
 
     /** Selection+текст поля (semantics, паттерн fieldGeometry EditorScreenTest). */
     private fun fieldSelectionAndText(): Pair<TextRange, String> {
+        var plain: String? = null
+        composeRule.onNodeWithTag("editor-text").performSemanticsAction(
+            SemanticsActions.GetTextLayoutResult,
+        ) { action ->
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            action(layouts)
+            plain = layouts.first().layoutInput.text.text
+        }
         val node = composeRule.onNodeWithTag("editor-text").fetchSemanticsNode()
-        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-        val plain = layouts.first().layoutInput.text.text
         val selection = if (node.config.contains(SemanticsProperties.TextSelectionRange)) {
             node.config[SemanticsProperties.TextSelectionRange]
         } else {
             TextRange.Zero
         }
-        return selection to plain
+        return selection to checkNotNull(plain)
     }
 
     /**

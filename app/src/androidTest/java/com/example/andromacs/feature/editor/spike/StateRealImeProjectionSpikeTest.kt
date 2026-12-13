@@ -607,7 +607,28 @@ class StateRealImeProjectionSpikeTest {
     @Test
     fun stateSelectionStorm_realComposeInputDoesNotRestartServedConnection() {
         setGboardEnglish()
-        var connection = showAndFocus()
+        val connection = showAndFocus()
+        fun served(): String = shell("dumpsys input_method").lines()
+            .firstOrNull { it.contains("mServedInputConnection=") }?.trim().orEmpty()
+        val before = served()
+        assertTrue(before.isNotEmpty())
+        repeat(20) { index ->
+            composeRule.runOnUiThread {
+                val point = if (index % 2 == 0) 8 else 9
+                connection.setSelection(point, point)
+                controller.syncPublicState()
+            }
+        }
+        SystemClock.sleep(300)
+        composeRule.waitForIdle()
+        assertEquals("selection-only commands must not restart input", before, served())
+        assertEquals(0, controller.editCount)
+    }
+
+    @Test
+    fun stateExplicitRestartInput_changesServedConnection_positiveControl() {
+        setGboardEnglish()
+        showAndFocus()
         fun served(): String = shell("dumpsys input_method").lines()
             .firstOrNull { it.contains("mServedInputConnection=") }?.trim().orEmpty()
         val before = served()
@@ -618,22 +639,7 @@ class StateRealImeProjectionSpikeTest {
         }
         SystemClock.sleep(300)
         composeRule.waitForIdle()
-        val afterPositiveControl = served()
-        assertNotEquals("Observable must register explicit restartInput", before, afterPositiveControl)
-        connection = composeRule.runOnUiThread {
-            composeRule.activity.currentFocus!!.onCreateInputConnection(EditorInfo())
-        }
-        repeat(20) { index ->
-            composeRule.runOnUiThread {
-                val point = if (index % 2 == 0) 8 else 9
-                connection.setSelection(point, point)
-                controller.syncPublicState()
-            }
-        }
-        SystemClock.sleep(300)
-        composeRule.waitForIdle()
-        assertEquals(afterPositiveControl, served())
-        assertEquals(0, controller.editCount)
+        assertNotEquals("Observable must register explicit restartInput", before, served())
     }
 
     @Test

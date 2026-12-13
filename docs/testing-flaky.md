@@ -510,3 +510,13 @@
       `input touchscreen swipe … 300` зелёная в обоих классах.
     - Это исправление жеста, НЕ environmental-обход: ожидание `é`, отсутствие
       source edit до terminal commit и отсутствие Android composition сохранены.
+48. **Real-IME selection storm + explicit restart в одном Activity отравляют следующий тест**
+    (T-387, 2026-12-13): `SnapshotStateObserver`/`DepthSortedSet` падал уже в
+    `EditorWindowedScrollTest` на следующей Activity; минимальный репродьюсер —
+    `selectionStorm` → `fling`. Setup-only, restart-only и storm-only по отдельности
+    зелёные; сочетание с ручным вторым `InputConnection` или restart после storm — красные.
+    - Исправление: `GetTextLayoutResult` и `ScrollBy` вызывать только через
+      `performSemanticsAction` (`javap` Compose 1.10.2 подтверждает `runOnUiThread`);
+      explicit restart positive control и 20-selection storm разнесены в отдельные
+      тесты production и State-spike. Ни один assert не удалён; оба исхода по-прежнему
+      проверяются. Это изоляция lifecycle харнесса, не право пропускать краш.

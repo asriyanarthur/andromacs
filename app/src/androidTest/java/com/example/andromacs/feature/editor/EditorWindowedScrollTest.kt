@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyPress
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
@@ -56,9 +57,13 @@ class EditorWindowedScrollTest : EditorScreenTestBase() {
 
     /** Семантика ScrollBy — тот же scrollState, что и жест, без дисперсии fling. */
     private fun scrollByPx(dy: Float): Boolean {
-        val node = composeRule.onNodeWithTag("editor-text").fetchSemanticsNode()
-        val action = node.config[SemanticsActions.ScrollBy].action ?: return false
-        return action.invoke(0f, dy)
+        var result = false
+        composeRule.onNodeWithTag("editor-text").performSemanticsAction(
+            SemanticsActions.ScrollBy,
+        ) { action ->
+            result = action(0f, dy)
+        }
+        return result
     }
 
     @Test
