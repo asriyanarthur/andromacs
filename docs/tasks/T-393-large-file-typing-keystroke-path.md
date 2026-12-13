@@ -221,7 +221,22 @@ occur-edit), `EditorViewModel.replaceCorpus` (`:1806`, query-replace в суже
 (`EditorViewModel.kt:1285–1580`, `effectiveMxKeywords` `:2271`), `ClockEngine.kt:154`,
 `MirrorClockRepository.kt:126`, `shownRanges`/`lineStartOffset(buffer, …)`
 (`EditorScreen.kt:1354`, `:4073` — поле без владельца), `withEditableText`/
-`sameEditableText`, `range()`.
+`sameEditableText`, `range()`. Добавлено в круге 2 при обходе класса: window-API
+буфера (`windowText`, `replaceWindowEdit`, `replaceWindowEditPreservingEndings`,
+`insertAtBoundary`) — его вызывают только legacy-входы VM `onTextChanged`/
+`onWindowTextChanged` без production-вызовов и `replaceCorpus` в сужении; их
+материализующие циклы не на пути клавиши и оставлены.
+
+**Формы класса, найденные в круге 2 (закрыты тем же кругом):** пересборка
+префикса всех строк в `EditWindowController` после каждой правки (закрыто:
+`WindowDocument.lineStartOffset` с реализацией по умолчанию, буфер отвечает сам);
+построчные lookup'ы в `serializedSize`/`maxLineBytes` (закрыто: один проход по
+packed-тексту); `buffer.editableText()` на каждый буфер в `findCorpus`
+(закрыто: корпус строится, когда запросу он нужен); посимвольное чтение всего
+окна через view буфера в `EditedSource.subSequence` — проверка кандидата на
+каждую клавишу (закрыто: диапазон копируется кусками); медленная проверка
+суррогатов в `utf8Length` (закрыто: сравнения int). Стражи класса — два шва:
+`EditorBuffer.materializedLineReads` и `EditorBuffer.packedLineLookups`.
 
 ## Необходимые тесты
 
@@ -326,13 +341,59 @@ M (1–2 дня): круг 1 — полдня с деплоем; круг 2 — 
   на базовой сборке без правок задачи 2/2 изолированно (A/B); heap и leak-guard зелёные.
   Записано в testing-flaky п.50, заведена T-394.
 
+## Самопроверка круга 2 (по AC)
+
+- AC-5: `EditorViewModelPackedKeystrokeTest` — 21 команда (буква ×10, Backspace,
+  Enter, замена, 4 перехода курсора со сдвигом окна, undo ×2, redo, прокрутка):
+  **26 строк** (порог 16/команду) и 18 222 lookup'а строк (порог 3 000/команду;
+  было ≥ 54 000 строк на клавишу). До `replaceRanges` + история + окно = ~70 000
+  lookup'ов на клавишу (в мутациях ниже — 125–706 тыс. на сценарий).
+- AC-6: `EffectiveTodoKeywordsTest` 6/6 — свойство «равен полному обходу» на всех
+  формах и на случайных правках (20 раундов × 15 правок), для plain и packed;
+  файл 10,8 тыс. строк без директивы — 0 материализаций.
+- AC-7: семь мутаций RED — (a) проход по всем строкам в `replaceRanges`; (b)
+  `lineCharLength` через `lines[line]`; (c) старый `lineOfAbsoluteOffset`; (d)
+  полный обход `effectiveTodoKeywords`; (e) `BufferWindowDocument` без
+  `lineStartOffset` — 706 166 lookup'ов; (f) `serializedSize` с lookup'ом на
+  строку — 21 600 lookup'ов; (g) `EditedSource` посимвольно — 97 938 lookup'ов
+  на команду. Все откачены, зелёный контроль восстановлен.
+- AC-8: `replaceRanges(1 символ)` на 460 КиБ знаков — ≤ 3 МиБ (тест), 10 800
+  против 1 100 строк при том же объёме — ≤ ×1,25 (тест зелёный).
+- AC-9: дифференциальный тест — 6 форм (LF, CRLF, смешанные, BOM, без финальной
+  LF, BOM+смешанные+без LF) × 10 правок (буква, Backspace, удаление через строки,
+  Enter, многострочная вставка, текст с CRLF, пакет из двух правок, виртуальный
+  конец, удаление финальной LF, два перевода на EOF) — байты, текст, число строк,
+  `serializedSize`, `text()`, `editableText()`, `maxLineBytes` равны у plain и
+  packed; переход порога 1023→1024→523 строк. Все 661 прежний тест `:core:editor`
+  и 1406 прежних тестов `:app` JVM зелёные без правок ожиданий.
+- AC-10 (эмулятор, `EditorTypingPerfProbeTest`, 60 разогревочных, 14 коммитов):
+
+  | Вариант | До (круг 1) | После | sync до → после |
+  |---|---|---|---|
+  | мелкий, 360 строк, тёплый процесс | 69 мс/клавишу | 74–87 | 2 → 1 мс |
+  | home-подобный, 10,8 тыс. строк | **216–254** | **94–101** | 120 → 7–8 мс (буфер 34 → 4) |
+  | 2 300 × 177 Б, окно 65 КиБ | 213 | 125–137 | 33 → 13 мс |
+  | 10 000 × 177 Б, то же окно | **622** | 134–152 | 115 → 25 мс |
+  | home-подобный, 60 коммитов, save на 25-м | — | 94–97 | 7–8 мс ровно, роста нет |
+
+  «До» для мелкого файла — A/B на том же зонде на сборке круга 1. Одно окно:
+  10 000 против 2 300 строк — ×2,9 → ×1,1. home-подобный против мелкого: ×1,13
+  (порог ≤ ×1,25); абсолютная цель ≤ 90 мс не достигнута на 4–11 мс — сама база
+  мелкого файла в этом зонде 74–87, а не 52 (другой harness: 60 разогревочных и
+  записи диагностики). Мусор: 24,4 → 12,3 МиБ/клавишу, GC 14 → 7.
+- AC-11: memory-guard 400k по-прежнему красный по paired median PSS **и на
+  базовой сборке** (1 523 712 > 1 227 711 при heap-дельте 770 208) — T-394.
+- AC-12: docs/11 — бюджет «набор текста» (проект, NFR-08), гейт-база и долг
+  обновлены в круге 2.
+- AC-13: телефон — ждёт деплоя (чек-лист круга 2).
+
 ## Точка возобновления
 
-Круг 1 закрыт: код `da8f6ad7`, журнал телефона получен и разобран (§ «Замеры», п.5
-круга 1 — вариант (a) подтверждён). **Идёт круг 2** — путь клавиши без проходов по
-документу; состояние круга 2 — в истории ниже. Перед полным гейтом круга 2 закрыть
-T-394 (AC-11). Временные пробы, которыми получены числа эмулятора, в git не попадали;
-постоянная — `EditorTypingPerfProbeTest` (AC-10).
+Круг 2 реализован: код `1cc762fc`; JVM зелёный (core editor 662, app 1414,
+`check.sh` SUCCESS), на одном AVD 158 editor instrumented и real-IME 41/41 в
+гейт-конфигурации (2 шарда) зелёные. Дальше по порядку: независимое ревью
+(R-REVIEW-IND), полный connected, деплой, dogfood телефона (AC-13). Красное
+baseline — memory-guard 400k (T-394). Зонд — `EditorTypingPerfProbeTest`.
 
 ## История изменений
 
@@ -341,3 +402,6 @@ T-394 (AC-11). Временные пробы, которыми получены 
 | 2026-12-13 | Создано по команде владельца («заведи задачу»); лог — с телефона |
 | 2026-12-13 | Старт владельца («начинай», порядок: сначала T-393). Круг 1 реализован — `da8f6ad7`: записи `perf.editor.keystroke`/`compose`/`frames`, `EventLog.recordTiming`, шов `syncSampler` адаптера, `FrameMetrics`-слушатель окна. Проверки: `check.sh` SUCCESS, JVM 1406 (+10), editor instrumented 151/151, real-IME 41/41. Находка: memory-guard 400k красный по paired PSS и на baseline (A/B) → testing-flaky п.50, T-394. Круги: 1; модель основной сессии |
 | 2026-12-13 | AC-4: журнал телефона (сборка круга 1) — sync 174–753 мс, буфер 82–94 %; решение о фокусе круга 2 — (a), подтверждено. Начат круг 2 |
+| 2026-12-13 | Круг 2, реализация. `EditorBuffer`: доступ без материализации (`lineLength`, `lineByteLength`, `editableLength`, `lineStartOffset` — бинарный поиск по чекпойнтам, `lineOfOffset`, `firstLinePrefixed`), шов-счётчик `materializedLineReads`, `LinePlan` — нетронутые строки переносятся диапазонами (срез packed-содержимого), адрес правки — по требованию вместо прохода `starts`, проверка конструктора packed-списка без построчного `get`, `sources`/`newEndings` — точные примитивные массивы. `BufferWindowDocument` — делегирует буферу (без кэша). `lineOfAbsoluteOffset` и `EditorStatus.lineOfOffset` — бинарный поиск буфера. `findLineStarts` удалён (массив на каждый буфер), мёртвый `findLineOfOffset` — тоже. `effectiveTodoKeywords` — свой файл, `firstLinePrefixed` по трём префиксам директив. Стражи: core `EditorBufferPackedKeystrokeTest` 9, app `EffectiveTodoKeywordsTest` 6 + `EditorViewModelPackedKeystrokeTest` 1 (21 команда — 26 строк; порог 16/команду). JVM: core editor 661, app 1413, `check.sh` SUCCESS |
+| 2026-12-13 | Мутационный контроль AC-7 — каждая мутация RED: (a) проход по всем строкам в `replaceRanges` — core 3/9 RED, VM-сценарий «21 команда материализовала 140 427 строк»; (b) `BufferWindowDocument.lineCharLength` через `lines[line]` — VM «172 830 строк»; (c) старый проход `lineOfAbsoluteOffset` — VM «125 055 строк»; (d) полный обход `effectiveTodoKeywords` — 1/6 RED. Все мутации откачены, зелёный контроль восстановлен |
+| 2026-12-13 | Круг 2 дополнен формами класса, найденными швами и зондом: `EditWindowController` пересобирал префикс всех строк после каждой правки (→ `WindowDocument.lineStartOffset`); `serializedSize`/`maxLineBytes` — lookup на строку (→ один проход); `findCorpus` — `editableText()` на каждый буфер (→ lazy); `EditedSource.subSequence` читал всё окно посимвольно через view буфера — 650 мс sync на окне 65 КиБ (→ кусками). Мутации (e)(f)(g) RED. Коммит `1cc762fc` |
