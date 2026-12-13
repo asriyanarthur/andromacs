@@ -358,6 +358,8 @@ parser-per-keystroke, полного source в semantics и соседнего �
    terminal+MC-exit reissue применяется один раз, composition/selection не теряются.
 4. Выполнить undo/redo и явный save → байты файла и конфликт-путь как прежде.
 5. Проверить narrowing + поиск + MC → нет невидимого ввода/выхода за bounds.
+6. На файле с `#+TITLE` перейти в конец → M-x `org-id-get-create` → явный save →
+   повторить команду → появляется «У заголовка уже есть ID», а caret не уходит в начало.
 
 ## Точка возобновления
 
