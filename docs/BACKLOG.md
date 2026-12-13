@@ -19,7 +19,6 @@
 
 | Задача | Суть | Спека | Статус |
 |---|---|---|---|
-| [T-386](tasks/T-386-visible-projection-core.md) | Чистая VisibleProjection + projected-edit compiler | S-066/ADR-0027 | in-progress |
 | [T-387](tasks/T-387-editor-state-projection-integration.md) | Public TextFieldState/ScrollState в существующем Editor | S-066/ADR-0027 | todo |
 | [T-388](tasks/T-388-editor-folding-sparse-structural-parity.md) | Folding/sparse/reveal/STARTUP + structural/M-x parity | S-066/ADR-0027 | todo |
 | [T-389](tasks/T-389-m87-full-gate-dogfood.md) | Полный регресс M87 + deploy + owner dogfood | S-066/ADR-0027 | todo |
@@ -29,8 +28,8 @@
 > в редакторе. **Outline удаляется первым implementation-этапом, без fallback;
 > временные debug-регрессии приняты, далее fix-forward.** Локальные правки dirty +
 > общий undo + явный save, как в Emacs. Запрошенное сжатие контекста выполнено;
-> этап 0 идёт. ADR-0027 accepted; задачи этапов 3–5 (T-386…T-389) созданы: T-386
-> реализован (круг 6 закоммичен, ожидает R-REVIEW-IND круга 6), следующая — T-387.
+> этап 0 идёт. ADR-0027 accepted; задачи этапов 3–5 (T-386…T-389) созданы: этап 3 (T-386)
+> закрыт 2026-12-13, следующая — T-387.
 >
 > **P-011/T-381/T-382 `cancelled`:** оптимизация тапа удаляемого Outline не
 > реализуется; кода, тестов, ревью и деплоя не было. T-380/P-010 закрыты —
