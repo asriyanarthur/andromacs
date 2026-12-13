@@ -120,6 +120,10 @@ private class Prepared(val state: ProjectionSessionState, val ok: Boolean)
  * @param revealPolicy visibility after a reveal+reject. There is no default:
  *   a windowed editor has to keep its byte cap (ADR-0020), and revealing
  *   everything would hand the whole source to the field
+ * @param initialEditCount content edit counter the buffer is at when the
+ *   session opens (T-387): the owner of the buffer that already counts its
+ *   edits passes its own value, so the generation of the session and the
+ *   generation of the buffer stay the same number
  */
 class ProjectedEditSession(
     bufferIdentity: String,
@@ -127,6 +131,7 @@ class ProjectedEditSession(
     visibleRanges: List<SourceRange>,
     initialSelection: ProjectionSelection = ProjectionSelection.point(0),
     private val revealPolicy: ProjectionRevealPolicy,
+    initialEditCount: Long = 0L,
 ) {
     private val compiler = VisibleProjectionEditCompiler()
 
@@ -134,7 +139,8 @@ class ProjectedEditSession(
         private set
 
     init {
-        val projection = VisibleProjection.of(bufferIdentity, 0L, 0L, source.length, visibleRanges)
+        require(initialEditCount >= 0L) { "initialEditCount must be >= 0: $initialEditCount" }
+        val projection = VisibleProjection.of(bufferIdentity, initialEditCount, 0L, source.length, visibleRanges)
         val canonical = initialSelection.coerced(projection.sourceLength)
         val text = projection.visibleText(source)
         val mapped = projection.toVisibleSelection(canonical, ProjectionAffinity.START)
@@ -851,7 +857,7 @@ class ProjectedEditSession(
             is ProjectionCompileResult.Edited -> {
                 val edit = result.plan.edit
                 // The plan is complete and verified: only now is anything emitted or assigned.
-                work.effects += ProjectionEffect.ApplySourceEdit(edit)
+                work.effects += ProjectionEffect.ApplySourceEdit(edit, current.absoluteSelection)
                 work.apply(edit, result.sourceReplacement)
                 if (result.rewriteField) work.rewrite(result.value.text, result.value.selection)
                 val delta = result.plan.projection.sourceLength - current.projection.sourceLength

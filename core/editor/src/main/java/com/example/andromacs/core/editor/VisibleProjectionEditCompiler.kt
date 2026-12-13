@@ -393,8 +393,16 @@ sealed interface ProjectionEffect {
      * Apply [edit] to the source with [EditorBuffer.replaceRanges] — exactly
      * one per logical edit, hence one undo step. Effects are ordered; apply
      * them in order.
+     *
+     * @property selectionBefore canonical selection the command was based on,
+     *   in the coordinates of the source before the edit. It lets the owner
+     *   of several cursors tell an edit at the caret from one elsewhere
+     *   (T-387)
      */
-    data class ApplySourceEdit(val edit: EditorBuffer.RangeEdit) : ProjectionEffect
+    data class ApplySourceEdit(
+        val edit: EditorBuffer.RangeEdit,
+        val selectionBefore: ProjectionSelection,
+    ) : ProjectionEffect
 
     /**
      * Replace the whole text of the field and set its selection (view-only:
