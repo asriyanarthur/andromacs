@@ -103,6 +103,33 @@ class ProjectedEditPlan internal constructor(
     }
 }
 
+/**
+ * How the text an edit inserted was normalized for the source: line breaks
+ * as the buffer stores them. It maps offsets of the field from the text the
+ * IME produced to the published one — for the selection of the candidate
+ * and for any other one the field shows before it is rewritten.
+ */
+class TextNormalization internal constructor(
+    /** Offset where the inserted text begins, in both texts. */
+    val oldStart: Int,
+    /** The inserted text as the IME produced it. */
+    val rawReplacement: String,
+    /** The same text as the source receives it (without the final newline a
+     * virtual-EOF insertion keeps: it is appended after everything). */
+    val replacement: String,
+) {
+    /** Offset [offset] of the raw text in the published text. */
+    fun toPublished(offset: Int): Int = when {
+        offset <= oldStart -> offset
+        offset >= oldStart + rawReplacement.length -> offset - (rawReplacement.length - replacement.length)
+        else -> oldStart + LfSourceEdit.normalizeLineBreaks(rawReplacement.substring(0, offset - oldStart)).length
+    }
+
+    /** Selection [selection] of the raw text in the published text. */
+    fun toPublished(selection: ProjectionSelection): ProjectionSelection =
+        ProjectionSelection(toPublished(selection.start), toPublished(selection.end))
+}
+
 /** Result of compiling one proposed field value. */
 sealed interface ProjectionCompileResult {
     /** The text did not change; only the selection moved (absolute [selection]). */
@@ -120,6 +147,10 @@ sealed interface ProjectionCompileResult {
      * @property rewriteField `true` when [value] differs from the candidate
      *   the IME produced, so the field has to be rewritten to stay equal to
      *   the projection
+     * @property normalization how the inserted text was normalized, when a
+     *   line break of it was (the field still shows the text as the IME
+     *   produced it until it is rewritten); `null` when none was — the texts
+     *   then differ by an appended tail at most, which moves no offset
      */
     data class Edited(
         val plan: ProjectedEditPlan,
@@ -127,6 +158,7 @@ sealed interface ProjectionCompileResult {
         val selection: ProjectionSelection,
         val sourceReplacement: String,
         val rewriteField: Boolean,
+        val normalization: TextNormalization? = null,
     ) : ProjectionCompileResult
 
     /** The edit is ambiguous at hidden bytes and must not be applied. */
@@ -283,34 +315,16 @@ class VisibleProjectionEditCompiler {
         check(plan.projection.visibleText(EditedSource(source, sourceStart, sourceEnd, sourceReplacement)) == expectedField) {
             "projection after ${plan.edit} does not show the candidate text"
         }
-        val value = ProjectedValue(expectedField, remapSelection(candidate.selection, oldStart, rawReplacement, replacement))
+        val normalization = if (rawReplacement.length == replacement.length) null else TextNormalization(oldStart, rawReplacement, replacement)
+        val value = ProjectedValue(expectedField, normalization?.toPublished(candidate.selection) ?: candidate.selection)
         return ProjectionCompileResult.Edited(
             plan = plan,
             value = value,
             selection = plan.projection.toAbsoluteSelection(value.selection, caretAffinity, fallback),
             sourceReplacement = sourceReplacement,
             rewriteField = expectedField != newText,
+            normalization = normalization,
         )
-    }
-
-    /**
-     * Selection of the candidate in the normalized text: offsets inside the
-     * typed text follow its normalized length. The final newline of a
-     * virtual-EOF insertion is appended after the caret and moves nothing.
-     */
-    private fun remapSelection(
-        selection: ProjectionSelection,
-        oldStart: Int,
-        rawReplacement: String,
-        replacement: String,
-    ): ProjectionSelection {
-        if (rawReplacement.length == replacement.length) return selection
-        fun remap(offset: Int): Int = when {
-            offset <= oldStart -> offset
-            offset >= oldStart + rawReplacement.length -> offset - (rawReplacement.length - replacement.length)
-            else -> oldStart + LfSourceEdit.normalizeLineBreaks(rawReplacement.substring(0, offset - oldStart)).length
-        }
-        return ProjectionSelection(remap(selection.start), remap(selection.end))
     }
 }
 

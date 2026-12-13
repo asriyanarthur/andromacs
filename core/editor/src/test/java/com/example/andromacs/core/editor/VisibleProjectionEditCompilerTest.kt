@@ -2376,6 +2376,28 @@ class VisibleProjectionEditCompilerTest {
         assertEquals(point(3), editor.field.selection)
         assertFalse(editor.session.hasCompositionBase)
         editor.assertConsistent()
+
+        // The refusal rewrote the field: the composition it was in is over.
+        assertFalse(editor.composing)
+        assertFalse(editor.session.composing)
+        editor.assertConsistent()
+
+        // A composition that starts now is a new session, based on the
+        // published value — the refusal left nothing behind.
+        assertEquals(accept, editor.propose(shown.replaceRange(3, 3, "가"), point(4), composingAfter = true))
+        assertTrue(editor.session.hasCompositionBase)
+        assertEquals(secret, editor.source)
+        editor.cancelComposition()
+        assertEquals(ProjectedValue(shown, point(3)), editor.field)
+        assertFalse(editor.session.hasCompositionBase)
+        editor.assertConsistent()
+
+        // Typing goes on from the position that was chosen.
+        assertEquals(accept, editor.type("Z"))
+        assertEquals("* HZead\nSECRET\nbody\n* Tail\n", editor.source)
+        assertEquals(listOf(EditorBuffer.RangeEdit(3, 3, "Z")), editor.applied)
+        assertEquals(ProjectedValue("* HZead\nbody\n* Tail\n", point(4)), editor.field)
+        editor.assertConsistent()
     }
 
     @Test
@@ -2432,6 +2454,158 @@ class VisibleProjectionEditCompilerTest {
         assertEquals("a\nHID\nb\nXY\n", editor.field.text)
         assertEquals(1, editor.rewrites.size)
         assertEquals(1, editor.session.reissueCount)
+        editor.assertConsistent()
+    }
+
+    // ==================================================================
+    // Independent review, round 4 — the remainder of m-6 and the questions
+    // ==================================================================
+
+    @Test
+    fun `R4-m1 a selection the field shows after a command with normalized line breaks survives the frame`() {
+        // The observer runs between: the CRLF is normalized, then the tap.
+        val split = Editor("ab\ncd\n", listOf(SourceRange(0, 6)))
+        split.select(point(2))
+        assertEquals(accept, split.propose("abX\r\nY\ncd\n", point(6)))
+        assertEquals(ProjectedValue("abX\nY\ncd\n", point(5)), split.field)
+        split.field = ProjectedValue(split.field.text, point(1)) // a tap
+        split.sync()
+        assertEquals(ProjectedValue("abX\nY\ncd\n", point(1)), split.field)
+
+        // The same in one frame: the field still shows the text the IME
+        // produced, and its selection is the tap.
+        val oneFrame = Editor("ab\ncd\n", listOf(SourceRange(0, 6)))
+        oneFrame.select(point(2))
+        assertEquals(accept, oneFrame.queue("abX\r\nY\ncd\n", point(6)))
+        oneFrame.field = ProjectedValue(oneFrame.field.text, point(1))
+        oneFrame.sync()
+        assertEquals(listOf(EditorBuffer.RangeEdit(2, 2, "X\nY")), oneFrame.applied)
+        assertEquals("abX\nY\ncd\n", oneFrame.source)
+        assertEquals(0, oneFrame.session.staleCount)
+        assertEquals(ProjectedValue("abX\nY\ncd\n", point(1)), oneFrame.field)
+        assertEquals(point(1), oneFrame.session.absoluteSelection)
+        assertEquals(1, oneFrame.rewrites.size)
+        oneFrame.assertConsistent()
+        // The caret is where the field shows it: the next command edits there.
+        assertEquals(accept, oneFrame.type("Q"))
+        assertEquals("aQbX\nY\ncd\n", oneFrame.source)
+        assertEquals(listOf(EditorBuffer.RangeEdit(2, 2, "X\nY"), EditorBuffer.RangeEdit(1, 1, "Q")), oneFrame.applied)
+        oneFrame.assertConsistent()
+    }
+
+    @Test
+    fun `R4-m1 a selection the field shows is mapped endpoint by endpoint`() {
+        // A drag over the text as the IME produced it — from after Y back to
+        // the carriage return of the line break: `abX·\r\nY·` —, reversed.
+        val region = Editor("ab\ncd\n", listOf(SourceRange(0, 6)))
+        region.select(point(2))
+        assertEquals(accept, region.queue("abX\r\nY\ncd\n", point(6)))
+        region.field = ProjectedValue(region.field.text, range(6, 3))
+        region.sync()
+        assertEquals(ProjectedValue("abX\nY\ncd\n", range(5, 3)), region.field)
+        assertEquals(range(5, 3), region.session.absoluteSelection)
+        assertEquals(1, region.rewrites.size)
+        region.assertConsistent()
+        // The region is real: it is what the next command replaces.
+        assertEquals(accept, region.type("Q"))
+        assertEquals("abXQ\ncd\n", region.source)
+        assertEquals(listOf(EditorBuffer.RangeEdit(2, 2, "X\nY"), EditorBuffer.RangeEdit(3, 5, "Q")), region.applied)
+        region.assertConsistent()
+
+        // Two line breaks in one replacement: the IME's own caret, after Z,
+        // skips both carriage returns.
+        val twice = Editor("ab\ncd\n", listOf(SourceRange(0, 6)))
+        twice.select(point(2))
+        assertEquals(accept, twice.queue("abX\r\nY\r\nZcd\n", point(12)))
+        assertEquals(ProjectedValue("abX\r\nY\r\nZcd\n", point(12)), twice.field) // as the IME produced it
+        twice.sync()
+        assertEquals(ProjectedValue("abX\nY\nZcd\n", point(10)), twice.field)
+        assertEquals(point(10), twice.session.absoluteSelection)
+        assertEquals("abX\nY\nZcd\n", twice.source)
+        twice.assertConsistent()
+
+        // An offset between them — after Y, before the second carriage
+        // return — follows the first one only.
+        val between = Editor("ab\ncd\n", listOf(SourceRange(0, 6)))
+        between.select(point(2))
+        assertEquals(accept, between.queue("abX\r\nY\r\nZcd\n", point(12)))
+        between.field = ProjectedValue(between.field.text, point(6))
+        between.sync()
+        assertEquals(ProjectedValue("abX\nY\nZcd\n", point(5)), between.field)
+        assertEquals(point(5), between.session.absoluteSelection)
+        assertEquals("abX\nY\nZcd\n", between.source)
+        between.assertConsistent()
+    }
+
+    @Test
+    fun `R4-m1 two normalizing commands of one frame - the map is the last one's`() {
+        // The first command appends the final line break at the virtual end,
+        // the second one collapses a CRLF. What the field shows is the text
+        // of the second command as the IME produced it — without the tail.
+        val tapped = Editor("a\n", listOf(SourceRange(0, 2)))
+        tapped.select(point(2))
+        assertEquals(accept, tapped.queue("a\nX", point(3)))
+        assertEquals(accept, tapped.queue("a\nXY\r\nZ", point(7)))
+        tapped.field = ProjectedValue(tapped.field.text, point(1))
+        tapped.sync()
+        assertEquals(listOf(EditorBuffer.RangeEdit(2, 2, "X"), EditorBuffer.RangeEdit(3, 3, "Y\nZ")), tapped.applied)
+        assertEquals("a\nXY\nZ\n", tapped.source)
+        assertEquals(0, tapped.session.staleCount)
+        assertEquals(ProjectedValue("a\nXY\nZ\n", point(1)), tapped.field)
+        assertEquals(1, tapped.rewrites.size)
+        tapped.assertConsistent()
+
+        // The IME's own caret, after Z: before the appended tail.
+        val ime = Editor("a\n", listOf(SourceRange(0, 2)))
+        ime.select(point(2))
+        assertEquals(accept, ime.queue("a\nX", point(3)))
+        assertEquals(accept, ime.queue("a\nXY\r\nZ", point(7)))
+        ime.sync()
+        assertEquals("a\nXY\nZ\n", ime.source)
+        assertEquals(ProjectedValue("a\nXY\nZ\n", point(6)), ime.field)
+        assertEquals(point(6), ime.session.absoluteSelection)
+        ime.assertConsistent()
+    }
+
+    @Test
+    fun `a frame that ends in a refusal after a normalizing command rewrites the field once`() {
+        val editor = Editor("a\n", listOf(SourceRange(0, 2)))
+        editor.select(point(2))
+        assertEquals(accept, editor.queue("a\nX", point(3)))
+        assertEquals(accept, editor.queue("a\nXY\r\nZ", point(7)))
+        // Based on the text as the IME produced it, inside the normalized line
+        // break: it has no counterpart in the published one and is stale.
+        assertEquals(accept, editor.queue("a\nXY\r\nZQ", point(8)))
+        editor.sync()
+        assertEquals("a\nXY\nZ\n", editor.source)
+        assertEquals(2, editor.applied.size)
+        assertEquals(1, editor.session.staleCount)
+        // The field is put back onto the projection: the caret is the one of
+        // the last accepted edit, with one instruction — not two.
+        assertEquals(ProjectedValue("a\nXY\nZ\n", point(6)), editor.field)
+        assertEquals(point(6), editor.session.absoluteSelection)
+        assertEquals(1, editor.rewrites.size)
+        assertEquals(1, editor.session.reissueCount)
+        editor.assertConsistent()
+    }
+
+    @Test
+    fun `a composition that commits CRLF stores LF and keeps the caret after the line break`() {
+        val editor = Editor("ab\ncd\n", listOf(SourceRange(0, 6)))
+        editor.select(point(2))
+        // Tentative: the field shows what the IME composes, line break included.
+        assertEquals(accept, editor.propose("abX\r\ncd\n", point(5), composingAfter = true))
+        assertTrue(editor.session.hasCompositionBase)
+        assertEquals("ab\ncd\n", editor.source)
+        // The commit ends the session: one edit, with the text the buffer stores.
+        assertEquals(accept, editor.propose("abX\r\nY\ncd\n", point(6), composingAfter = false))
+        assertEquals(listOf(EditorBuffer.RangeEdit(2, 2, "X\nY")), editor.applied)
+        assertEquals("abX\nY\ncd\n", editor.source)
+        assertEquals(ProjectedValue("abX\nY\ncd\n", point(5)), editor.field)
+        assertEquals(point(5), editor.session.absoluteSelection)
+        assertEquals(1, editor.rewrites.size)
+        assertFalse(editor.session.hasCompositionBase)
+        assertFalse(editor.session.composing)
         editor.assertConsistent()
     }
 

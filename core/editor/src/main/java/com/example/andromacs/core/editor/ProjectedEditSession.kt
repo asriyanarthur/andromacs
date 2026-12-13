@@ -78,6 +78,8 @@ private class Step(
     val decision: ProjectionDecision,
     /** Whether an accepted edit had to normalize the field text. */
     val rewroteField: Boolean = false,
+    /** How an accepted edit normalized the text it inserted, when it did. */
+    val normalization: TextNormalization? = null,
 )
 
 private class Prepared(val state: ProjectionSessionState, val ok: Boolean)
@@ -415,16 +417,16 @@ class ProjectedEditSession(
      * boundary and the next edit reveals instead of typing there.
      *
      * During a composition the request is deferred until the session ends and
-     * applied exactly once then (ADR-0027 §4); a newer request replaces it.
+     * applied once then (ADR-0027 §4); a newer request replaces it.
      * It is deferred only while the composition exists: not when these
      * effects rewrite the field (the source had changed behind the session),
      * which ends it.
      *
-     * With no composition in the way, a request for the visibility that is
-     * already published changes nothing — no new generation, no rewrite —, so
-     * a redundant request does not make commands in flight stale. Visibility
-     * is compared in canonical form: what the runs show, including the one
-     * caret position of a projection that shows nothing.
+     * A request for the visibility that is already published changes nothing
+     * — no new generation, no rewrite —, deferred or not, so a redundant
+     * request does not make commands in flight stale. Visibility is compared
+     * in canonical form: what the runs show, including the one caret position
+     * of a projection that shows nothing.
      *
      * @param composing whether the field has an active composition
      */
@@ -677,6 +679,9 @@ class ProjectedEditSession(
 
         var index = 0
         var normalized = false
+        // How the latest command that normalized line breaks maps the text
+        // the IME produced onto the published one.
+        var normalization: TextNormalization? = null
         while (index < pending.size) {
             val item = pending[index]
             val coordinates = chained(after, pending, index, item)
@@ -692,6 +697,7 @@ class ProjectedEditSession(
                 break
             }
             normalized = normalized || step.rewroteField
+            if (step.normalization != null) normalization = step.normalization
             index++
         }
         if (index == pending.size) {
@@ -701,9 +707,16 @@ class ProjectedEditSession(
                 // The text is the published one. The selection is the one the
                 // last command or the field chose: its offsets mean the same
                 // in the published text when the normalization only appended
-                // a tail; after normalized line breaks only the remapped
-                // selection of the last edit is exact.
-                val selection = if (after.projectedText.startsWith(observed.text)) observed.selection else after.publicValue.selection
+                // a tail. Line breaks a command normalized are mapped by that
+                // command — for the candidate's selection as for one the field
+                // shows without a command. Such a command is always the last
+                // of the frame: what follows it has no exact counterpart and
+                // is stale. Should no command report a map, it is the selection
+                // of the last edit that is published.
+                val selection = when {
+                    after.projectedText.startsWith(observed.text) -> observed.selection
+                    else -> normalization?.toPublished(observed.selection) ?: after.publicValue.selection
+                }
                 after = publish(after, ProjectedValue(after.publicValue.text, selection))
                 // One instruction for the field: the final text, tail included.
                 work.rewrite(after.publicValue.text, after.publicValue.selection)
@@ -853,6 +866,7 @@ class ProjectedEditSession(
                     ),
                     ProjectionDecision.ACCEPT,
                     rewroteField = result.rewriteField,
+                    normalization = result.normalization,
                 )
             }
 
