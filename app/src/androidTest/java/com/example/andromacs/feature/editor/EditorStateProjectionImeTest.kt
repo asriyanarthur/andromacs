@@ -78,8 +78,11 @@ class EditorStateProjectionImeTest : EditorStateProjectionTestBase() {
             shell("settings put secure selected_input_method_subtype $GBOARD_ENGLISH_SUBTYPE")
             val imm = composeRule.activity.getSystemService(InputMethodManager::class.java)
             composeRule.runOnUiThread {
+                composeRule.activity.currentFocus?.clearFocus()
                 imm.hideSoftInputFromWindow(composeRule.activity.window.decorView.windowToken, 0)
             }
+            composeRule.waitForIdle()
+            automation.waitForIdle(100, 2000)
         }
     }
 
@@ -938,6 +941,9 @@ class EditorStateProjectionImeTest : EditorStateProjectionTestBase() {
         }
         assertTrue("handwriting result=${result.get()}", latch.await(3, TimeUnit.SECONDS))
         assertEquals(InputConnection.HANDWRITING_GESTURE_RESULT_SUCCESS, result.get())
+        // SUCCESS can precede the platform's delete transition. Compose idle does
+        // not cover that window; do not destroy this Activity in the middle of it.
+        SystemClock.sleep(300)
     }
 
     private class CapturingSaveRepository : EditorSaveRepository {

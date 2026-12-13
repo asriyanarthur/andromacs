@@ -520,3 +520,9 @@
       explicit restart positive control и 20-selection storm разнесены в отдельные
       тесты production и State-spike. Ни один assert не удалён; оба исхода по-прежнему
       проверяются. Это изоляция lifecycle харнесса, не право пропускать краш.
+    - **Разделения оказалось недостаточно:** повторный shard 1 снова упал на том же
+      observer. Дальнейший A/B дал `handwritingDelete → fling`: preview-only и insert
+      зелёные, delete без reveal тоже красный. SUCCESS приходил до системного delete-
+      transition. Во всех трёх real-IME классов добавлены 300 мс после gesture SUCCESS
+      и общий teardown `clearFocus → hide IME → Compose idle → UiAutomation idle`.
+      Полный production+Windowed 24/24 и оба spike+Windowed 27/27 зелёные.
