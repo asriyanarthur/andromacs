@@ -372,31 +372,14 @@ class StateRealImeProjectionSpikeTest {
 
     private fun swipeUnexpectedKeyboardApostrophe() {
         val start = unexpectedKeyboardPoint(8.0f, 2) // m, apostrophe is its south-west corner.
-        val end = PointF(start.x - 30f, start.y + 30f)
-        val downTime = SystemClock.uptimeMillis()
-        val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, start.x, start.y, 0)
-        assertTrue(automation.injectInputEvent(down, true))
-        down.recycle()
-        val move = MotionEvent.obtain(
-            downTime,
-            SystemClock.uptimeMillis(),
-            MotionEvent.ACTION_MOVE,
-            end.x,
-            end.y,
-            0,
+        // Stay inside the m key, but clear the default corner-swipe threshold
+        // decisively: the old 30×30 px diagonal was borderline on a fresh AVD.
+        val end = PointF(start.x - 60f, start.y + 60f)
+        // Let the platform generate the complete time-separated touchscreen gesture.
+        shell(
+            "input touchscreen swipe ${start.x.toInt()} ${start.y.toInt()} " +
+                "${end.x.toInt()} ${end.y.toInt()} 300",
         )
-        assertTrue(automation.injectInputEvent(move, true))
-        move.recycle()
-        val up = MotionEvent.obtain(
-            downTime,
-            SystemClock.uptimeMillis(),
-            MotionEvent.ACTION_UP,
-            end.x,
-            end.y,
-            0,
-        )
-        assertTrue(automation.injectInputEvent(up, true))
-        up.recycle()
         SystemClock.sleep(250)
         composeRule.waitForIdle()
     }

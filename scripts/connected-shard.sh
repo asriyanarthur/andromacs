@@ -78,6 +78,35 @@ D2="$(start_avd "$AVD2")" || { fail "AVD $AVD2 не поднялся: $OUT_DIR/a
 [[ "$D1" != "$D2" ]] || { fail "Оба AVD дали одно устройство ($D1) — шардинг невозможен"; exit 1; }
 log "Устройства: $D1 ($AVD1), $D2 ($AVD2)"
 
+# Real Unexpected Keyboard tests are mandatory on BOTH shards. Use only the
+# pinned official 2.2.1 release (the same digest recorded by T-385); on a fresh
+# AVD an absent package otherwise turns into five misleading mid-suite failures.
+ensure_unexpected_keyboard() {
+  local d="$1" id="juloo.keyboard2/.Keyboard2"
+  local apk="${UNEXPECTED_KEYBOARD_APK:-$REPO_ROOT/build/test-provisioning/unexpected-keyboard-2.2.1.apk}"
+  local expected="14296902591e5e3c8f9040b3fc8a309d0071cd0fa4085c159f1187a48722881d"
+  local actual attempt
+  if ! adb -s "$d" shell pm path juloo.keyboard2 2>/dev/null | grep -q '^package:'; then
+    [[ -f "$apk" ]] || { fail "На $d нет Unexpected Keyboard; положите официальный APK 2.2.1 в $apk или задайте UNEXPECTED_KEYBOARD_APK"; exit 1; }
+    actual="$(shasum -a 256 "$apk" | awk '{print $1}')"
+    [[ "$actual" == "$expected" ]] || { fail "Unexpected Keyboard APK: sha256 $actual ≠ $expected"; exit 1; }
+    adb -s "$d" install -r "$apk" > "$OUT_DIR/ime-install-$d.log" 2>&1 \
+      || { fail "Установка Unexpected Keyboard на $d упала"; exit 1; }
+    for attempt in $(seq 1 30); do
+      adb -s "$d" shell pm path juloo.keyboard2 2>/dev/null | grep -q '^package:' && break
+      sleep 2
+    done
+  fi
+  adb -s "$d" shell pm path juloo.keyboard2 2>/dev/null | grep -q '^package:' \
+    || { fail "Unexpected Keyboard на $d не завершил package commit за 60 с"; exit 1; }
+  adb -s "$d" shell ime enable "$id" >> "$OUT_DIR/ime-install-$d.log" 2>&1 \
+    || { fail "Не удалось включить Unexpected Keyboard на $d"; exit 1; }
+  adb -s "$d" shell ime list -s | tr -d '\r' | grep -Fxq "$id" \
+    || { fail "Unexpected Keyboard не опубликован IME-manager на $d"; exit 1; }
+}
+for d in "$D1" "$D2"; do ensure_unexpected_keyboard "$d"; done
+ok "Real-IME prerequisites готовы на обоих устройствах"
+
 # --- Установка ----------------------------------------------------------------
 for d in "$D1" "$D2"; do
   adb -s "$d" install -r -d "$APP_APK" > "$OUT_DIR/install-$d.log" 2>&1 \

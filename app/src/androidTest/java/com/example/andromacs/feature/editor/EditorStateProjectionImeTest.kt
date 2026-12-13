@@ -40,6 +40,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import android.view.KeyEvent as AndroidKeyEvent
@@ -396,31 +397,14 @@ class EditorStateProjectionImeTest : EditorStateProjectionTestBase() {
 
     private fun swipeUnexpectedKeyboardApostrophe() {
         val start = unexpectedKeyboardPoint(8.0f, 2)
-        val end = PointF(start.x - 30f, start.y + 30f)
-        val downTime = SystemClock.uptimeMillis()
-        val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, start.x, start.y, 0)
-        assertTrue(automation.injectInputEvent(down, true))
-        down.recycle()
-        val move = MotionEvent.obtain(
-            downTime,
-            SystemClock.uptimeMillis(),
-            MotionEvent.ACTION_MOVE,
-            end.x,
-            end.y,
-            0,
+        // Stay inside the m key, but clear the default corner-swipe threshold
+        // decisively: the old 30×30 px diagonal was borderline on a fresh AVD.
+        val end = PointF(start.x - 60f, start.y + 60f)
+        // Let the platform generate the complete time-separated touchscreen gesture.
+        shell(
+            "input touchscreen swipe ${start.x.toInt()} ${start.y.toInt()} " +
+                "${end.x.toInt()} ${end.y.toInt()} 300",
         )
-        assertTrue(automation.injectInputEvent(move, true))
-        move.recycle()
-        val up = MotionEvent.obtain(
-            downTime,
-            SystemClock.uptimeMillis(),
-            MotionEvent.ACTION_UP,
-            end.x,
-            end.y,
-            0,
-        )
-        assertTrue(automation.injectInputEvent(up, true))
-        up.recycle()
         SystemClock.sleep(250)
         composeRule.waitForIdle()
         recordComposition()
@@ -596,8 +580,17 @@ class EditorStateProjectionImeTest : EditorStateProjectionTestBase() {
         composeRule.waitForIdle()
         assertEquals("a\n박 \n", host.source.toString())
         assertEquals("a\n박 \n", adapter.text)
-        // Gboard terminates the Korean syllable and its Space in one composition edit.
-        assertEquals(listOf(EditorBuffer.RangeEdit(2, 2, "박 ")), host.applied)
+        // Gboard may bundle Space into the terminal composition edit or deliver it
+        // after the commit as a separate direct command. Both wire forms have an
+        // exact source-edit oracle; the latter is not a second composition edit.
+        when (host.applied) {
+            listOf(EditorBuffer.RangeEdit(2, 2, "박 ")) -> Unit
+            listOf(
+                EditorBuffer.RangeEdit(2, 2, "박"),
+                EditorBuffer.RangeEdit(3, 3, " "),
+            ) -> Unit
+            else -> fail("Unexpected Gboard EOF edit sequence: ${host.applied}")
+        }
         assertEquals(4, adapter.absoluteSelection.end)
     }
 

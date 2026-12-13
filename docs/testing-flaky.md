@@ -499,3 +499,14 @@
       выбирать слово на несколько строк ниже верха и держать initial positive
       control; иначе DOWN достаётся toolbar, selection остаётся прежним даже при
       правильно вычисленном cursor anchor.
+47. **Unexpected Keyboard Compose: corner-swipe даёт `m` вместо `é` на свежем AVD**
+    (T-387, полный connected и точечные прогоны 2026-12-13).
+    - Симптом: после Compose → `e` жест по `m` не активирует её SW-corner
+      apostrophe, а совершает обычный тап `m`; production и State-spike имеют один
+      и тот же красный exact-source oracle. Пакет/раскладка при этом правильные.
+    - Причина: прежняя диагональ 30×30 px была на границе штатного порога
+      corner-swipe; одиночный raw MOVE, серия MOVE и платформенный swipe той же
+      длины воспроизводили `m`. Диагональ 60×60 px внутри той же клавиши через
+      `input touchscreen swipe … 300` зелёная в обоих классах.
+    - Это исправление жеста, НЕ environmental-обход: ожидание `é`, отсутствие
+      source edit до terminal commit и отсутствие Android composition сохранены.
