@@ -292,9 +292,18 @@ class StateVisibleProjectionAdapter(
         // further shift is anchored to the owner's selection again.
         if (clampedBefore && shown.any { it is ProjectionEffect.RewriteField }) anchorToOwner(previous)
         if (selection != null) {
-            val visible = session.projection.toVisibleSelection(selection, ProjectionAffinity.START)
+            finishComposition()
+            // A terminal commit may apply deferred visibility. Map the canonical
+            // selection through THAT projection, not the one it replaced.
+            var visible = session.projection.toVisibleSelection(selection, ProjectionAffinity.START)
+            if (visible == null) {
+                // Explicit selection must become visible through the owner's
+                // reveal policy, never by applying a stale visible offset.
+                val ranges = host.rangesToReveal(session.projection.visibleRanges(), selection)
+                apply(session.requestVisibility(ranges, host.source), session.fieldValue.selection)
+                visible = session.projection.toVisibleSelection(selection, ProjectionAffinity.START)
+            }
             if (visible != null) {
-                finishComposition()
                 // Read before the session moves the selection: what it shows now.
                 val shown = session.fieldValue.selection
                 apply(session.select(visible), shown)

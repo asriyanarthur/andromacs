@@ -1,5 +1,7 @@
 package com.example.andromacs.feature.editor
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.util.Log
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.AnnotatedString
@@ -10,7 +12,9 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.core.editor.ProjectionSelection
 import com.example.andromacs.core.editor.SourceRange
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -120,7 +124,93 @@ class EditorStateProjectionTest : EditorStateProjectionTestBase() {
         assertEquals(TextRange(1), adapter.selection)
     }
 
+    @Test
+    fun deferredWindowThenCollapsedSelection_usesTheNewProjectionBeforeTheNextEdit() {
+        show(
+            "ab\ncd\nef\ngh\n",
+            initialSelection = point(4),
+            initialRanges = listOf(SourceRange(0, 7)),
+        )
+        inputConnection()
+        ime {
+            setComposingText("X", 1)
+            adapter.sync()
+            host.window = listOf(SourceRange(3, 12))
+            adapter.syncVm(point(1))
+        }
+        assertEquals("explicit selection after deferred reissue", point(1), adapter.absoluteSelection)
+
+        ime {
+            commitText("Q", 1)
+            adapter.sync()
+        }
+        assertEquals("aQb\ncXd\nef\ngh\n", host.source.toString())
+    }
+
+    @Test
+    fun deferredWindowThenReversedSelection_mapsBothEndpointsOnTheNewProjection() {
+        show(
+            "ab\ncd\nef\ngh\n",
+            initialSelection = point(4),
+            initialRanges = listOf(SourceRange(0, 7)),
+        )
+        inputConnection()
+        ime {
+            setComposingText("X", 1)
+            adapter.sync()
+            host.window = listOf(SourceRange(3, 12))
+            adapter.syncVm(ProjectionSelection(6, 4))
+        }
+        assertEquals(ProjectionSelection(6, 4), adapter.absoluteSelection)
+    }
+
     // --- selection and semantics ---------------------------------------------
+
+    @Test
+    fun cutAcrossFoldJoint_rejectThenRetryAndPaste_haveExactSourceAndPoint() {
+        val source = "* Head\nSECRET\nbody\n* Tail\n"
+        show(source, initialRanges = listOf(SourceRange(0, 7), SourceRange(14, 26)))
+        inputConnection()
+        val clipboard = InstrumentationRegistry.getInstrumentation().targetContext
+            .getSystemService(ClipboardManager::class.java)
+        composeRule.runOnUiThread {
+            clipboard.setPrimaryClip(ClipData.newPlainText("projection", "CUT-SENTINEL"))
+        }
+        selectVisible(TextRange(6, 12))
+
+        composeRule.onNodeWithTag(TAG).performSemanticsAction(SemanticsActions.CutText)
+        composeRule.waitForIdle()
+        assertEquals("first cross-run cut must be rejected", source, host.source.toString())
+        assertEquals(emptyList<EditorBuffer.RangeEdit>(), host.applied)
+        assertEquals(1, adapter.revealRejectCount)
+        assertEquals(1, host.reveals)
+        assertEquals(source, adapter.text)
+        assertEquals(ProjectionSelection(6, 19), adapter.absoluteSelection)
+        assertFalse(host.buffer.isDirty)
+
+        // Retry the same canonical selection now that reveal has completed.
+        selectVisible(TextRange(6, 19))
+        composeRule.onNodeWithTag(TAG).performSemanticsAction(SemanticsActions.CutText)
+        composeRule.waitForIdle()
+        assertEquals("* Head* Tail\n", host.source.toString())
+        assertEquals(listOf(EditorBuffer.RangeEdit(6, 19, "")), host.applied)
+        assertEquals(point(6), adapter.absoluteSelection)
+        assertEquals(1, adapter.revealRejectCount)
+
+        composeRule.onNodeWithTag(TAG).performSemanticsAction(SemanticsActions.PasteText)
+        composeRule.waitForIdle()
+        assertEquals(source, host.source.toString())
+        assertEquals(
+            listOf(
+                EditorBuffer.RangeEdit(6, 19, ""),
+                EditorBuffer.RangeEdit(6, 6, "\nSECRET\nbody\n"),
+            ),
+            host.applied,
+        )
+        assertEquals(point(19), adapter.absoluteSelection)
+        // Clipboard read stays last (testing-flaky §24).
+        assertEquals("\nSECRET\nbody\n", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+    }
 
     @Test
     fun anImeSelectionEcho_isDropped() {

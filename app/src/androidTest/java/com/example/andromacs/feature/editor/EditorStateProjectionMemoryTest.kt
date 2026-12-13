@@ -98,6 +98,18 @@ private fun median(values: List<Long>): Long {
     return values.sorted()[values.size / 2]
 }
 
+/** Robust absolute retained-growth slope in bytes per measured cycle. */
+private fun medianSlope(values: List<Long>): Long {
+    require(values.size >= 2)
+    val slopes = mutableListOf<Long>()
+    for (from in values.indices) {
+        for (to in from + 1 until values.size) {
+            slopes += (values[to] - values[from]) / (to - from)
+        }
+    }
+    return median(slopes)
+}
+
 private fun readFixturePrefix(path: String, minimumChars: Int = 21_000): String {
     val result = StringBuilder()
     File(path).bufferedReader().use { reader ->
@@ -330,6 +342,16 @@ class EditorStateProjectionMemoryTest : EditorStateProjectionTestBase() {
                 median(heapDeltas) in 0..budget,
             )
             assertPssSafety(label, name, budget, baselinePss, pssDeltas)
+            val baselineHeap = runs.map { run -> run.baselineStages.first { it.name == name }.settled.heap }
+            val largeHeap = runs.map { run -> run.stages.first { it.name == name }.settled.heap }
+            assertAbsoluteLeakSafety(
+                label,
+                name,
+                sourceBytes,
+                baselineHeap,
+                largeHeap,
+                largePss,
+            )
         }
         val finalHeapDeltas = runs.map { run ->
             run.stages.last().settled.heap - run.baselineStages.last().settled.heap
@@ -373,6 +395,35 @@ class EditorStateProjectionMemoryTest : EditorStateProjectionTestBase() {
         assertTrue(
             "$label stage=$stage paired median PSS $medianDelta exceeds $budget; deltas=$deltas",
             medianDelta <= budget,
+        )
+    }
+
+    private fun assertAbsoluteLeakSafety(
+        label: String,
+        stage: String,
+        sourceBytes: Int,
+        baselineHeap: List<Long>,
+        largeHeap: List<Long>,
+        largePss: List<Long>,
+    ) {
+        // A constant paired delta hides a linear leak: old leaks are already in
+        // both sides of the next pair. Judge the ABSOLUTE large-side series;
+        // baseline is published too, but must not cancel a real retained slope.
+        val heapGrowth = medianSlope(largeHeap)
+        val pssGrowth = medianSlope(largePss)
+        // One retained file per cycle must be red. PSS also carries native/driver
+        // drift, so the absolute leak threshold is half a file per cycle; the
+        // existing ≤3× paired median criteria stay unchanged and independent.
+        val budget = sourceBytes / 2L
+        println(
+            "PROBE T387 MEM-LEAK scenario=$label stage=$stage " +
+                "heapGrowth=$heapGrowth pssGrowth=$pssGrowth budget=$budget " +
+                "largeHeap=$largeHeap baselineHeap=$baselineHeap",
+        )
+        assertTrue(
+            "$label stage=$stage absolute retained heap growth $heapGrowth > $budget/cycle; " +
+                "PSS slope=$pssGrowth is diagnostic (native drift), paired PSS rules already ran",
+            heapGrowth <= budget,
         )
     }
 

@@ -85,12 +85,19 @@ ensure_unexpected_keyboard() {
   local d="$1" id="juloo.keyboard2/.Keyboard2"
   local apk="${UNEXPECTED_KEYBOARD_APK:-$REPO_ROOT/build/test-provisioning/unexpected-keyboard-2.2.1.apk}"
   local expected="14296902591e5e3c8f9040b3fc8a309d0071cd0fa4085c159f1187a48722881d"
-  local actual attempt
-  if ! adb -s "$d" shell pm path juloo.keyboard2 2>/dev/null | grep -q '^package:'; then
-    [[ -f "$apk" ]] || { fail "На $d нет Unexpected Keyboard; положите официальный APK 2.2.1 в $apk или задайте UNEXPECTED_KEYBOARD_APK"; exit 1; }
+  local actual="" installedPath attempt
+  installedPath="$(adb -s "$d" shell pm path juloo.keyboard2 2>/dev/null | tr -d '\r' | head -n1 | sed 's/^package://')"
+  if [[ -n "$installedPath" ]]; then
+    # Existing packages are verified too, not trusted by package name alone.
+    adb -s "$d" pull "$installedPath" "$OUT_DIR/ime-$d.apk" > "$OUT_DIR/ime-install-$d.log" 2>&1 \
+      || { fail "Не удалось прочитать Unexpected Keyboard APK с $d"; exit 1; }
+    actual="$(shasum -a 256 "$OUT_DIR/ime-$d.apk" | awk '{print $1}')"
+  fi
+  if [[ "$actual" != "$expected" ]]; then
+    [[ -f "$apk" ]] || { fail "На $d Unexpected Keyboard отсутствует/не pinned; нужен официальный APK 2.2.1 в $apk или UNEXPECTED_KEYBOARD_APK"; exit 1; }
     actual="$(shasum -a 256 "$apk" | awk '{print $1}')"
     [[ "$actual" == "$expected" ]] || { fail "Unexpected Keyboard APK: sha256 $actual ≠ $expected"; exit 1; }
-    adb -s "$d" install -r "$apk" > "$OUT_DIR/ime-install-$d.log" 2>&1 \
+    adb -s "$d" install -r -d "$apk" >> "$OUT_DIR/ime-install-$d.log" 2>&1 \
       || { fail "Установка Unexpected Keyboard на $d упала"; exit 1; }
     for attempt in $(seq 1 30); do
       adb -s "$d" shell pm path juloo.keyboard2 2>/dev/null | grep -q '^package:' && break
@@ -226,7 +233,9 @@ log "Итог: $TOTAL тестов суммарно, фаз с падениям�
 # paired memory 2), остальное — State/legacy spike и editor guards. Итерация 4
 # разделила restart positive control и selection storm в production/State-spike
 # на независимые lifecycle-тесты: +2, без удаления assertions = 690.
-EXPECTED_TOTAL="${EXPECTED_TOTAL:-690}"
+# Круг 1 ревью T-387: +10 same-frame/deferred-selection/canonical-copy/cut guards
+# (raw @Test: 700); JVM DeferredCommandTest в connected не входит.
+EXPECTED_TOTAL="${EXPECTED_TOTAL:-700}"
 if [[ "$TOTAL" -ne "$EXPECTED_TOTAL" ]]; then
   fail "Полнота сьюта: $TOTAL ≠ ожидаемых $EXPECTED_TOTAL (потери или дубли шардов)"
   exit 1

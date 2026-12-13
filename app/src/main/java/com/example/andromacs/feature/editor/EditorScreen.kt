@@ -698,11 +698,36 @@ private class FieldHost(
     }
 }
 
-/** A command the field consumed instead of text input; run after the field took it back (T-387). */
-private class DeferredCommand {
-    var action: (() -> Unit)? = null
+/** Commands deferred until observation, including candidates not classified yet. */
+internal class DeferredCommand {
+    sealed interface Entry {
+        data class Action(val action: () -> Unit) : Entry
+        data class Candidate(val base: ProjectedValue, val candidate: ProjectedValue) : Entry
+    }
 
-    fun take(): (() -> Unit)? = action.also { action = null }
+    private val queue = ArrayDeque<Entry>()
+    var processing = false
+        private set
+    val pending: Boolean get() = queue.isNotEmpty()
+
+    fun addAction(action: () -> Unit) {
+        queue.addLast(Entry.Action(action))
+    }
+
+    fun addCandidate(base: ProjectedValue, candidate: ProjectedValue) {
+        queue.addLast(Entry.Candidate(base, candidate))
+    }
+
+    fun take(): Entry? = if (queue.isEmpty()) null else queue.removeFirst()
+
+    inline fun <T> process(block: () -> T): T {
+        processing = true
+        return try {
+            block()
+        } finally {
+            processing = false
+        }
+    }
 }
 
 /**
@@ -1569,6 +1594,7 @@ private fun EditorContent(
     // для ctrl-коммитов ЙЦУКЕН (вердикт спайка T-361 OQ-S064-1).
     val mcUi = mc?.state?.collectAsState()?.value ?: McUiState()
     val mcActive = mc != null && mcUi.active
+    fun mcActiveNow(): Boolean = mc?.state?.value?.active == true
     val mcKm = remember(onOccur != null) { mcKeymap(onOccur != null) }
     val mcMachine = remember { ModifierMachine() }
     // S-064 FR-4: IME-композиция в mc — tentative в сессии адаптера (T-387):
@@ -1702,57 +1728,62 @@ private fun EditorContent(
     // effect that works on it.
     val fieldText = field.text
     LaunchedEffect(fieldText, buffer, todoKeywords) {
-        val sourceText = fieldText
-        delay(HIGHLIGHT_DEBOUNCE_MS.toLong())
-        // Cheap guard first: counting newlines allocates nothing, while
-        // `lines()` for a pathological fragment would already build 20k strings.
-        val lineCount = sourceText.count { it == '\n' } + 1
-        if (!EditorOutputTransformation.isHighlightable(lineCount)) {
-            readyHighlight = null
-            return@LaunchedEffect
-        }
-        // `runCatching` stays *inside* `withContext`: a cancelled effect (the
-        // next keystroke) then propagates as cancellation instead of being
-        // reported as a scanner failure.
-        val outcome = withContext(Dispatchers.Default) {
-            runCatching {
-                // T-232: the faces use the effective set of the BUFFER — its
-                // first `#+TODO:` directive, else the app fallback — resolved
-                // here, off the keystroke path, together with the scan.
-                val effectiveKeywords = effectiveTodoKeywords(buffer, todoKeywords)
-                val lines = sourceText.lines()
-                if (highlightTicks.incrementAndGet() % HIGHLIGHT_MEASURE_EVERY == 1) {
-                    // The attributes map is filled inside the block, before the
-                    // timing record is published, so `spans` is reported too.
-                    val attributes = mutableMapOf(
-                        "lines" to lineCount.toString(),
-                        "debounce_ms" to HIGHLIGHT_DEBOUNCE_MS.toString(),
-                    )
-                    AppLog.measure("perf.editor.highlight", attributes) {
+        // Compose's unconfined test dispatcher may resume the continuation on
+        // the scanner thread. Snapshot publication and the next test frame must
+        // stay on Main even though the scanner itself runs on Default.
+        withContext(Dispatchers.Main.immediate) {
+            val sourceText = fieldText
+            delay(HIGHLIGHT_DEBOUNCE_MS.toLong())
+            // Cheap guard first: counting newlines allocates nothing, while
+            // `lines()` for a pathological fragment would already build 20k strings.
+            val lineCount = sourceText.count { it == '\n' } + 1
+            if (!EditorOutputTransformation.isHighlightable(lineCount)) {
+                readyHighlight = null
+                return@withContext
+            }
+            // `runCatching` stays *inside* `withContext`: a cancelled effect (the
+            // next keystroke) then propagates as cancellation instead of being
+            // reported as a scanner failure.
+            val outcome = withContext(Dispatchers.Default) {
+                runCatching {
+                    // T-232: the faces use the effective set of the BUFFER — its
+                    // first `#+TODO:` directive, else the app fallback — resolved
+                    // here, off the keystroke path, together with the scan.
+                    val effectiveKeywords = effectiveTodoKeywords(buffer, todoKeywords)
+                    val lines = sourceText.lines()
+                    if (highlightTicks.incrementAndGet() % HIGHLIGHT_MEASURE_EVERY == 1) {
+                        // The attributes map is filled inside the block, before the
+                        // timing record is published, so `spans` is reported too.
+                        val attributes = mutableMapOf(
+                            "lines" to lineCount.toString(),
+                            "debounce_ms" to HIGHLIGHT_DEBOUNCE_MS.toString(),
+                        )
+                        AppLog.measure("perf.editor.highlight", attributes) {
+                            OrgFaceScanner.scanBlock(lines, effectiveKeywords)
+                                .also { scanned -> attributes["spans"] = scanned.size.toString() }
+                        }
+                    } else {
                         OrgFaceScanner.scanBlock(lines, effectiveKeywords)
-                            .also { scanned -> attributes["spans"] = scanned.size.toString() }
                     }
-                } else {
-                    OrgFaceScanner.scanBlock(lines, effectiveKeywords)
                 }
             }
+            outcome.fold(
+                onSuccess = { spans ->
+                    // Publish only if the field still shows the scanned text: a
+                    // keystroke that raced the background pass must never receive
+                    // the spans of an older document.
+                    if (field.text == sourceText) readyHighlight = sourceText to spans
+                },
+                onFailure = { error ->
+                    AppLog.event(
+                        "ui.faces.scanner_error",
+                        attributes = mapOf(
+                            "error" to (error.message ?: error.javaClass.simpleName),
+                        ),
+                    )
+                },
+            )
         }
-        outcome.fold(
-            onSuccess = { spans ->
-                // Publish only if the field still shows the scanned text: a
-                // keystroke that raced the background pass must never receive
-                // the spans of an older document.
-                if (field.text == sourceText) readyHighlight = sourceText to spans
-            },
-            onFailure = { error ->
-                AppLog.event(
-                    "ui.faces.scanner_error",
-                    attributes = mapOf(
-                        "error" to (error.message ?: error.javaClass.simpleName),
-                    ),
-                )
-            },
-        )
     }
     val orgFaces = LocalOrgFaces.current
     // S-047 FR-5 (T-269): курсор-блок — полупрозрачный primary ПОД текстом
@@ -2253,11 +2284,12 @@ private fun EditorContent(
                 } else {
                     field.sync()
                     val selection = field.selection
-                    val origin = field.origin
+                    val absolute = field.absoluteSelection
                     val (start, end) = if (selection.collapsed) {
                         markState.start to markState.endExclusive
                     } else {
-                        origin + selection.min to origin + selection.max
+                        // Canonical source range, including hidden bytes between runs.
+                        absolute.min to absolute.max
                     }
                     val copied = onKillRingSave(start, end)
                     if (copied == null) {
@@ -2736,7 +2768,7 @@ private fun EditorContent(
         // (находка 3 спайка T-361), логические строки ядра; визуальный путь
         // C-n/C-p ниже — только вне mc. `M-<`/`M->` — run-once (M-2 ревью):
         // fan-out схлопнул бы курсоры в offset 0. Журнал пишет VM (publishPoint).
-        if (mcActive && motion != null && motion in MultiCursorState.FANOUT_MOTIONS) {
+        if (mcActiveNow() && motion != null && motion in MultiCursorState.FANOUT_MOTIONS) {
             val target = mc!!.move(motion, viewportLines(), source) ?: return false
             visualGoalColumn = null
             applyMcPoint(target)
@@ -2833,7 +2865,7 @@ private fun EditorContent(
             }
             // S-064 FR-3/FR-6: двухступенчатый C-g и RET-выход режима MC.
             MxCommands.MC_KEYBOARD_QUIT -> {
-                if (!mcActive || !mc!!.keyboardQuit()) return false
+                if (!mcActiveNow() || !mc!!.keyboardQuit()) return false
                 applyMcPoint(mc.state.value.masterPoint)
             }
             MxCommands.MC_MODE -> {
@@ -2842,15 +2874,15 @@ private fun EditorContent(
             }
             // S-064 FR-3: DEL/C-d/C-j режима MC — fan-out удаления/newline.
             EDITOR_CMD_DELETE_BACKWARD -> {
-                if (!mcActive || !mc!!.deleteBackward()) return false
+                if (!mcActiveNow() || !mc!!.deleteBackward()) return false
                 applyMcPoint(mc.state.value.masterPoint)
             }
             EDITOR_CMD_DELETE_CHAR -> {
-                if (!mcActive || !mc!!.deleteForward()) return false
+                if (!mcActiveNow() || !mc!!.deleteForward()) return false
                 applyMcPoint(mc.state.value.masterPoint)
             }
             EDITOR_CMD_NEWLINE -> {
-                if (!mcActive || !mc!!.newline()) return false
+                if (!mcActiveNow() || !mc!!.newline()) return false
                 applyMcPoint(mc.state.value.masterPoint)
             }
             Keymaps.CMD_ISEARCH_FORWARD -> when {
@@ -2929,7 +2961,7 @@ private fun EditorContent(
             // регион через VM (publishPoint публикует диапазон).
             // S-064 FR-7 (T-364): в mc — set-mark независимо на каждом курсоре.
             MxCommands.SET_MARK_COMMAND -> {
-                if (mcActive) {
+                if (mcActiveNow()) {
                     if (!mc!!.setMark()) return false
                     applyMcPoint(mc.state.value.masterPoint)
                 } else {
@@ -2944,7 +2976,7 @@ private fun EditorContent(
             // региона — «Mark is not set», копии нет.
             // S-064 FR-7 (T-364): в mc — join регионов всех курсоров через \n.
             MxCommands.KILL_RING_SAVE -> {
-                if (mcActive) {
+                if (mcActiveNow()) {
                     val copied = mc!!.killRingSave()
                     if (copied == null) {
                         noMarkBanner = true
@@ -2955,11 +2987,12 @@ private fun EditorContent(
                 } else {
                     field.sync()
                     val selection = field.selection
-                    val origin = field.origin
+                    val absolute = field.absoluteSelection
                     val (start, end) = if (selection.collapsed) {
                         markState.start to markState.endExclusive
                     } else {
-                        origin + selection.min to origin + selection.max
+                        // Canonical source range, including hidden bytes between runs.
+                        absolute.min to absolute.max
                     }
                     val copied = onKillRingSave(start, end)
                     if (copied == null) {
@@ -2979,7 +3012,7 @@ private fun EditorContent(
             // не равен ей (Emacs interprogram-paste).
             // S-064 FR-7 (T-364): в mc — вставка на всех курсорах.
             MxCommands.YANK -> {
-                if (mcActive) {
+                if (mcActiveNow()) {
                     val inserted = mc!!.yank(clipboard.getText()?.text) ?: return false
                     applyMcPoint(mc.state.value.masterPoint)
                 } else {
@@ -2991,7 +3024,7 @@ private fun EditorContent(
             // S-059 FR-6: M-y — замена последней вставки более старым элементом.
             // S-064 FR-7 (T-364): в mc — якорь point − длина последнего yank.
             MxCommands.YANK_POP -> {
-                if (mcActive) {
+                if (mcActiveNow()) {
                     val inserted = mc!!.yankPop() ?: return false
                     applyMcPoint(mc.state.value.masterPoint)
                 } else {
@@ -3061,6 +3094,11 @@ private fun EditorContent(
         if (field.composing) return null
         val old = TextFieldValue(base.text, TextRange(base.selection.start, base.selection.end))
         val new = TextFieldValue(candidate.text, TextRange(candidate.selection.start, candidate.selection.end))
+        // A deferred candidate is classified after the previous action, before
+        // Compose necessarily recomposes. Read the owner's live mode, not the
+        // snapshot captured by this composition (RET→RET must insert once).
+        val modeActive = mcActiveNow()
+        hostController.keymap = if (modeActive) mcKm else editorKm
         val armed = hostController.pending
         if (armed != null && armed.active(SystemClock.elapsedRealtime())) {
             val inserted = insertedChar(old, new)
@@ -3080,21 +3118,21 @@ private fun EditorContent(
                 val consumed = when {
                     // C-s/C-r в mc — Absorb+подсказка (FR-3): коммит ЙЦУКЕН не
                     // должен вставлять символ fan-out'ом.
-                    mcActive && mcIsearchAbsorb(ins) -> {
+                    modeActive && mcIsearchAbsorb(ins) -> {
                         mcLocalHint = "mc: поиск недоступен (C-s/C-r)"
                         true
                     }
                     // M-5 (ревью M85): префиксы C-S-c/C-c взводятся коммитом и
                     // ВНЕ mc (FR-9 исключение; других префиксов в EDITOR нет) —
                     // иначе вход edit-lines/mark-all коммитом недостижим.
-                    mcActive || isMcMarking || resolution is Resolution.Prefix ->
+                    modeActive || isMcMarking || resolution is Resolution.Prefix ->
                         resolution is Resolution.Command || resolution is Resolution.Prefix
                     else -> false
                 }
                 if (consumed) return { hostController.injectConsuming(commitInput) }
             }
         }
-        if (mcActive && (insertedChar(old, new) == '\n' || replacedRegionChar(old, new) == '\n')) {
+        if (modeActive && (insertedChar(old, new) == '\n' || replacedRegionChar(old, new) == '\n')) {
             return { mc?.toggleMode() }
         }
         return null
@@ -3106,13 +3144,46 @@ private fun EditorContent(
     // the field is being edited, and a command moves its selection —, so it
     // is run right after the observation of the reverted command.
     val consumedInput = remember { DeferredCommand() }
+
+    /** Executes deferred candidates in order, classifying each after the previous action. */
+    fun drainDeferredInput() {
+        consumedInput.process {
+            while (true) {
+                when (val next = consumedInput.take() ?: break) {
+                    is DeferredCommand.Entry.Action -> next.action()
+                    is DeferredCommand.Entry.Candidate -> {
+                        // This is an observation, not an InputTransformation. It
+                        // is safe to run the command or admit its text now.
+                        if (field.admitCommand(next.base, next.candidate)) {
+                            field.state.edit {
+                                replace(0, length, next.candidate.text)
+                                selection = TextRange(next.candidate.selection.start, next.candidate.selection.end)
+                            }
+                        }
+                        field.sync()
+                    }
+                }
+            }
+        }
+    }
     SideEffect {
         field.commandInterceptor = { base, candidate ->
             // A command of the user is about the caret: the field may follow it.
             caretFollowSuspended = false
             visualGoalColumn = null
-            consumedInput.action = consumeImeCommit(base, candidate)
-            consumedInput.action != null
+            if (consumedInput.pending && !consumedInput.processing) {
+                // Do not classify against the state before the earlier command.
+                consumedInput.addCandidate(base, candidate)
+                true
+            } else {
+                val action = consumeImeCommit(base, candidate)
+                if (consumedInput.processing) {
+                    action?.invoke()
+                } else if (action != null) {
+                    consumedInput.addAction(action)
+                }
+                action != null
+            }
         }
     }
     // T-387: the observer of the field. Every command of the IME or the
@@ -3125,7 +3196,7 @@ private fun EditorContent(
         field.reportSelectionToOwner()
         snapshotFlow { field.observation }.collect {
             field.sync()
-            consumedInput.take()?.invoke()
+            drainDeferredInput()
         }
     }
 

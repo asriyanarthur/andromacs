@@ -17,13 +17,18 @@ import android.view.inputmethod.HandwritingGesture
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.InsertGesture
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyPress
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.test.performKeyInput as composeKeyInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.core.editor.EditorBuffer
@@ -31,6 +36,8 @@ import com.example.andromacs.core.editor.SourceRange
 import com.example.andromacs.core.io.FileFingerprint
 import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.core.io.save.SaveSuccess
+import com.example.andromacs.core.keys.KeyCode
+import com.example.andromacs.ui.keys.performKeyInput
 import com.example.andromacs.ui.theme.AndromacsTheme
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -47,6 +54,7 @@ import org.junit.runner.RunWith
 import android.view.KeyEvent as AndroidKeyEvent
 
 /** Real Android IME/a11y matrix of the production State adapter (T-387). */
+@OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class EditorStateProjectionImeTest : EditorStateProjectionTestBase() {
 
@@ -559,7 +567,9 @@ class EditorStateProjectionImeTest : EditorStateProjectionTestBase() {
         setGboardEnglish()
         showAndFocus()
         clickNode(waitForKey("q"))
-        composeRule.waitForIdle()
+        // Compose idle does not include the external IME process. Wait for the
+        // exact committed byte, then keep the original exact-source assertion.
+        composeRule.waitUntil(4000) { host.source.toString() == "* Head\nSECRET\nbqody\n* Tail\n" }
         assertEquals("* Head\nSECRET\nbqody\n* Tail\n", host.source.toString())
         SystemClock.sleep(150)
         clickNode(waitForKey("Delete", "Backspace"))
@@ -942,6 +952,140 @@ class EditorStateProjectionImeTest : EditorStateProjectionTestBase() {
             "* Head\nSECRET\nbqody\n* Tail\n",
             save.lastBytes!!.toString(Charsets.UTF_8),
         )
+    }
+
+    private fun showMcFrameEditor(): InputConnection {
+        setGboardEnglish()
+        prepareAccessibility()
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorRoute(
+                    relativePath = "state-projection-mc-frame.org",
+                    repository = object : EditorDocumentRepository {
+                        override suspend fun load(relativePath: String): EditorLoadResult =
+                            EditorLoadResult.Loaded(EditorBuffer.fromText("* A\n* B\nbody\n* C\n"))
+                    },
+                    saveRepository = CapturingSaveRepository(),
+                    onBack = {},
+                )
+            }
+        }
+        composeRule.onNodeWithTag("editor-text").performClick()
+        val connection = composeRule.runOnUiThread {
+            checkNotNull(composeRule.activity.currentFocus).onCreateInputConnection(EditorInfo())
+        }
+        composeRule.runOnUiThread { connection.setSelection(8, 8) } // body
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor-mx-fab").performClick()
+        composeRule.onNodeWithTag("mx-input").performTextInput("mark-next-lines")
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("mx-item-mc/mark-next-lines", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("mx-item-mc/mark-next-lines", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor-mc-modeline").assertTextEquals("mc:2")
+        return composeRule.runOnUiThread {
+            checkNotNull(composeRule.activity.currentFocus).onCreateInputConnection(EditorInfo())
+        }
+    }
+
+    @Test
+    fun retThenOrdinaryCommit_sameFrame_exitsMcBeforeSingleMasterEdit() {
+        val connection = showMcFrameEditor()
+        composeRule.runOnUiThread {
+            // Two public transformations in one UI task, without batchEdit:
+            // batchEdit would coalesce them into one ambiguous text candidate.
+            connection.commitText("\n", 1) // consumed RET: exit MC, no newline
+            connection.commitText("x", 1) // same-frame live command after RET
+        }
+        composeRule.waitForIdle()
+
+        assertTrue(
+            "RET must leave MC before x",
+            composeRule.onAllNodesWithTag("editor-mc-modeline").fetchSemanticsNodes().isEmpty(),
+        )
+        composeRule.onNodeWithTag("editor-text").assertTextEquals("* A\n* B\nxbody\n* C\n")
+        composeRule.onNodeWithTag("editor-undo").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor-text").assertTextEquals("* A\n* B\nbody\n* C\n")
+    }
+
+    @Test
+    fun retThenRetCommit_sameFrame_secondNewlineIsOrdinaryAfterMcExit() {
+        val connection = showMcFrameEditor()
+        composeRule.runOnUiThread {
+            connection.commitText("\n", 1) // consumed: leave MC
+            connection.commitText("\n", 1) // ordinary after that state transition
+        }
+        composeRule.waitForIdle()
+
+        assertTrue(
+            "two RET commands must not toggle MC back on",
+            composeRule.onAllNodesWithTag("editor-mc-modeline").fetchSemanticsNodes().isEmpty(),
+        )
+        composeRule.onNodeWithTag("editor-text").assertTextEquals("* A\n* B\n\nbody\n* C\n")
+        composeRule.onNodeWithTag("editor-undo").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor-text").assertTextEquals("* A\n* B\nbody\n* C\n")
+    }
+
+    @Test
+    fun ordinaryThenRetCommit_sameFrame_fansOutBeforeLeavingMc() {
+        val connection = showMcFrameEditor()
+        composeRule.runOnUiThread {
+            connection.commitText("x", 1) // ordinary while MC is still active
+            connection.commitText("\n", 1) // consumed RET after the ordinary edit
+        }
+        composeRule.waitForIdle()
+
+        assertTrue(
+            "RET must leave MC after x",
+            composeRule.onAllNodesWithTag("editor-mc-modeline").fetchSemanticsNodes().isEmpty(),
+        )
+        composeRule.onNodeWithTag("editor-text").assertTextEquals("* A\n* B\nxbody\nx* C\n")
+        composeRule.onNodeWithTag("editor-undo").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor-text").assertTextEquals("* A\n* B\nbody\n* C\n")
+    }
+
+    @Test
+    fun twoCtrlPrefixCommits_sameFrame_resolveSecondAfterFirst() {
+        // Two consumed candidates in one UI task: the second C-S-c is a
+        // command only after the first one armed its prefix.
+        setGboardEnglish()
+        prepareAccessibility()
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorRoute(
+                    relativePath = "state-projection-prefix-frame.org",
+                    repository = object : EditorDocumentRepository {
+                        override suspend fun load(relativePath: String): EditorLoadResult =
+                            EditorLoadResult.Loaded(EditorBuffer.fromText("aaa\nbbb\n"))
+                    },
+                    saveRepository = CapturingSaveRepository(),
+                    onBack = {},
+                )
+            }
+        }
+        composeRule.onNodeWithTag("editor-text").performClick()
+        performKeyInput(KeyCode.COMMA, alt = true, shift = true) // M-<
+        performKeyInput(KeyCode.SPACE, ctrl = true) // mark 0
+        performKeyInput(KeyCode.N, ctrl = true) // point 4, active region
+        composeRule.waitForIdle()
+        val connection = composeRule.runOnUiThread {
+            checkNotNull(composeRule.activity.currentFocus).onCreateInputConnection(EditorInfo())
+        }
+        composeRule.onNodeWithTag("editor-text").composeKeyInput { keyDown(Key.CtrlLeft) }
+        composeRule.runOnUiThread {
+            connection.commitText("С", 1)
+            connection.commitText("С", 1)
+        }
+        composeRule.onNodeWithTag("editor-text").composeKeyInput { keyUp(Key.CtrlLeft) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("editor-mc-modeline").assertTextEquals("mc:2")
+        composeRule.onNodeWithTag("editor-text").assertTextEquals("aaa\nbbb\n")
     }
 
     private fun performGesture(connection: InputConnection, gesture: HandwritingGesture) {

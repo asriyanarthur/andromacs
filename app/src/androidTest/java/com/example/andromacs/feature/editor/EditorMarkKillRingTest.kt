@@ -1,10 +1,18 @@
 package com.example.andromacs.feature.editor
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.core.editor.ProjectionSelection
+import com.example.andromacs.core.editor.SourceRange
+import com.example.andromacs.ui.theme.AndromacsTheme
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -19,6 +27,8 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class EditorMarkKillRingTest : EditorScreenTestBase() {
+    private var copiedRange: ProjectionSelection? = null
+    private lateinit var copyHost: ProjectionTestHost
     // ------------------------------------------------------------------
     // Mark/region + kill-ring (S-059, T-314): аппаратный путь C-SPC/M-w/
     // C-y/M-y. Текст поля — источник правды; буфер обмена — через ClipboardManager.
@@ -39,6 +49,50 @@ class EditorMarkKillRingTest : EditorScreenTestBase() {
         manager.setPrimaryClip(
             android.content.ClipData.newPlainText("test", ""),
         )
+    }
+
+    private fun installFoldedCopyField(selection: ProjectionSelection) {
+        copyHost = ProjectionTestHost("* Head\nSECRET\nbody\n* Tail\n").apply {
+            window = listOf(SourceRange(0, 7), SourceRange(14, 26))
+        }
+        copiedRange = null
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "folded-copy.org",
+                    state = EditorState.Loaded(copyHost.buffer),
+                    projection = copyHost,
+                    onKillRingSave = { start, end ->
+                        copiedRange = ProjectionSelection(start, end)
+                        copyHost.source.subSequence(start, end).toString()
+                    },
+                )
+            }
+        }
+        composeRule.onNodeWithTag("editor-text").assertIsDisplayed()
+        composeRule.onNodeWithTag("editor-text").performClick()
+        composeRule.onNodeWithTag("editor-text").performSemanticsAction(SemanticsActions.SetSelection) {
+            it(selection.start, selection.end, false)
+        }
+        composeRule.waitForIdle()
+    }
+
+    private fun assertCanonicalFoldCopy() {
+        assertEquals(ProjectionSelection(6, 16), copiedRange)
+        assertEquals("* Head\nSECRET\nbody\n* Tail\n", copyHost.source.toString())
+        assertEquals(listOf(SourceRange(0, 7), SourceRange(14, 26)), copyHost.window)
+
+        // The copy itself is non-mutating; the next live edit proves the exact
+        // canonical point left by kill-ring-save (end of the copied region).
+        composeRule.onNodeWithTag("editor-text").performTextInput("Z")
+        composeRule.waitForIdle()
+        assertEquals(
+            listOf(EditorBuffer.RangeEdit(16, 16, "Z")),
+            copyHost.applied,
+        )
+        assertEquals("* Head\nSECRET\nboZdy\n* Tail\n", copyHost.source.toString())
+        // Clipboard read stays after every UI wait (testing-flaky §24).
+        assertEquals("\nSECRET\nbo", clipboardText())
     }
 
     /** Системный буфер с внешней копией (T-324: interprogram-paste). */
@@ -175,5 +229,31 @@ class EditorMarkKillRingTest : EditorScreenTestBase() {
         composeRule.onNodeWithTag("editor-mark-modeline").assertIsDisplayed()
         pressKey(AndroidKeyEvent.KEYCODE_G, AndroidKeyEvent.META_CTRL_ON)
         composeRule.onNodeWithTag("editor-mark-modeline").assertDoesNotExist()
+    }
+
+    @Test
+    fun mxKillRingSave_acrossFoldJoint_usesCanonicalSourceRange() {
+        installFoldedCopyField(ProjectionSelection(6, 9))
+        openPalette()
+        composeRule.onNodeWithTag("mx-input").performTextInput("kill-ring-save")
+        composeRule.onNodeWithTag("mx-item-kill-ring-save", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+        assertCanonicalFoldCopy()
+    }
+
+    @Test
+    fun hardwareKillRingSave_acrossFoldJoint_usesCanonicalSourceRange() {
+        installFoldedCopyField(ProjectionSelection(6, 9))
+        pressKey(AndroidKeyEvent.KEYCODE_W, AndroidKeyEvent.META_ALT_ON)
+        composeRule.waitForIdle()
+        assertCanonicalFoldCopy()
+    }
+
+    @Test
+    fun reversedKillRingSave_acrossFoldJoint_keepsCanonicalBounds() {
+        installFoldedCopyField(ProjectionSelection(9, 6))
+        pressKey(AndroidKeyEvent.KEYCODE_W, AndroidKeyEvent.META_ALT_ON)
+        composeRule.waitForIdle()
+        assertCanonicalFoldCopy()
     }
 }
