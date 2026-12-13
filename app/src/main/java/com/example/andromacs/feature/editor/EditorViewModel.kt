@@ -30,6 +30,10 @@ import com.example.andromacs.core.editor.PlanningEditResult
 import com.example.andromacs.core.editor.PropertiesEditResult
 import com.example.andromacs.core.editor.PropertiesEditor
 import com.example.andromacs.core.editor.PropertiesTarget
+import com.example.andromacs.core.editor.ProjectionAffinity
+import com.example.andromacs.core.editor.ProjectionSelection
+import com.example.andromacs.core.editor.SourceRange
+import com.example.andromacs.core.editor.VisibleProjection
 import com.example.andromacs.core.editor.ReplaceEngine
 import com.example.andromacs.core.editor.TodoEditResult
 import com.example.andromacs.core.editor.TodoKeywordEdit
@@ -937,6 +941,131 @@ class EditorViewModel(
         if (_saveState.value !is EditorSaveState.Saving) {
             _saveState.value = EditorSaveState.Idle
         }
+    }
+
+    /**
+     * Applies one edit the text field projection compiled (T-387, ADR-0027 §5):
+     * [edit] replaces `[start, end)` of the LF text inside the visible range.
+     * Outside MC this is the only write path of a typed edit — `replaceRanges`
+     * once, hence one undo step — instead of diffing the whole window text in
+     * [onWindowTextChanged].
+     *
+     * The narrowing, its EGV marker and the window follow the edit exactly as
+     * after an M-x edit ([applyMxEdit]): a line inserted inside the narrowed
+     * range grows it, an insertion at its end boundary belongs to it (T-335).
+     * An edit inside the window leaves the window where it is, so the field is
+     * not rewritten after an ordinary keystroke. Typing ends the region and
+     * the yank-pop cycle (S-059 FR-2). The caret is not published here: the
+     * field already shows it and reports it through [onSelectionChanged].
+     *
+     * @return `true` when the buffer changed; `false` when no buffer is
+     *   loaded or the edit does not fit it (nothing is applied)
+     */
+    fun onProjectionEdit(edit: EditorBuffer.RangeEdit): Boolean {
+        val loaded = _state.value as? EditorState.Loaded ?: return false
+        val buffer = loaded.buffer
+        val length = buffer.editableText().length
+        if (edit.start !in 0..length || edit.end !in edit.start..length) return false
+        val next = buffer.replaceRanges(listOf(edit))
+        if (next === buffer) return false
+        val from = edit.start
+        // T-373: lengths in the coordinates of `editableText` (LF).
+        val after = from + lfText(edit.replacement).length
+        applyMxEdit(
+            next,
+            editedLine = lineOfAbsoluteOffset(buffer, from),
+            // T-335 (D-2): the exact end of the edit — the exclusive end of the
+            // last line it TOUCHED, not the start of the next untouched line.
+            editedEndLineExclusive = if (after > from) {
+                lineOfAbsoluteOffset(next, after - 1) + 1
+            } else {
+                0
+            },
+            editSpans = listOf(MxEditSpan(from, edit.end, after - from)),
+        )
+        clearMarkCycle()
+        return true
+    }
+
+    /**
+     * Repeats an edit of the text field at every cursor as one batch (S-064
+     * FR-4, T-387). [selectionBefore] is the canonical selection the command
+     * was based on; it classifies the edit exactly as the diff classifier of
+     * the legacy field did ([classifyMcImeDiff]): an insertion, a region
+     * replaced, a deletion before or after the caret; anything else is the
+     * fallback of the master cursor alone (M-4).
+     *
+     * @return `true` when the buffer changed
+     */
+    internal fun projectionFanOut(edit: EditorBuffer.RangeEdit, selectionBefore: ProjectionSelection): Boolean {
+        val classified = when {
+            edit.start == edit.end -> McImeEdit.Insert(edit.start, edit.replacement)
+            !selectionBefore.collapsed && selectionBefore.min == edit.start &&
+                selectionBefore.max == edit.end -> McImeEdit.Replace(edit.start, edit.end, edit.replacement)
+
+            edit.replacement.isEmpty() && selectionBefore.collapsed &&
+                selectionBefore.start == edit.start -> McImeEdit.DeleteForward(edit.start, edit.end - edit.start)
+
+            edit.replacement.isEmpty() && selectionBefore.collapsed &&
+                selectionBefore.start == edit.end -> McImeEdit.DeleteBackward(edit.end, edit.end - edit.start)
+
+            else -> McImeEdit.Fallback(edit.start, edit.end, edit.replacement)
+        }
+        if (mcImeEdit(classified)) return true
+        // No cursors to repeat at: the edit is an ordinary one.
+        return onProjectionEdit(edit)
+    }
+
+    /** Canonical selection the view model holds: `start` is the anchor, `end` the point. */
+    internal fun projectionSelection(): ProjectionSelection = ProjectionSelection(selectionStart, selectionEnd)
+
+    /**
+     * Ranges of the LF text the text field is to show (T-387): the edit window,
+     * else the narrowed lines, else the whole document — the slice the
+     * legacy field was given; a partial narrowing end (EGV) clips it.
+     */
+    internal fun projectionVisibleRanges(): List<SourceRange> {
+        val loaded = _state.value as? EditorState.Loaded ?: return listOf(SourceRange(0, 0))
+        val buffer = loaded.buffer
+        val narrowing = _narrowing.value
+        val narrowWindow = narrowing.window?.takeIf { it.endExclusive <= buffer.lineCount }
+        val editWindow = currentEditWindow?.takeIf { window ->
+            narrowWindow == null || window.startLine >= narrowWindow.startLine &&
+                window.endExclusive <= narrowWindow.endExclusive
+        }
+        val document = motionDocument(buffer)
+        val start = document.lineStartOffset(editWindow?.startLine ?: narrowWindow?.startLine ?: 0)
+        val end = document.lineStartOffset(editWindow?.endExclusive ?: narrowWindow?.endExclusive ?: buffer.lineCount)
+        val clip = if (narrowWindow != null) narrowing.endOffset else null
+        return listOf(SourceRange(start, (clip ?: end).coerceIn(start, end)))
+    }
+
+    /**
+     * Window for the reveal of an ambiguous edit (T-387, ADR-0027 §6): the
+     * window policy around the line of the point — the view model's own point
+     * while that one is hidden by [visible] (the caret was clamped to a window
+     * edge), else the last endpoint of [selection]. The policy keeps the byte
+     * cap of ADR-0020; the view model adopts the window, so the field is not
+     * asked for the old one afterwards. Without a window (a whole document)
+     * everything is visible already and nothing changes.
+     */
+    internal fun projectionReveal(
+        visible: List<SourceRange>,
+        selection: ProjectionSelection,
+    ): List<SourceRange> {
+        val loaded = _state.value as? EditorState.Loaded ?: return projectionVisibleRanges()
+        val controller = windowController ?: return projectionVisibleRanges()
+        val buffer = loaded.buffer
+        val document = motionDocument(buffer)
+        val length = document.documentLength()
+        val current = VisibleProjection.of("reveal", 0L, 0L, buffer.editableText().length, visible)
+        val viewPoint = selectionEnd.coerceIn(0, length)
+        val point = if (current.touchesHidden(viewPoint, viewPoint)) viewPoint else selection.end.coerceIn(0, length)
+        val line = document.lineOfOffset(point)
+        controller.ensureVisible(EditorWindow(line, line))
+        currentEditWindow = controller.window
+        publishWindow()
+        return projectionVisibleRanges()
     }
 
     // --- org tables (S-033 FR-B, T-183) ------------------------------------

@@ -1,0 +1,376 @@
+package com.example.andromacs.feature.editor
+
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.TextRange
+import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.core.editor.ProjectionAffinity
+import com.example.andromacs.core.editor.ProjectionDecision
+import com.example.andromacs.core.editor.ProjectionEffect
+import com.example.andromacs.core.editor.ProjectionRevealPolicy
+import com.example.andromacs.core.editor.ProjectionSelection
+import com.example.andromacs.core.editor.ProjectedEditSession
+import com.example.andromacs.core.editor.ProjectedValue
+import com.example.andromacs.core.editor.SourceRange
+
+/**
+ * Owner of the buffer, as the adapter sees it: the editor view model. Every
+ * member is called synchronously on the main thread, by the adapter, while it
+ * applies what [ProjectedEditSession] returned.
+ */
+interface StateProjectionHost {
+
+    /** LF text of the buffer (`EditorBuffer.editableText`). */
+    val source: CharSequence
+
+    /** Content edit counter of the buffer. */
+    val editCount: Long
+
+    /** Ranges of the buffer the owner wants the field to show now (the window inside the narrowing). */
+    val visibleRanges: List<SourceRange>
+
+    /** Canonical selection the owner holds — shown after the buffer changed outside the field. */
+    val selection: ProjectionSelection
+
+    /** Applies one compiled edit to the buffer: one write, one undo step ([EditorViewModel.onProjectionEdit]). */
+    fun applySourceEdit(edit: EditorBuffer.RangeEdit)
+
+    /** `true` while the edit of the master cursor is repeated at every cursor (S-064). */
+    val fanOutActive: Boolean
+
+    /**
+     * Repeats the master [edit] at every cursor as one batch (S-064 FR-4).
+     * [selectionBefore] is the canonical selection the command was based on.
+     */
+    fun applyFanOut(edit: EditorBuffer.RangeEdit, selectionBefore: ProjectionSelection)
+
+    /**
+     * What becomes visible when an ambiguous edit is rejected; it has to show
+     * [selection]. [visible] are the ranges the field shows now. The owner
+     * adopts the answer as its window, so the next [syncVm] asks for what the
+     * field already shows.
+     */
+    fun rangesToReveal(visible: List<SourceRange>, selection: ProjectionSelection): List<SourceRange>
+
+    /** The canonical selection changed through the field: typing, tap, drag. */
+    fun onSelectionChanged(start: Int, end: Int)
+}
+
+/** Key of the observation of the field; equal keys mean there is nothing to observe. */
+data class FieldObservation(
+    val selection: TextRange,
+    val composition: TextRange?,
+    val textLength: Int,
+    val changes: Int,
+)
+
+/**
+ * The text field of the editor and its [ProjectedEditSession] with the buffer
+ * (ADR-0027, T-387). One adapter belongs to one loaded buffer; the owner
+ * observes [observation] and calls [sync], and re-syncs with [syncVm] after
+ * the buffer or the window changed outside the field.
+ *
+ * The adapter owns the public [state] of the field and nothing else: the
+ * text stays in `EditorBuffer`, the decisions are made by the session, the
+ * edits are applied by the [host]. It compiles no edit itself.
+ *
+ * Main thread only. Not a Composable: the owner keeps the instance in
+ * `remember` and passes [state], [scrollState] and [inputTransformation] to
+ * `BasicTextField`.
+ */
+class StateVisibleProjectionAdapter(
+    private val host: StateProjectionHost,
+    bufferIdentity: String,
+    initialRanges: List<SourceRange>,
+    initialSelection: ProjectionSelection = ProjectionSelection.point(0),
+) {
+    private val session = ProjectedEditSession(
+        bufferIdentity = bufferIdentity,
+        source = host.source,
+        visibleRanges = initialRanges,
+        initialSelection = initialSelection,
+        revealPolicy = ProjectionRevealPolicy { projection, selection ->
+            host.rangesToReveal(projection.visibleRanges(), selection)
+        },
+        initialEditCount = host.editCount,
+    )
+
+    val state = TextFieldState(session.visibleText, session.fieldValue.selection.toTextRange())
+
+    /** The field scrolls itself; this is its public scroll state (ADR-0027 §2). */
+    val scrollState = ScrollState(0)
+
+    /**
+     * Screen-level handling of a command before it is admitted: return `true`
+     * when the command is not text input and was consumed (the adapter then
+     * reverts it); `null` — every command goes to the session.
+     */
+    var commandInterceptor: ((base: ProjectedValue, candidate: ProjectedValue) -> Boolean)? = null
+
+    /** Bumped by every command of the input transformation, applied or reverted. */
+    private var changeCounter by mutableIntStateOf(0)
+
+    /** A command was admitted (or reverted) since the last observation. */
+    private var commandSinceObservation = false
+
+    /**
+     * Selections written to the field by the editor, most recent last: what
+     * the IME may echo back (T-272, T-371).
+     */
+    private val echoSelections = ArrayDeque<ProjectionSelection>()
+
+    /** Reads of the field that decide whether it has to be observed. */
+    val observation: FieldObservation
+        get() = FieldObservation(state.selection, state.composition, state.text.length, changeCounter)
+
+    /** Text the field shows. Materializes the field buffer: O(visible). */
+    val text: String get() = state.text.toString()
+
+    val textLength: Int get() = state.text.length
+
+    val selection: TextRange get() = state.selection
+
+    val composition: TextRange? get() = state.composition
+
+    /** Canonical selection in absolute LF offsets; `end` is the point. */
+    val absoluteSelection: ProjectionSelection get() = session.absoluteSelection
+
+    val staleCount: Int get() = session.staleCount
+
+    val revealRejectCount: Int get() = session.revealRejectCount
+
+    val reissueCount: Int get() = session.reissueCount
+
+    /** `true` while a composition is tentative: nothing of it has reached the buffer yet. */
+    val composing: Boolean get() = state.composition != null || session.hasCompositionBase
+
+    /**
+     * Live origin of every edit of the IME, the semantics and the clipboard
+     * (ADR-0027 §3). A command that is not admitted is reverted; a refused
+     * command changes nothing.
+     */
+    val inputTransformation = InputTransformation {
+        val base = ProjectedValue(originalText.toString(), originalSelection.toProjection())
+        val candidate = ProjectedValue(asCharSequence().toString(), selection.toProjection())
+        if (!admitCommand(base, candidate)) revertAllChanges()
+    }
+
+    // ------------------------------------------------------------------
+    // Commands
+    // ------------------------------------------------------------------
+
+    /**
+     * A command of the input transformation, from admission to the observation
+     * it makes necessary. Same text and same selection can still be a command:
+     * one that replaced text. Returns `false` when the caller has to revert.
+     */
+    internal fun admitCommand(base: ProjectedValue, candidate: ProjectedValue): Boolean {
+        changeCounter++
+        commandSinceObservation = true
+        return admit(base, candidate)
+    }
+
+    /**
+     * Admits a command of the field. A selection that only repeats one the
+     * editor has just left is the echo of the IME and is dropped; a command
+     * consumed by [commandInterceptor] is not text input.
+     */
+    fun admit(base: ProjectedValue, candidate: ProjectedValue): Boolean {
+        if (commandInterceptor?.invoke(base, candidate) == true) return false
+        if (candidate.text == base.text && isEcho(candidate.selection)) return false
+        return session.requestLive(base, candidate, state.composition != null) == ProjectionDecision.ACCEPT
+    }
+
+    /**
+     * Observes the field and applies what the session returns, in order:
+     * `ApplySourceEdit` to the buffer, `RewriteField`/`MoveSelection` to the
+     * field. Call it after every change of [observation] and synchronously
+     * before an Emacs command reads the point — the buffer is then never
+     * behind the field.
+     *
+     * With nothing to observe — same text and selection, no command since the
+     * last observation, no composition — it does nothing.
+     */
+    fun sync() {
+        val before = session.fieldValue
+        val selection = state.selection.toProjection()
+        val composition = state.composition
+        val commanded = commandSinceObservation
+        commandSinceObservation = false
+        val textUnchanged = state.text.length == before.text.length && sameText(state.text, before.text)
+        val open = composition != null || session.composing || session.hasCompositionBase
+        if (!commanded && textUnchanged && selection == before.selection && !open) return
+        if (!commanded && textUnchanged && selection != before.selection && isEcho(selection)) {
+            // The IME repeats a selection the field has just left: put it back.
+            state.edit { this.selection = before.selection.toTextRange() }
+            return
+        }
+        val observed = ProjectedValue(if (textUnchanged) before.text else text, selection)
+        val effects = session.observe(observed, composition != null, host.source)
+        var edited = false
+        var fannedOut = false
+        for (effect in effects) {
+            when (effect) {
+                is ProjectionEffect.ApplySourceEdit -> {
+                    edited = true
+                    if (host.fanOutActive) {
+                        host.applyFanOut(effect.edit, effect.selectionBefore)
+                        // The other cursors changed the source too: the session
+                        // cannot know it, the field is rebuilt from the buffer.
+                        fannedOut = true
+                    } else {
+                        host.applySourceEdit(effect.edit)
+                    }
+                }
+
+                is ProjectionEffect.RewriteField -> if (!fannedOut) rewrite(effect.text, effect.selection, before.selection)
+
+                is ProjectionEffect.MoveSelection -> if (!fannedOut) move(effect.selection, before.selection)
+            }
+        }
+        if (fannedOut) {
+            apply(session.rebase(host.editCount, host.source, host.visibleRanges, host.selection), selection)
+        } else if (edited || (textUnchanged && selection != before.selection)) {
+            // Reported: an edit, or a selection the field chose on its own (tap,
+            // drag, the IME moving the caret). Not reported: selections the
+            // editor wrote itself — they equal the published one —, and a text
+            // command that was refused: nothing happened, and the view model
+            // must not follow the caret a refusal left at a window edge.
+            val now = session.absoluteSelection
+            host.onSelectionChanged(now.start, now.end)
+        }
+    }
+
+    /**
+     * Brings the session up to date with the buffer after it changed outside
+     * the field (Emacs command, undo/redo, M-x, reload) or after the window
+     * moved, and shows [selection] when one is given.
+     *
+     * A changed buffer rebases: everything in flight is dropped and the field
+     * shows the owner's ranges. Otherwise the ranges are only requested — the
+     * same visibility is a no-op, so an edit inside the window is never
+     * followed by a rewrite; during a composition the request waits for it.
+     * [selection] — canonical, in absolute LF offsets, as the owner publishes
+     * it — is shown when it is visible; one that has to wait for a deferred
+     * window is shown by the next call.
+     */
+    fun syncVm(selection: ProjectionSelection? = null) {
+        val previous = session.fieldValue.selection
+        if (host.editCount != session.projection.editCount) {
+            apply(session.rebase(host.editCount, host.source, host.visibleRanges, selection ?: host.selection), previous)
+            return
+        }
+        apply(session.requestVisibility(host.visibleRanges, host.source, composing = state.composition != null), previous)
+        if (selection != null) {
+            val visible = session.projection.toVisibleSelection(selection, ProjectionAffinity.START)
+            if (visible != null) {
+                finishComposition()
+                // Read before the session moves the selection: what it shows now.
+                val shown = session.fieldValue.selection
+                apply(session.select(visible), shown)
+            }
+        }
+    }
+
+    /**
+     * Ends a composition by committing it: the field stops composing and the
+     * session applies its one edit. The mandatory first step before an
+     * explicit selection, a visibility change or leaving multiple cursors
+     * (ADR-0027 §4). Does nothing when nothing composes.
+     */
+    fun finishComposition() {
+        if (state.composition == null && !session.hasCompositionBase && !session.composing) return
+        if (state.composition != null) {
+            // Public API only, and nothing else is needed: `TextFieldBuffer.replace`
+            // commits the composition of the field (Compose 1.10.2, verified by
+            // javap and pinned by EditorStateProjectionImeTest), so a zero-width
+            // replace ends the composition without touching a character.
+            state.edit { replace(selection.end, selection.end, "") }
+        }
+        sync()
+    }
+
+    /** Ends a composition without committing it; the field returns to the value it started from. */
+    fun cancelComposition() {
+        val observed = ProjectedValue(text, state.selection.toProjection())
+        apply(session.cancelComposition(observed, state.composition != null, host.source), observed.selection)
+    }
+
+    /** The user touched the field: what follows is the user's selection, never an echo (T-372). */
+    fun forgetEchoes() {
+        echoSelections.clear()
+    }
+
+    // ------------------------------------------------------------------
+    // Effects
+    // ------------------------------------------------------------------
+
+    /**
+     * Applies what the session returned, in order. [previous] is the selection
+     * the field showed before the session was called: with the new one it is
+     * what the echo of the IME may repeat.
+     */
+    private fun apply(effects: List<ProjectionEffect>, previous: ProjectionSelection) {
+        for (effect in effects) {
+            when (effect) {
+                is ProjectionEffect.ApplySourceEdit -> host.applySourceEdit(effect.edit)
+                is ProjectionEffect.RewriteField -> rewrite(effect.text, effect.selection, previous)
+                is ProjectionEffect.MoveSelection -> move(effect.selection, previous)
+            }
+        }
+    }
+
+    /**
+     * Replaces the whole text of the field. The replaced field has no
+     * composition anymore (`TextFieldBuffer.replace` commits it), which the
+     * session counts on.
+     */
+    private fun rewrite(text: String, selection: ProjectionSelection, previous: ProjectionSelection) {
+        rememberEchoes(previous, selection)
+        state.edit {
+            replace(0, length, text)
+            this.selection = selection.toTextRange()
+        }
+    }
+
+    private fun move(selection: ProjectionSelection, previous: ProjectionSelection) {
+        rememberEchoes(previous, selection)
+        state.edit { this.selection = selection.toTextRange() }
+    }
+
+    private fun rememberEchoes(previous: ProjectionSelection, next: ProjectionSelection) {
+        echoSelections.addLast(previous)
+        echoSelections.addLast(next)
+        while (echoSelections.size > ECHO_MEMORY) echoSelections.removeFirst()
+    }
+
+    /**
+     * `true` for a selection that repeats one the editor wrote recently, or
+     * the same one shifted by the character a commit inserted: the IME
+     * reconciling after a `commitText` (T-272).
+     */
+    private fun isEcho(selection: ProjectionSelection): Boolean =
+        echoSelections.any {
+            it == selection || ProjectionSelection(it.start + 1, it.end + 1) == selection
+        }
+
+    private fun TextRange.toProjection() = ProjectionSelection(start, end)
+
+    private fun ProjectionSelection.toTextRange() = TextRange(start, end)
+
+    private companion object {
+        const val ECHO_MEMORY = 16
+
+        /** Content equality of two char sequences of equal length. */
+        fun sameText(a: CharSequence, b: CharSequence): Boolean {
+            for (index in a.indices) {
+                if (a[index] != b[index]) return false
+            }
+            return true
+        }
+    }
+}
