@@ -135,13 +135,25 @@ done
 # --- Инструментация (параллельно) ----------------------------------------------
 TEST_PKG="com.example.andromacs.test"
 RUNNER="androidx.test.runner.AndroidJUnitRunner"
+# Real IME/a11y must not share its instrumentation process with the rest of the
+# suite: UiAutomation can leave a SnapshotStateObserver read on the test thread,
+# which otherwise crashes a later Activity on main (T-387, testing-flaky п.48).
+# These are the same tests with the same numShards/shardIndex, in a second
+# process — no skipped or duplicated methods.
+REAL_IME_CLASSES="com.example.andromacs.feature.editor.EditorStateProjectionImeTest,com.example.andromacs.feature.editor.spike.RealImeProjectionSpikeTest,com.example.andromacs.feature.editor.spike.StateRealImeProjectionSpikeTest"
 run_shard() {
   local d="$1" idx="$2"
   adb -s "$d" shell am instrument -w -e numShards 2 -e shardIndex "$idx" \
+    -e notClass "$REAL_IME_CLASSES" \
     "$TEST_PKG/$RUNNER" > "$OUT_DIR/shard$idx.log" 2>&1
   echo $? > "$OUT_DIR/shard$idx.rc"
+  log "Шард $idx: основной процесс завершён, старт отдельного real-IME процесса"
+  adb -s "$d" shell am instrument -w -e numShards 2 -e shardIndex "$idx" \
+    -e class "$REAL_IME_CLASSES" \
+    "$TEST_PKG/$RUNNER" > "$OUT_DIR/shard$idx-ime.log" 2>&1
+  echo $? > "$OUT_DIR/shard$idx-ime.rc"
 }
-log "Старт шардов (numShards=2)…"
+log "Старт шардов (numShards=2; main + отдельный real-IME процесс)…"
 run_shard "$D1" 0 &
 P1=$!
 run_shard "$D2" 1 &
@@ -156,25 +168,27 @@ ram_report "после"
 TOTAL=0
 FAILED=0
 for idx in 0 1; do
-  L="$OUT_DIR/shard$idx.log"
-  if grep -q 'FAILURES!!!' "$L"; then
-    N="$(grep -o 'Tests run: [0-9]*' "$L" | tail -n1 | grep -o '[0-9]*')"
-    F="$(grep -o 'Failures: [0-9]*' "$L" | tail -n1 | grep -o '[0-9]*')"
-    TOTAL=$((TOTAL + ${N:-0}))
-    fail "Шард $idx: ${N:-?} тестов, падений: ${F:-?} (лог: $L)"
-    grep -A3 'Error in' "$L" | head -12
-    FAILED=$((FAILED + 1))
-  elif grep -qE '^OK \([0-9]+ tests?\)' "$L"; then
-    N="$(grep -oE '^OK \([0-9]+ tests?\)' "$L" | grep -o '[0-9]*')"
-    TOTAL=$((TOTAL + N))
-    ok "Шард $idx: $N тестов, зелёный ($(grep '^Time:' "$L" | tail -n1))"
-  else
-    fail "Шард $idx: нет итоговой строки — инструментация не завершилась (лог: $L)"
-    tail -5 "$L"
-    FAILED=$((FAILED + 1))
-  fi
+  for phase in main ime; do
+    if [[ "$phase" == "main" ]]; then L="$OUT_DIR/shard$idx.log"; else L="$OUT_DIR/shard$idx-ime.log"; fi
+    if grep -q 'FAILURES!!!' "$L"; then
+      N="$(grep -o 'Tests run: [0-9]*' "$L" | tail -n1 | grep -o '[0-9]*')"
+      F="$(grep -o 'Failures: [0-9]*' "$L" | tail -n1 | grep -o '[0-9]*')"
+      TOTAL=$((TOTAL + ${N:-0}))
+      fail "Шард $idx/$phase: ${N:-?} тестов, падений: ${F:-?} (лог: $L)"
+      grep -A3 'Error in' "$L" | head -12
+      FAILED=$((FAILED + 1))
+    elif grep -qE '^OK \([0-9]+ tests?\)' "$L"; then
+      N="$(grep -oE '^OK \([0-9]+ tests?\)' "$L" | grep -o '[0-9]*')"
+      TOTAL=$((TOTAL + N))
+      ok "Шард $idx/$phase: $N тестов, зелёный ($(grep '^Time:' "$L" | tail -n1))"
+    else
+      fail "Шард $idx/$phase: нет итоговой строки — инструментация не завершилась (лог: $L)"
+      tail -5 "$L"
+      FAILED=$((FAILED + 1))
+    fi
+  done
 done
-log "Итог: $TOTAL тестов суммарно, шардов с падениями: $FAILED, артефакты: $OUT_DIR"
+log "Итог: $TOTAL тестов суммарно, фаз с падениями: $FAILED, артефакты: $OUT_DIR"
 # m-3 (ревью P-007): точное ожидание вместо эвристики >400 (ловит и потери,
 # и дубли). EXPECTED_TOTAL обновляется при изменении сьюта. 425 после T-349
 # (SettingsScreenTest 12→10: настройки выключения движка удалены, S-063)

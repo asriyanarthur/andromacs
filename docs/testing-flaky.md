@@ -525,4 +525,8 @@
       зелёные, delete без reveal тоже красный. SUCCESS приходил до системного delete-
       transition. Во всех трёх real-IME классов добавлены 300 мс после gesture SUCCESS
       и общий teardown `clearFocus → hide IME → Compose idle → UiAutomation idle`.
-      Полный production+Windowed 24/24 и оба spike+Windowed 27/27 зелёные.
+      Полный production+Windowed 24/24 и оба spike+Windowed 27/27 зелёные, но следующий
+      полный прогон снова дал тот же observer на другом классе. Поэтому финальная
+      конструкция — три real-IME класса исполняются отдельной `am instrument`-сессией
+      на каждом шарде после main (`notClass` → `class`), с тем же numShards/shardIndex.
+      Все методы обязательны и суммируются в EXPECTED_TOTAL; скрытого retry/skip нет.
