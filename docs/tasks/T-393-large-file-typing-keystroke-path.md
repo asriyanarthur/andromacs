@@ -3,8 +3,11 @@
 - **ID:** T-393
 - **Статус:** `in-progress` — заведена по команде владельца 2026-12-13 («заведи
   задачу»; журнал — **с телефона**), старт дан тем же днем («начинай»; порядок —
-  сначала T-393, потом T-388). Круг 1 реализован и задеплоен — **ждёт журнал
-  телефона** (AC-4).
+  сначала T-393, потом T-388). Круг 1 закрыт журналом телефона. Круг 2 реализован
+  (`1cc762fc`), полный connected 708/708; **ревью круга 2, круг 1 — FAIL 0/1/4**
+  ([отчёт](../reviews/T-393-keystroke-path-review-round1.md)). Работа остановлена
+  по команде владельца 2026-12-14 («как получишь ревью — остановись»); исправление
+  находок — с его команды.
 - **Milestone:** M87 (дефект dogfood T-387; регрессия введена итерацией 3 — packed-хранилище)
 - **Связь со спецификацией:** [S-029](../specs/S-029-windowed-editor.md),
   [ADR-0020](../adr/0020-windowed-editor.md) («keystroke пропорционален окну»),
@@ -389,11 +392,54 @@ M (1–2 дня): круг 1 — полдня с деплоем; круг 2 — 
 
 ## Точка возобновления
 
-Круг 2 реализован: код `1cc762fc`; JVM зелёный (core editor 662, app 1414,
-`check.sh` SUCCESS), на одном AVD 158 editor instrumented и real-IME 41/41 в
-гейт-конфигурации (2 шарда) зелёные. Дальше по порядку: независимое ревью
-(R-REVIEW-IND), полный connected, деплой, dogfood телефона (AC-13). Красное
-baseline — memory-guard 400k (T-394). Зонд — `EditorTypingPerfProbeTest`.
+**Состояние (2026-12-14, 00:10):** код круга 2 — `1cc762fc`, дерево чистое, HEAD —
+docs-коммит handoff'а. JVM зелёный (core editor 662, app 1414, `check.sh` SUCCESS),
+полный connected 708/708 (`build/connected-shard/20261213-235022/`), real-IME 41/41
+в гейт-конфигурации. Деплоя круга 2 **нет** — его держит ревью. Эмуляторы и демоны
+остановлены.
+
+**Следующий шаг — закрыть находки ревью круга 1** (отчёт —
+[reviews/T-393-keystroke-path-review-round1.md](../reviews/T-393-keystroke-path-review-round1.md);
+репродьюсеры в нём **не запускались** — профиль ревьюера без shell):
+
+1. **M-1 (major):** `yank`, `yankPop` и `applyReplacement` пишут через
+   `EditorViewModel.replaceRange` → `EditorBuffer.withEditableText` — O(строк)
+   материализаций; в страже AC-5 yank отсутствует, а контракт ошибочно относит
+   `withEditableText`/`sameEditableText` к холодным. Сначала прогнать репродьюсер из
+   отчёта (RED: «one C-y materialized ~5001 lines»), затем писать эти правки одним
+   `RangeEdit` через `replaceRanges` + `applyMxEdit` (как `onProjectionEdit`).
+   **Осторожно:** меняется семантика на краях — `withEditableText` нормализует
+   смешанные окончания и снимает финальную LF при вставке в point-max,
+   `replaceRanges` сохраняет; перепроверить `EditorViewModelNarrowingEndTest`
+   (yank на EGV и point-max) и `EditorViewModelProjectionEditTest`. Добавить yank и
+   yank-pop в страж AC-5, убрать `withEditableText` из холодных в «Запретах».
+2. **m-1:** в packed-пути `firstLinePrefixed` сравнивать регистр как plain
+   (`content.startsWith(prefix, at, ignoreCase = true)`); тест из отчёта.
+3. **m-2:** ассерты стража AC-5 — на команду (в обёртке `command()`), 20 клавиш,
+   ассерт оконного режима; в `EffectiveTodoKeywordsTest.check` — ≤ 16 материализаций
+   на каждую форму.
+4. **m-3:** `if (lineCount == 0) return 0` в `WindowDocument.lineStartOffset` по
+   умолчанию; удалить мёртвый `documentLength()`.
+5. **m-4 — решение владельца:** AC-10 по букве (≤ 90 мс/клавишу на эмуляторе) не
+   выполнен — 94–101; относительный критерий (≤ ×1,25 к мелкому файлу) выполнен.
+   Перебазировать AC-10 или потребовать дальнейшей оптимизации.
+6. После исправлений: affected JVM + instrumented, `check.sh`, полный connected
+   (`scripts/connected-shard.sh`, ожидаемое 708), ревью круга 2 (R-REVIEW-IND,
+   лимит 5 кругов — израсходован 1), деплой с чек-листом круга 2 (R-DEPLOY),
+   журнал телефона (AC-13).
+
+**Открытые вопросы владельца:** m-4 (AC-10); старт T-394 (memory-guard 400k
+красный вне гейта — [testing-flaky](../testing-flaky.md) п.50); утверждение бюджета
+«набор текста» в docs/11 (AC-12); рост цены клавиши внутри сессии на телефоне
+(145–292 → 434–585 мс после save) — на эмуляторе не воспроизводится, смотреть по
+журналу после фикса.
+
+**Осознанные остатки:** `text()` для смешанных окончаний — lookup на строку (только
+`toBytes()`: save и same-size `isDirty`); тёплые формы (occur-edit commit, корпус
+query-replace в сужении, поиск в сужении); швы `materializedLineReads`/
+`packedLineLookups` публичные и process-wide (прецедент `textBuildCount` —
+`internal`); тело `lazy { … }` в `EditorScreen.kt` (~1930) не сдвинуто на уровень
+вложенности.
 
 ## История изменений
 
@@ -404,4 +450,5 @@ baseline — memory-guard 400k (T-394). Зонд — `EditorTypingPerfProbeTest`
 | 2026-12-13 | AC-4: журнал телефона (сборка круга 1) — sync 174–753 мс, буфер 82–94 %; решение о фокусе круга 2 — (a), подтверждено. Начат круг 2 |
 | 2026-12-13 | Круг 2, реализация. `EditorBuffer`: доступ без материализации (`lineLength`, `lineByteLength`, `editableLength`, `lineStartOffset` — бинарный поиск по чекпойнтам, `lineOfOffset`, `firstLinePrefixed`), шов-счётчик `materializedLineReads`, `LinePlan` — нетронутые строки переносятся диапазонами (срез packed-содержимого), адрес правки — по требованию вместо прохода `starts`, проверка конструктора packed-списка без построчного `get`, `sources`/`newEndings` — точные примитивные массивы. `BufferWindowDocument` — делегирует буферу (без кэша). `lineOfAbsoluteOffset` и `EditorStatus.lineOfOffset` — бинарный поиск буфера. `findLineStarts` удалён (массив на каждый буфер), мёртвый `findLineOfOffset` — тоже. `effectiveTodoKeywords` — свой файл, `firstLinePrefixed` по трём префиксам директив. Стражи: core `EditorBufferPackedKeystrokeTest` 9, app `EffectiveTodoKeywordsTest` 6 + `EditorViewModelPackedKeystrokeTest` 1 (21 команда — 26 строк; порог 16/команду). JVM: core editor 661, app 1413, `check.sh` SUCCESS |
 | 2026-12-13 | Мутационный контроль AC-7 — каждая мутация RED: (a) проход по всем строкам в `replaceRanges` — core 3/9 RED, VM-сценарий «21 команда материализовала 140 427 строк»; (b) `BufferWindowDocument.lineCharLength` через `lines[line]` — VM «172 830 строк»; (c) старый проход `lineOfAbsoluteOffset` — VM «125 055 строк»; (d) полный обход `effectiveTodoKeywords` — 1/6 RED. Все мутации откачены, зелёный контроль восстановлен |
+| 2026-12-14 | Гейт круга 2: `check.sh` SUCCESS, полный connected 708/708 (0 фаз с падениями, memory-guard в гейте PASS), real-IME 41/41 в два шарда; `EXPECTED_TOTAL` скрипта — 708 (`ecf291cb`). **Ревью круга 2, круг 1 — FAIL 0/1/4** ([отчёт](../reviews/T-393-keystroke-path-review-round1.md)): M-1 — yank/yank-pop/query-replace пишут через `withEditableText`, страж AC-5 их не выполняет; m-1 — регистр в packed-пути `firstLinePrefixed`; m-2 — пороги стражей кумулятивные, 13 клавиш вместо 20, нет ассерта окна; m-3 — `lineStartOffset` по умолчанию для пустого double, мёртвый `documentLength()`; m-4 — AC-10 по букве не выполнен. Ревьюер — субагент `reviewer`, без shell: тесты и репродьюсеры не запускал. По команде владельца работа остановлена до исправления находок. Круги ревью: 1; причина дополнительного круга: `дефект` (пропущенная форма класса — запись всего текста через `withEditableText`) и `контракт` (та же форма перечислена как холодная) |
 | 2026-12-13 | Круг 2 дополнен формами класса, найденными швами и зондом: `EditWindowController` пересобирал префикс всех строк после каждой правки (→ `WindowDocument.lineStartOffset`); `serializedSize`/`maxLineBytes` — lookup на строку (→ один проход); `findCorpus` — `editableText()` на каждый буфер (→ lazy); `EditedSource.subSequence` читал всё окно посимвольно через view буфера — 650 мс sync на окне 65 КиБ (→ кусками). Мутации (e)(f)(g) RED. Коммит `1cc762fc` |
