@@ -964,7 +964,7 @@ class EditorViewModel(
     fun onProjectionEdit(edit: EditorBuffer.RangeEdit): Boolean {
         val loaded = _state.value as? EditorState.Loaded ?: return false
         val buffer = loaded.buffer
-        val length = buffer.editableText().length
+        val length = buffer.editableTextView().length
         if (edit.start !in 0..length || edit.end !in edit.start..length) return false
         val next = buffer.replaceRanges(listOf(edit))
         if (next === buffer) return false
@@ -1058,7 +1058,7 @@ class EditorViewModel(
         val buffer = loaded.buffer
         val document = motionDocument(buffer)
         val length = document.documentLength()
-        val current = VisibleProjection.of("reveal", 0L, 0L, buffer.editableText().length, visible)
+        val current = VisibleProjection.of("reveal", 0L, 0L, buffer.editableTextView().length, visible)
         val viewPoint = selectionEnd.coerceIn(0, length)
         val point = if (current.touchesHidden(viewPoint, viewPoint)) viewPoint else selection.end.coerceIn(0, length)
         val line = document.lineOfOffset(point)

@@ -16,7 +16,7 @@ class EditorProjectionHost(private val viewModel: EditorViewModel) : StateProjec
         get() = (viewModel.state.value as? EditorState.Loaded)?.buffer
 
     override val source: CharSequence
-        get() = buffer?.editableText() ?: ""
+        get() = buffer?.editableTextView() ?: ""
 
     override val editCount: Long
         get() = viewModel.editCount

@@ -166,14 +166,16 @@ class VisibleProjection(
             "source length ${source.length} does not match projection ($sourceLength)"
         }
         if (isFullyVisible && source is String) return source
-        // Character by character for a lazy source: `append(CharSequence, …)`
-        // of the JDK materializes the whole sequence through `toString()`.
+        // A lazy source is materialized per visible run: `append(CharSequence, …)`
+        // of the JDK would materialize the whole sequence through `toString()`.
         return buildString(visibleLength) {
             for (run in runs) {
                 if (source is String) {
                     append(source, run.sourceStart, run.sourceEnd)
                 } else {
-                    for (index in run.sourceStart until run.sourceEnd) append(source[index])
+                    // Only this visible run is materialized; JDK append of the
+                    // lazy sequence itself would call toString() on the whole document.
+                    append(source.subSequence(run.sourceStart, run.sourceEnd).toString())
                 }
             }
         }

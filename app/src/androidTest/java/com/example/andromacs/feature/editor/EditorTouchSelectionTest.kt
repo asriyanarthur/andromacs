@@ -1,14 +1,12 @@
 package com.example.andromacs.feature.editor
 
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.andromacs.core.keys.KeyCode
@@ -41,13 +39,6 @@ class EditorTouchSelectionTest : EditorScreenTestBase() {
     private fun charLeftEdge(offset: Int): Offset {
         val box = fieldLayout().getBoundingBox(offset)
         return fieldTouchPosition(Offset(box.left + 1f, box.center.y))
-    }
-
-    private fun fieldLayout(): TextLayoutResult {
-        val node = composeRule.onNodeWithTag("editor-text").fetchSemanticsNode()
-        val layouts = mutableListOf<TextLayoutResult>()
-        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-        return layouts.first()
     }
 
     private fun longClickWord(wordOffset: Int) {

@@ -1,7 +1,7 @@
 # T-387: State VisibleProjection в существующем Editor
 
 - **ID:** T-387
-- **Статус:** `in-progress` (2026-12-13, итерация 2)
+- **Статус:** `in-progress` (2026-12-13, итерация 3)
 - **Milestone:** M87 (S-066, этап 4a)
 - **Спека/ADR:** [S-066](../specs/S-066-editor-only-org-buffer.md),
   [ADR-0027](../adr/0027-editor-only-visible-projection.md)
@@ -32,15 +32,23 @@ projection не переносится.
   и его хост реальной VM `EditorProjectionHost.kt` (добавлены в итерации 1).
 - Итерация 2: `EditorOutputTransformation.kt` (заменил `OrgHighlightTransformation`
   и `FindOverlayTransformation` — у State-поля нет `VisualTransformation`).
+- `scripts/connected-shard.sh` — полнота сьюта обновляется по фактическому raw `@Test`.
+- Итерация 3, AC-6 fix-forward: `core/editor/.../EditorBuffer.kt` (lazy source,
+  packed large lines), `VisibleProjection.kt` (visible-run subsequence) и
+  `core/editor/src/test/.../EditorBufferTest.kt`.
 - JVM: `app/src/test/.../EditorViewModelWindowScrollTest.kt`, `EditorViewModelTest.kt`;
   новые (итерация 1): `StateVisibleProjectionAdapterTest.kt`,
   `EditorProjectionHostTest.kt`, `EditorViewModelProjectionEditTest.kt`.
 - Новые production instrumented классы `app/src/androidTest/.../feature/editor/EditorStateProjectionTest.kt`,
   `EditorStateProjectionImeTest.kt` (real Gboard Korean + UK Compose, TalkBack и
-  handwriting) и `EditorStateProjectionMemoryTest.kt`.
+  handwriting) и `EditorStateProjectionMemoryTest.kt`; общий test-only scaffold —
+  `EditorStateProjectionTestBase.kt`.
 - Instrumented: `app/src/androidTest/.../EditorScreenStateTest.kt`,
   `EditorWindowedScrollTest.kt`, `EditorWindowedNarrowedTest.kt`,
   `EditorTouchSelectionTest.kt`, `EditorMultiCursor*Test.kt` и новые профильные State tests.
+  Итерация 3 дополнительно перевела все `GetTextLayoutResult` чтения на штатный
+  `performSemanticsAction`: `EditorScreenTestBase.kt`, перечисленные классы и
+  `EditorFindReplaceTest.kt`.
 - Spike package остаётся test-only источником регрессов, не production dependency.
 
 ## Вход из T-386 (pure-примитивы)
@@ -103,6 +111,9 @@ projection не переносится.
   закреплён пином; Q6-B ревью круга 6): выбранное выделение в одном кадре теряется, при
   наблюдателе между командами сохраняется. Вести ли её через маппинг — решение владельца
   вместе с OQ-S066-1; здесь — проверить, достижимы ли такие команды на реальном поле.
+- Direct suffix terminal composition при reveal (OQ-S066-4): public API не отличает
+  его от composing update. Bundled — fail-closed без source edit; после reveal —
+  отдельная live-команда. Оба исхода имеют core paired и real IME guards.
 - Полный список предусловий адаптера — «Вход для T-387» в T-386 (Q-1, Q-3, Q-8, Q-9
   ревью круга 2; остаток m-2: путь commit'а и `rebase` после каждой внешней правки —
   проверка на устройстве).
@@ -255,9 +266,33 @@ handoff-коммитом. Feature-toggle нет: поле переключает
      clamp к концу, пока владелец не решил).
 
 [OQ-S066-3]: ../OPEN-QUESTIONS.md
+[OQ-S066-4]: ../OPEN-QUESTIONS.md
 3. **Instrumented**: `EditorStateProjectionTest`, `EditorStateProjectionImeTest`
    (real Gboard Korean, UK Compose, TalkBack, handwriting),
    `EditorStateProjectionMemoryTest`; именованные guards зелёные.
+   - Общий test-only `EditorStateProjectionTestBase` держит реальный `EditorBuffer`
+     и production-адаптер на public State-поле; spike-controller не используется.
+     Сквозной `EditorRoute → real Gboard → VM → explicit save` проверяет точные байты.
+   - Матрица real IME: direct commit/delete; Korean update/commit/cancel и следующий
+     live key; UK direct + IME-internal Compose commit/cancel без ложного Android
+     composition; focus loss на втором реальном State-контроле → один commit;
+     deferred visibility; stale candidate; selection storm; TalkBack;
+     handwriting insert/preview/delete; виртуальный EOF (обычная клавиша и Korean);
+     composition на caret, клампнутом сменой видимости, → reveal+reject всего слова
+     и retry в истинном point. Все формы имеют exact source/hidden/caret/edit oracle.
+   - Memory: cold warmup + пять измеренных paired циклов на 400 КиБ и ≥1 МиБ,
+     одинаковые open/typing/selection/fold-unfold/scroll/save. Критерий — медианы
+     deltas ≤3× file, без дополнительного per-sample или transient-peak бюджета.
+   - AC-6 fix-forward: `EditorBuffer.editableTextView()` — ленивый line-backed
+     `CharSequence`; production host/length guards не создают полный `editableText`.
+     `VisibleProjection` материализует только visible-run subsequence. Большие буферы
+     дополнительно используют immutable packed `List<String>` (один joined text +
+     checkpoint offsets вместо retained String на строку), а однородные separators —
+     `body + last`; view использует тот же packed store, проходы
+     сериализации/размеров читают packed-диапазоны без временных строк. Точность view
+     и packed-списка (empty/LF/CRLF/BOM/final newline/Unicode, все индексы/
+     subsequences/bounds, >1024 строк, правки) — JVM-тесты `EditorBufferTest`;
+     существующий allocation guard `isDirty` сохранён.
 4. **Гейт**: `check.sh`, visual light/dark, R-REVIEW-IND, деплой, документы.
 
 ## Acceptance criteria
@@ -349,3 +384,4 @@ No-Go интеграции исправляется fix-forward; Outline/B/C н�
 | 2026-12-13 | Шаг 0 итерации 2 (primary — модель основной сессии, GLM-5.4): зонды на эмуляторе — `EditorStateProjectionTest` 8/8 (composition tentative и публичное завершение, finish = одна правка + cancel, отложенная видимость, эхо IME двух видов, `SetText` через transformation, внутренний скролл со статичным отступом `decorator`, truncate-lines), мутации C01–C04 4/4 — `3d509784`; открыт OQ-S066-3 (отступ `decorator` статичен — нижний отступ find-панели S-043 FR-5 не воспроизводится; дефолт B) |
 | 2026-12-13 | Итерация 2 — переключение поля (primary — модель основной сессии, GLM-5.4): `EditorScreen` на `BasicTextField(TextFieldState, inputTransformation, outputTransformation, scrollState, decorator)`; legacy `TextFieldValue`-путь, `imeResyncTick`, очередь IME-эха экрана, `OrgHighlightTransformation`/`FindOverlayTransformation` удалены; добавлены `EditorOutputTransformation`, `FieldHost`, `StandaloneProjectionHost`, `DeferredCommand`, `ScrollCommand`. Адаптер: `origin`/`visibleRanges`/`caretClamped`/`editSource`, `anchorToOwner`. Проверки: JVM 2040/2040 (`:app:testDebugUnitTest` 1393, `:core:editor:test` 647; `build/T-387-iter2-jvm-final.log`), `check.sh` SUCCESS (`build/T-387-iter2-check.log`), instrumented 263/263 — 15 классов редактора + `BufferDrawerFlowTest`, `FileDrawerTest`, `OccurScreenTest`, `KeysReviewReproTest`, `SharedKillRingFlowTest` (`build/T-387-iter2-instr-10.log`), Maestro smoke `00,30,30a` PASS (`build/T-387-iter2-maestro-smoke.log`; остальное — гейт итерации 4), visual light/dark прочитаны (`build/visual-sanity/T-387-iter2/`), мутации M01–M12 12/12 (`build/mutation-t387/summary-iter2.log`) + новые M13/M14 (`summary-iter2-new.log`). Тесты, переписанные под новые факты: `EditorWindowedScrollTest` (набор на клампнутый caret — reveal+reject, AC-4; прежний T-376 «набор идёт в каретку поля» = перенаправление), `EditorFindReplaceTest` (последний матч — дефолт B OQ-S066-3; тест переименован), `EditorTouchSelectionTest`/база (координаты касания), `EditorWindowedNarrowedTest` (layout читается на UI-потоке: с потока теста в `waitUntil` падало measure поля), `EditorProjectionHostTest` (отказ — не отчёт: регион жив; курсор после reveal — истинный), `StateVisibleProjectionAdapterTest` (FakeHost хранит отчёты; +тест возврата окна), `EditorOutputTransformationTest` вместо `OrgHighlightTransformationTest`. M01 выжил после `anchorToOwner` (отчёт стал идемпотентным по значениям) — страж усилен ассертом «регион переживает отказ». APK не деплоился |
 | 2026-12-13 | Решение владельца по двум изменившимся поведениям итерации 2: оставить как есть, зафиксировать как баги — [T-390](T-390-clamped-caret-input-dropped.md) (ввод на клампнутый caret отбрасывается; варианты A/B/C) и [T-391](T-391-find-last-match-clamped-at-end.md) (последний матч поиска не на 10% от верха; дефолт B OQ-S066-3). OQ, шапки S-029/S-043, BACKLOG обновлены |
+| 2026-12-13 | Итерация 3 (primary Kimi K3.1 Pro): production adapter получил общий test-only State harness, `EditorStateProjectionImeTest` 16/16 (fresh/real Gboard Korean update/commit/cancel, focus loss = один commit, UK direct/Compose commit/cancel, TalkBack, handwriting, EOF, clamped fold + retry, stale/selection storm и сквозной EditorRoute→VM→save), `EditorStateProjectionMemoryTest` 2/2 (400 КиБ + ≥1 МиБ, все paired heap/PSS/leak checks; raw серии — `build/T-387-iter3-memory-{400k,megabyte}-logcat.txt`). AC-6 red→green: lazy `editableTextView`, packed large lines + checkpoint index + uniform endings, allocation-free служебные проходы. Layout race устранён переводом всех `GetTextLayoutResult` на `performSemanticsAction`. Новый OQ-S066-4: bundled direct suffix fail-closed, после reveal — новая live-команда; paired core + real IME guards. Полный guards 95/95 (`build/T-387-iter3-guards-final-2.log`, `…-guards.xml`), JVM app 1393/1393 + core 652/652 (`build/T-387-iter3-jvm-final.log`), `check.sh` SUCCESS (`build/T-387-iter3-check.log`). Мутации M01–M14 14/14, C02/C04 2/2, C05–C09 5/5 (C07 сужен до уникального insert-блока; `build/mutation-t387/summary-*iter3*`). `connected-shard.sh` raw expected = 688. APK на промежуточной итерации не выпускался |

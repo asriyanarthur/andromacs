@@ -17,6 +17,33 @@
 
 ### T-387 — интеграция State-проекции (M87, в работе)
 
+- **T-387 итерация 3 — real IME и память:** (1) Memory-спайк со `String source`
+  не доказывал бюджет production `EditorBuffer`: `editableText()` материализует и
+  кэширует полный документ поверх строк. Для projection нужен line-backed lazy
+  `CharSequence`; JDK `append(CharSequence, …)` вызывает `toString()` и снова
+  материализует всё, поэтому lazy source читается через `subSequence` каждого
+  visible run. На >10 000 строк одного lazy view мало: retained String на каждую
+  строку, offsets и separators-массивы тоже входят в paired budget. Packed
+  `List<String>` с checkpoint index и uniform `body + last` endings устраняют их;
+  packed store должен иметь allocation-free служебные проходы (`isDirty`, `maxLineBytes`,
+  serialization): обычный `get()`/iterator снова создаёт строки и ловится
+  существующим allocation guard. (2) Явная установка selection в тесте — пользовательское действие:
+  вызвать `forgetEchoes()`, иначе она может быть отброшена как IME-echo после
+  rewrite. (3) Gboard Korean Space на real IME может входить в тот же terminal
+  composition edit (`"박 "`), а не приходить отдельной правкой; oracle проверяет
+  точный `RangeEdit`, не предполагаемый по числу нажатий. (4) Fold joint сам по
+  себе не clamp: collapsed insertion с explicit START/END разрешён ADR-0027;
+  reveal+reject проверяется после смены видимости, скрывшей истинный point.
+  (5) `GetTextLayoutResult` вызывать ТОЛЬКО через `performSemanticsAction`:
+  аргумент лямбды — сама function action, которой передают list. Ручной
+  `action.invoke` с потока теста и обёртка `runOnUiThread` внутри `waitUntil`
+  обходят idling/measure синхронизацию и оставляют SnapshotStateObserver race;
+  стандартный action закрыл весь класс падений. (6) Real Korean focus loss на
+  втором State-поле завершился одним commit с exact source/caret — не cancel.
+  (7) Terminal composition + direct suffix: public InputTransformation не даёт
+  provenance, поэтому bundled suffix отклоняется fail-closed вместе со словом,
+  а после reveal тот же suffix — новая live-команда. Не извлекать его текстовой
+  эвристикой: это риск принять последний composing update за ввод; OQ-S066-4.
 - **T-387 итерация 2 — переключение `EditorScreen` на State-поле:** (1) Внутренний
   скролл State-поля не публикует `VerticalScrollAxisRange`: узел не «scrollable»
   для TalkBack/autofill, тесты геометрии падают по «Key not present» —

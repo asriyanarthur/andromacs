@@ -299,3 +299,15 @@ Outline и второй UI не восстанавливаются.
   запрещён ADR, только новой редакцией ADR. **Дефолт (безопасный):** B на время
   переключения поля. Решение владельца — до гейта T-389 (Maestro-флоу T-262 и
   AC S-043).
+
+- **OQ-S066-4 — direct suffix в terminal-команде composition при reveal** (найден
+  на real Gboard Korean в T-387). После commit на visibility-clamped caret Space
+  может быть частью того же candidate или прийти после наблюдателя. Public
+  `InputTransformation` не сообщает, является ли чистая вставка в terminal candidate
+  direct `commitText` или последним composing update. **Дефолт (безопасный):**
+  bundled suffix отклоняется вместе с composition без source edit; suffix после
+  reveal — новая live-команда и принимается на видимом caret. Это задокументированный
+  предел observer-timing invariant, а не скрытая запись. Сохранять bundled suffix
+  можно только после отдельного решения/доказанного provenance; не угадывать его
+  по тексту. Core paired test и real IME публикуют оба исхода; dogfood/пересмотр —
+  вместе с OQ-S066-2.

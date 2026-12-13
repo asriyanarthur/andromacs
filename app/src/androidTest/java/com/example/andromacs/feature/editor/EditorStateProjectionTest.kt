@@ -1,198 +1,29 @@
 package com.example.andromacs.feature.editor
 
 import android.util.Log
-import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputConnection
-import androidx.activity.ComponentActivity
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.andromacs.core.editor.EditorBuffer
-import com.example.andromacs.core.editor.ProjectionSelection
 import com.example.andromacs.core.editor.SourceRange
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * T-387: the text field adapter on a real Compose text field — the probes of
- * the integration plan (iteration 2, step 0), each one a guard from now on.
- *
- * The composition paths need a real IME connection: the tests take the
- * `InputConnection` of the focused field and drive it like an IME does. The
- * field is wired the way `EditorScreen` is going to be: the public state, the
- * transformation, the internal scroll state and the observer of the field.
+ * T-387: the production text field adapter on a real Compose text field — the
+ * probes of the integration plan (iteration 2, step 0), each one a guard from now on.
  */
 @RunWith(AndroidJUnit4::class)
-class EditorStateProjectionTest {
-
-    @get:Rule
-    val composeRule = createAndroidComposeRule<ComponentActivity>()
-
-    @After
-    fun closeSoftKeyboard() {
-        runCatching { androidx.test.espresso.Espresso.closeSoftKeyboard() }
-    }
-
-    private class TestHost(initial: String) : StateProjectionHost {
-        var buffer = EditorBuffer.fromText(initial)
-        var window: List<SourceRange>? = null
-        val applied = mutableListOf<EditorBuffer.RangeEdit>()
-        var reveals = 0
-
-        override val source: CharSequence get() = buffer.editableText()
-        override var editCount: Long = 0
-        override val visibleRanges: List<SourceRange>
-            get() = window ?: listOf(SourceRange(0, source.length))
-        override var selection: ProjectionSelection = ProjectionSelection.point(0)
-        override fun applySourceEdit(edit: EditorBuffer.RangeEdit) {
-            buffer = buffer.replaceRanges(listOf(edit))
-            editCount++
-            applied += edit
-        }
-
-        override val fanOutActive = false
-        override fun applyFanOut(edit: EditorBuffer.RangeEdit, selectionBefore: ProjectionSelection) = Unit
-        override fun rangesToReveal(visible: List<SourceRange>, selection: ProjectionSelection): List<SourceRange> {
-            reveals++
-            window = null
-            return visibleRanges
-        }
-
-        override fun onSelectionChanged(start: Int, end: Int) {
-            selection = ProjectionSelection(start, end)
-        }
-    }
-
-    /** How many commands the IME brought through the input transformation. */
-    private var transformationCalls = 0
-    private var layout: TextLayoutResult? = null
-    private var hScrollMax = 0
-    private lateinit var host: TestHost
-    private lateinit var adapter: StateVisibleProjectionAdapter
-
-    private fun point(offset: Int) = ProjectionSelection.point(offset)
-
-    private fun show(
-        text: String,
-        initialSelection: ProjectionSelection = point(0),
-        height: Dp = 240.dp,
-        bottomPad: Dp = 0.dp,
-        truncateLines: Boolean = false,
-    ) {
-        host = TestHost(text)
-        adapter = StateVisibleProjectionAdapter(host, "probe", host.visibleRanges, initialSelection)
-        // Every command the platform brings through the transformation reaches the
-        // adapter's admission: count them there.
-        adapter.commandInterceptor = { _, _ ->
-            transformationCalls++
-            false
-        }
-        composeRule.setContent {
-            val hScroll = remember { ScrollState(0) }
-            // The observer of the public state of the field.
-            LaunchedEffect(adapter) {
-                snapshotFlow { adapter.observation }.collect { adapter.sync() }
-            }
-            BasicTextField(
-                state = adapter.state,
-                inputTransformation = adapter.inputTransformation,
-                scrollState = adapter.scrollState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(height)
-                    .then(if (truncateLines) Modifier.horizontalScroll(hScroll) else Modifier)
-                    .testTag(TAG),
-                decorator = { inner ->
-                    Box(
-                        Modifier
-                            .padding(
-                                start = PAD,
-                                top = PAD,
-                                end = PAD,
-                                bottom = PAD + bottomPad,
-                            ),
-                    ) {
-                        inner()
-                    }
-                },
-                onTextLayout = { layout = it() },
-            )
-            LaunchedEffect(hScroll.maxValue) { hScrollMax = hScroll.maxValue }
-        }
-        composeRule.waitForIdle()
-    }
-
-    /** The real connection of the focused field; the caret is where the adapter has it. */
-    private fun inputConnection(): InputConnection {
-        val requested = adapter.selection
-        composeRule.onNodeWithTag(TAG).performClick()
-        composeRule.waitForIdle()
-        val connection = composeRule.runOnUiThread {
-            val view = composeRule.activity.currentFocus
-                ?: composeRule.activity.window.decorView.findFocus()
-            val created = view?.onCreateInputConnection(EditorInfo())
-            checkNotNull(created) { "no InputConnection of the text field; focus=$view" }
-        }
-        composeRule.runOnUiThread {
-            connection.setSelection(requested.start, requested.end)
-            adapter.sync()
-        }
-        composeRule.waitForIdle()
-        return connection
-    }
-
-    private fun onUiThread(block: () -> Unit) {
-        composeRule.runOnUiThread { block() }
-        composeRule.waitForIdle()
-    }
-
-    /**
-     * An IME sequence, delivered as the platform does and observed at once:
-     * every call and the observation of the field run on the main thread, in
-     * one task. A composition is asserted only inside the block — with a real
-     * IME attached, the platform may end a composition while the field is idle.
-     */
-    private fun ime(block: InputConnection.() -> Unit) {
-        val connection = checkNotNull(
-            composeRule.runOnUiThread {
-                composeRule.activity.currentFocus?.onCreateInputConnection(EditorInfo())
-            },
-        ) { "no InputConnection of the text field" }
-        composeRule.runOnUiThread {
-            connection.block()
-        }
-        composeRule.waitForIdle()
-    }
+class EditorStateProjectionTest : EditorStateProjectionTestBase() {
 
     // --- composition: tentative until it ends --------------------------------
 
@@ -384,7 +215,7 @@ class EditorStateProjectionTest {
     }
 
     private companion object {
-        const val TAG = "editor-state-projection-test"
-        val PAD = 16.dp
+        const val TAG = EDITOR_STATE_PROJECTION_TEST_TAG
+        val PAD = EDITOR_STATE_PROJECTION_TEST_PAD
     }
 }

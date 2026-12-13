@@ -6,6 +6,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -29,6 +30,91 @@ class EditorBufferTest {
         assertEquals(LineEnding.LF, buffer.lineEndingStyle)
         assertFalse(buffer.isDirty)
         assertContentEquals(byteArrayOf(), buffer.toBytes())
+    }
+
+    @Test
+    fun `editable text view is exact for every character and subsequence`() {
+        val sources = listOf(
+            "",
+            "a",
+            "a\n",
+            "\n",
+            "a\n\n",
+            "a\nb",
+            "a\nb\n",
+            "a\r\nb\r\n",
+            "\uFEFF* Head\nSECRET\n",
+            "* Emoji 😀 e\u0301\n* 다음 박\n* Tail\n",
+        )
+        for (source in sources) {
+            val expected = source.removePrefix("\uFEFF").replace("\r\n", "\n")
+            val buffer = EditorBuffer.fromText(source)
+            val view = buffer.editableTextView()
+            assertFalse(view is String, "a fresh buffer must not materialize editableText: $source")
+            assertEquals(expected.length, view.length, source)
+            for (index in expected.indices) assertEquals(expected[index], view[index], "$source at $index")
+            for (start in 0..expected.length) {
+                for (end in start..expected.length) {
+                    assertEquals(expected.substring(start, end), view.subSequence(start, end).toString(), "$source at $start..$end")
+                }
+            }
+            assertEquals(expected, view.toString(), source)
+            assertEquals(expected, buffer.editableText(), source)
+        }
+    }
+
+    @Test
+    fun `packed large line list stays exact through reads projection and edits`() {
+        val source = (0 until 1100).joinToString("\n") { "line $it 😀" } + "\n"
+        val buffer = EditorBuffer.fromText(source)
+        assertEquals(1100, buffer.lineCount)
+        for (index in buffer.lines.indices) assertEquals("line $index 😀", buffer[index])
+        assertEquals(source, buffer.editableTextView().toString())
+        val secondLine = buffer[0].length + 1
+        val edited = buffer.replaceRanges(listOf(EditorBuffer.RangeEdit(secondLine + 1, secondLine + 1, "X")))
+        assertEquals("lXine 1 😀", edited[1])
+        assertEquals(source, buffer.editableTextView().toString())
+        val editedView = edited.editableTextView()
+        var offset = 0
+        for (index in edited.lines.indices) {
+            val expected = if (index == 1) "lXine 1 😀" else "line $index 😀"
+            assertEquals(expected, edited[index])
+            assertEquals(expected, editedView.subSequence(offset, offset + expected.length).toString())
+            offset += expected.length + 1
+        }
+        assertTrue(edited.isDirty)
+
+        val withoutFinal = EditorBuffer.fromText(source.dropLast(1))
+        assertEquals(source.dropLast(1), withoutFinal.editableTextView().toString())
+        assertEquals(source.dropLast(1), withoutFinal.text())
+        for (index in withoutFinal.lines.indices) assertEquals("line $index 😀", withoutFinal[index])
+
+        val mixed = (0 until 1100).joinToString("") {
+            "line $it" + if (it % 2 == 0) "\r\n" else "\n"
+        }
+        val mixedBuffer = EditorBuffer.fromText(mixed)
+        assertEquals(mixed, mixedBuffer.text())
+        assertEquals(mixed.replace("\r\n", "\n"), mixedBuffer.editableTextView().toString())
+        assertEquals("line 1099", mixedBuffer[1099])
+    }
+
+    @Test
+    fun `editable text view is cached and reuses an already materialized string`() {
+        val buffer = EditorBuffer.fromText("a\nb\n")
+        val view = buffer.editableTextView()
+        assertSame(view, buffer.editableTextView())
+        val full = buffer.editableText()
+        assertSame(full, buffer.editableTextView())
+    }
+
+    @Test
+    fun `editable text view bounds are fail closed`() {
+        val view = EditorBuffer.fromText("a\nb\n").editableTextView()
+        assertFailsWith<IndexOutOfBoundsException> { view[-1] }
+        assertFailsWith<IndexOutOfBoundsException> { view[view.length] }
+        assertFailsWith<IndexOutOfBoundsException> { view.subSequence(-1, 1) }
+        assertFailsWith<IndexOutOfBoundsException> { view.subSequence(2, 1) }
+        assertFailsWith<IndexOutOfBoundsException> { view.subSequence(0, view.length + 1) }
     }
 
     @Test

@@ -227,10 +227,7 @@ class EditorFindReplaceTest : EditorScreenTestBase() {
         val scrollRange = node.config[SemanticsProperties.VerticalScrollAxisRange]
         val scroll = scrollRange.value()
         val maxScroll = scrollRange.maxValue()
-        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-        node.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult]
-            .action?.invoke(layouts)
-        val layout = layouts.first()
+        val layout = fieldLayout()
         val text = layout.layoutInput.text
         val matchLine = layout.getLineForOffset(text.lastIndexOf("marker").coerceAtLeast(0))
         assertEquals("дефолт B: матч у конца документа клампится краем текста", maxScroll, scroll, 1f)

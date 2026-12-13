@@ -33,14 +33,17 @@ class EditorBuffer private constructor(
     private val savedBytes: ByteArray,
 ) {
 
-    val lines: List<String> = lines.toList()
-    private val endings: List<LineEnding?> = endings.toList()
+    val lines: List<String> = PackedLineList.of(lines)
+    private val endings: List<LineEnding?> = PackedLineEndings.of(endings)
 
     // T-152: per-instance caches; the buffer is immutable, so a computed value
     // can never go stale. Volatile because composition and the ViewModel may
     // touch them from different threads; a race only recomputes the same value.
     @Volatile
     private var editableTextCache: String? = null
+
+    @Volatile
+    private var editableTextViewCache: CharSequence? = null
 
     @Volatile
     private var serializedSizeCache: Int = -1
@@ -117,8 +120,8 @@ class EditorBuffer private constructor(
             val cached = maxLineBytesCache
             if (cached >= 0) return cached
             var max = 0
-            for (line in lines) {
-                val bytes = utf8Length(line)
+            for (index in lines.indices) {
+                val bytes = lineUtf8Length(index)
                 if (bytes > max) max = bytes
             }
             maxLineBytesCache = max
@@ -154,8 +157,8 @@ class EditorBuffer private constructor(
     fun text(): String {
         textBuilds++
         return buildString {
-            lines.forEachIndexed { index, line ->
-                append(line)
+            for (index in lines.indices) {
+                appendLineContent(this, index)
                 endings[index]?.let { ending -> append(ending.text) }
             }
         }
@@ -189,9 +192,27 @@ class EditorBuffer private constructor(
      */
     fun editableText(): String {
         editableTextCache?.let { return it }
-        val body = lines.joinToString("\n")
-        val result = if (endsWithNewline && lines.isNotEmpty()) "$body\n" else body
+        val result = buildString {
+            for (index in lines.indices) {
+                appendLineContent(this, index)
+                if (index < lines.lastIndex || endsWithNewline) append('\n')
+            }
+        }
         editableTextCache = result
+        return result
+    }
+
+    /**
+     * LF-normalized editor text without materializing the whole document (T-387).
+     * The view shares the immutable [lines]; [CharSequence.subSequence] copies only
+     * the requested range. If [editableText] already exists, its cached String is
+     * reused instead. Used by visible projection, whose ordinary reads are O(visible).
+     */
+    fun editableTextView(): CharSequence {
+        editableTextCache?.let { return it }
+        editableTextViewCache?.let { return it }
+        val result = EditorBufferText(lines, endsWithNewline)
+        editableTextViewCache = result
         return result
     }
 
@@ -530,21 +551,39 @@ class EditorBuffer private constructor(
     private fun computeSerializedSize(): Int {
         var total = if (hadBom) BOM.size else 0
         for (index in lines.indices) {
-            total += utf8Length(lines[index])
+            total += lineUtf8Length(index)
             endings[index]?.let { ending -> total += ending.text.length }
         }
         return total
     }
 
-    private fun utf8Length(text: String): Int {
+    private fun appendLineContent(out: StringBuilder, index: Int) {
+        val packed = lines as? PackedLineList
+        if (packed != null) {
+            packed.appendRange(out, index, 0, packed.contentLength(index))
+        } else {
+            out.append(lines[index])
+        }
+    }
+
+    private fun lineUtf8Length(index: Int): Int {
+        val packed = lines as? PackedLineList
+        return if (packed != null) {
+            utf8Length(packed.content, packed.contentStart(index), packed.contentEnd(index))
+        } else {
+            utf8Length(lines[index])
+        }
+    }
+
+    private fun utf8Length(text: String, start: Int = 0, end: Int = text.length): Int {
         var bytes = 0
-        var index = 0
-        while (index < text.length) {
+        var index = start
+        while (index < end) {
             val char = text[index]
             when {
                 char.code < 0x80 -> bytes += 1
                 char.code < 0x800 -> bytes += 2
-                char.isHighSurrogate() && index + 1 < text.length &&
+                char.isHighSurrogate() && index + 1 < end &&
                     text[index + 1].isLowSurrogate() -> {
                     bytes += 4
                     index++
@@ -902,4 +941,205 @@ class EditorBuffer private constructor(
         val lines: List<String>,
         val endsWithNewline: Boolean,
     )
+}
+
+/** Uniform large-document separators without one reference array entry per line. */
+private class PackedLineEndings private constructor(
+    private val body: LineEnding,
+    private val last: LineEnding?,
+    override val size: Int,
+) : AbstractList<LineEnding?>() {
+    override fun get(index: Int): LineEnding? {
+        if (index !in 0 until size) throw IndexOutOfBoundsException("index=$index size=$size")
+        return if (index == lastIndex) last else body
+    }
+
+    companion object {
+        fun of(endings: List<LineEnding?>): List<LineEnding?> {
+            if (endings is PackedLineEndings) return endings
+            if (endings.size < 1024) return endings.toList()
+            val body = endings.first() ?: return endings.toList()
+            val last = endings.last()
+            val uniform = (0 until endings.lastIndex).all { endings[it] == body }
+            return if (uniform) PackedLineEndings(body, last, endings.size) else endings.toList()
+        }
+    }
+}
+
+/**
+ * Immutable large-buffer line list without one retained String object per line.
+ * Small buffers keep the ordinary list; the public List contract is unchanged.
+ */
+private class PackedLineList private constructor(
+    val content: String,
+    override val size: Int,
+    /** Joined offsets of every eighth line, not another full per-line array. */
+    private val checkpoints: IntArray,
+) : AbstractList<String>() {
+    val joinedLength: Int get() = content.length
+
+    fun contentStart(index: Int): Int {
+        var result = checkpoints[index / CHECKPOINT_STRIDE]
+        repeat(index % CHECKPOINT_STRIDE) {
+            result = content.indexOf('\n', result) + 1
+        }
+        return result
+    }
+
+    fun contentEnd(index: Int): Int {
+        val start = contentStart(index)
+        return content.indexOf('\n', start).let { if (it < 0) content.length else it }
+    }
+
+    fun contentLength(index: Int): Int = contentEnd(index) - contentStart(index)
+
+    override fun get(index: Int): String {
+        if (index !in 0 until size) throw IndexOutOfBoundsException("index=$index size=$size")
+        return content.substring(contentStart(index), contentEnd(index))
+    }
+
+    fun charAt(line: Int, column: Int): Char = content[contentStart(line) + column]
+
+    fun appendRange(out: StringBuilder, line: Int, from: Int, end: Int) {
+        val start = contentStart(line)
+        out.append(content, start + from, start + end)
+    }
+
+    fun lineAt(offset: Int): Int {
+        var low = 0
+        var high = checkpoints.lastIndex
+        while (low < high) {
+            val mid = (low + high + 1) / 2
+            if (checkpoints[mid] <= offset) low = mid else high = mid - 1
+        }
+        var line = low * CHECKPOINT_STRIDE
+        var start = checkpoints[low]
+        while (line < lastIndex) {
+            val next = content.indexOf('\n', start) + 1
+            if (next <= offset) {
+                line++
+                start = next
+            } else {
+                break
+            }
+        }
+        return line
+    }
+
+    companion object {
+        private const val PACK_THRESHOLD = 1024
+        private const val CHECKPOINT_STRIDE = 8
+
+        fun of(lines: List<String>): List<String> = when {
+            lines is PackedLineList -> lines
+            lines.size < PACK_THRESHOLD -> lines.toList()
+            else -> {
+                val checkpoints = IntArray((lines.size + CHECKPOINT_STRIDE - 1) / CHECKPOINT_STRIDE)
+                var offset = 0
+                for (index in lines.indices) {
+                    if (index % CHECKPOINT_STRIDE == 0) checkpoints[index / CHECKPOINT_STRIDE] = offset
+                    offset += lines[index].length + 1
+                }
+                val joined = buildString(offset - 1) {
+                    lines.forEachIndexed { index, line ->
+                        append(line)
+                        if (index < lines.lastIndex) append('\n')
+                    }
+                }
+                PackedLineList(joined, lines.size, checkpoints)
+            }
+        }
+    }
+}
+
+/** Immutable, line-backed LF view; only a requested subsequence is copied. */
+private class EditorBufferText(
+    private val lines: List<String>,
+    private val endsWithNewline: Boolean,
+) : CharSequence {
+    private val starts: IntArray?
+    private val totalLength: Int
+
+    init {
+        if (lines is PackedLineList) {
+            starts = null
+            totalLength = lines.joinedLength + if (endsWithNewline) 1 else 0
+        } else {
+            val offsets = IntArray(lines.size + 1)
+            var offset = 0
+            for (index in lines.indices) {
+                offsets[index] = offset
+                offset += lines[index].length + 1
+            }
+            offsets[lines.size] = offset
+            starts = offsets
+            totalLength = if (lines.isEmpty()) 0 else offset - 1 + if (endsWithNewline) 1 else 0
+        }
+    }
+
+    override val length: Int get() = totalLength
+
+    override fun get(index: Int): Char {
+        if (index !in 0 until totalLength) throw IndexOutOfBoundsException("index=$index length=$totalLength")
+        val line = lineAt(index)
+        val start = contentStart(line)
+        val contentEnd = contentEnd(line)
+        return if (index < contentEnd) {
+            val column = index - start
+            if (lines is PackedLineList) lines.charAt(line, column) else lines[line][column]
+        } else {
+            '\n'
+        }
+    }
+
+    override fun subSequence(startIndex: Int, endIndex: Int): CharSequence {
+        if (startIndex < 0 || endIndex < startIndex || endIndex > totalLength) {
+            throw IndexOutOfBoundsException("range=$startIndex..$endIndex length=$totalLength")
+        }
+        if (startIndex == endIndex) return ""
+        var line = lineAt(startIndex)
+        var position = startIndex
+        return buildString(endIndex - startIndex) {
+            while (position < endIndex) {
+                val start = contentStart(line)
+                val contentEnd = contentEnd(line)
+                if (position < contentEnd) {
+                    val end = minOf(contentEnd, endIndex)
+                    val from = position - start
+                    if (lines is PackedLineList) {
+                        lines.appendRange(this, line, from, from + (end - position))
+                    } else {
+                        append(lines[line], from, from + (end - position))
+                    }
+                    position = end
+                }
+                if (position < endIndex) {
+                    check(position == contentEnd) { "invalid line-backed position $position after $contentEnd" }
+                    append('\n')
+                    position++
+                    line++
+                }
+            }
+        }
+    }
+
+    override fun toString(): String = subSequence(0, totalLength).toString()
+
+    private fun contentStart(line: Int): Int =
+        if (lines is PackedLineList) lines.contentStart(line) else starts!![line]
+
+    private fun contentEnd(line: Int): Int =
+        if (lines is PackedLineList) lines.contentEnd(line) else starts!![line] + lines[line].length
+
+    private fun lineAt(offset: Int): Int {
+        if (lines is PackedLineList) return lines.lineAt(offset)
+        val offsets = checkNotNull(starts)
+        var low = 0
+        var high = lines.lastIndex
+        while (low < high) {
+            val mid = (low + high + 1) / 2
+            if (offsets[mid] <= offset) low = mid else high = mid - 1
+        }
+        return low
+    }
 }

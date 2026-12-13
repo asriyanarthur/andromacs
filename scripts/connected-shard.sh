@@ -174,7 +174,9 @@ log "Итог: $TOTAL тестов суммарно, шардов с паден�
 # abort, abort в полёте, спаны dirty-строки) = 538.
 # T-369 круг 2 ревью M86: +3 OccurScreenTest (колонка точки после правки
 # строки выше, C-f/C-b над emoji + DEL) = 541.
-EXPECTED_TOTAL="${EXPECTED_TOTAL:-541}"
+# T-385/T-387: raw @Test перед гейтом = 688; +18 итерации 3 (real IME 16,
+# paired memory 2), остальное — State/legacy spike и editor guards.
+EXPECTED_TOTAL="${EXPECTED_TOTAL:-688}"
 if [[ "$TOTAL" -ne "$EXPECTED_TOTAL" ]]; then
   fail "Полнота сьюта: $TOTAL ≠ ожидаемых $EXPECTED_TOTAL (потери или дубли шардов)"
   exit 1

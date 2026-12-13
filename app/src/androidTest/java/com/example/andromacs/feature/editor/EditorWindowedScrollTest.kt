@@ -10,7 +10,6 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeUp
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.andromacs.core.logging.AppLog
 import org.junit.Assert.assertEquals
@@ -36,13 +35,6 @@ class EditorWindowedScrollTest : EditorScreenTestBase() {
 
     private fun windowRecords(): Int =
         AppLog.log.recentRecords().count { it.name == "perf.editor.window" }
-
-    private fun fieldLayout(): TextLayoutResult {
-        val node = composeRule.onNodeWithTag("editor-text").fetchSemanticsNode()
-        val layouts = mutableListOf<TextLayoutResult>()
-        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-        return layouts.first()
-    }
 
     /**
      * Абсолютная строка документа под верхом вьюпорта: визуальная строка на

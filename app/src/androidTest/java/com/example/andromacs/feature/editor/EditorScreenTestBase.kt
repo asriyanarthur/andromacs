@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.input.key.KeyEvent
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.runtime.mutableStateOf
@@ -180,6 +181,24 @@ abstract class EditorScreenTestBase {
         return Offset(textPosition.x + padding, textPosition.y + padding - scroll)
     }
 
+    /**
+     * Current field layout, always read on main. State-based GetTextLayoutResult
+     * observes snapshot reads; invoking it from the test thread poisons the
+     * Compose owner and can crash a later measure/detach (T-387 iteration 3).
+     * Node lookup stays on the test thread because it synchronizes with main.
+     */
+    protected fun fieldLayout(): androidx.compose.ui.text.TextLayoutResult {
+        var result: androidx.compose.ui.text.TextLayoutResult? = null
+        composeRule.onNodeWithTag("editor-text").performSemanticsAction(
+            SemanticsActions.GetTextLayoutResult,
+        ) { action ->
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            action(layouts)
+            result = layouts.first()
+        }
+        return checkNotNull(result)
+    }
+
     /** Текущий layout поля, прокрутка и высота видимой области. */
     protected data class FieldGeometry(
         val scroll: Float,
@@ -194,9 +213,7 @@ abstract class EditorScreenTestBase {
 
     protected fun fieldGeometry(): FieldGeometry {
         val node = composeRule.onNodeWithTag("editor-text").fetchSemanticsNode()
-        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-        val layout = layouts.first()
+        val layout = fieldLayout()
         val scroll = node.config[SemanticsProperties.VerticalScrollAxisRange].value()
         val plain = layout.layoutInput.text.text
         val selection = if (node.config.contains(SemanticsProperties.TextSelectionRange)) {

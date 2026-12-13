@@ -714,7 +714,7 @@ private class DeferredCommand {
 private class StandaloneProjectionHost(initial: EditorBuffer) : StateProjectionHost {
     private var buffer = initial
 
-    override val source: CharSequence get() = buffer.editableText()
+    override val source: CharSequence get() = buffer.editableTextView()
     override var editCount: Long = 0
     override val visibleRanges: List<SourceRange> get() = listOf(SourceRange(0, source.length))
     override var selection: ProjectionSelection = ProjectionSelection.point(0)
@@ -1335,7 +1335,7 @@ private fun EditorContent(
         val end = when {
             editWindow != null -> lineStartOffset(buffer, editWindow.endExclusive)
             narrowWindow != null -> lineStartOffset(buffer, narrowWindow.endExclusive)
-            else -> buffer.editableText().length
+            else -> buffer.editableTextView().length
         }
         return listOf(SourceRange(origin, (narrowEndOffset ?: end).coerceIn(origin, end)))
     }

@@ -1955,6 +1955,45 @@ class VisibleProjectionEditCompilerTest {
     }
 
     @Test
+    fun `composition reveal rejects an ambiguous bundled suffix but accepts a later direct insertion`() {
+        for (suffix in listOf(" ", "é")) {
+            fun started(): Editor {
+                val editor = Editor(secret, listOf(SourceRange(0, secret.length)), initialSelection = point(8))
+                editor.visibility(SourceRange(0, 7), SourceRange(14, 26))
+                assertTrue(editor.session.caretClamped)
+                assertEquals(point(7), editor.field.selection)
+                val composing = shown.replaceRange(7, 7, "박")
+                assertEquals(accept, editor.propose(composing, point(8), composingAfter = true))
+                assertEquals(secret, editor.source)
+                return editor
+            }
+
+            val sameCommand = started()
+            val composing = shown.replaceRange(7, 7, "박")
+            val terminal = composing.replaceRange(8, 8, suffix)
+            sameCommand.propose(terminal, point(8 + suffix.length), composingAfter = false)
+
+            val afterObserver = started()
+            afterObserver.propose(composing, point(8), composingAfter = false)
+            assertEquals(accept, afterObserver.decisionOf { afterObserver.type(suffix) })
+
+            // OQ-S066-4: without command provenance the suffix in the terminal
+            // composing candidate is ambiguous and is rejected fail-closed with it.
+            assertEquals(secret, sameCommand.source, "bundled suffix=$suffix")
+            assertTrue(sameCommand.applied.isEmpty())
+            assertEquals(1, sameCommand.session.revealRejectCount)
+
+            // Once the reveal has been observed, the same insertion is a new live
+            // command and is accepted at the visible caret.
+            val expected = secret.replaceRange(7, 7, suffix)
+            assertEquals(expected, afterObserver.source)
+            assertEquals(listOf(EditorBuffer.RangeEdit(7, 7, suffix)), afterObserver.applied)
+            sameCommand.assertConsistent()
+            afterObserver.assertConsistent()
+        }
+    }
+
+    @Test
     fun `MIN-6 the compiler refuses inputs that break its own contract`() {
         val compiler = VisibleProjectionEditCompiler()
         val projection = VisibleProjection.of("buf", 0L, 0L, secret.length, folded)

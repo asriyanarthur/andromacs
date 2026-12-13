@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -98,11 +99,10 @@ class EditorWindowedNarrowedTest : EditorScreenTestBase() {
      * called on an unattached node» в measure поля.
      */
     private fun spanStylesCount(): Int {
-        // Узел ищется в потоке теста (синхронизация с main запрещена из main).
-        val node = composeRule.onNodeWithTag("editor-text").fetchSemanticsNode()
-        val action = node.config[SemanticsActions.GetTextLayoutResult].action ?: return 0
         var count = 0
-        composeRule.runOnUiThread {
+        composeRule.onNodeWithTag("editor-text").performSemanticsAction(
+            SemanticsActions.GetTextLayoutResult,
+        ) { action ->
             val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
             action(layouts)
             count = layouts.firstOrNull()?.layoutInput?.text?.spanStyles?.size ?: 0
