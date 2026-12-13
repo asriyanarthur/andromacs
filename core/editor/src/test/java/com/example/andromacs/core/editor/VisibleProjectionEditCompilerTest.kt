@@ -2512,6 +2512,19 @@ class VisibleProjectionEditCompilerTest {
         assertEquals(listOf(EditorBuffer.RangeEdit(2, 2, "X\nY"), EditorBuffer.RangeEdit(3, 5, "Q")), region.applied)
         region.assertConsistent()
 
+        // A selection on the LF half of a CRLF alone has no counterpart: the
+        // line break is one character once normalized, and both its ends map
+        // to after it.
+        val half = Editor("ab\ncd\n", listOf(SourceRange(0, 6)))
+        half.select(point(2))
+        assertEquals(accept, half.queue("abX\r\nY\ncd\n", point(6)))
+        half.field = ProjectedValue(half.field.text, range(4, 5))
+        half.sync()
+        assertEquals(ProjectedValue("abX\nY\ncd\n", point(4)), half.field)
+        assertEquals(point(4), half.session.absoluteSelection)
+        assertEquals("abX\nY\ncd\n", half.source)
+        half.assertConsistent()
+
         // Two line breaks in one replacement: the IME's own caret, after Z,
         // skips both carriage returns.
         val twice = Editor("ab\ncd\n", listOf(SourceRange(0, 6)))
@@ -2607,6 +2620,58 @@ class VisibleProjectionEditCompilerTest {
         assertFalse(editor.session.hasCompositionBase)
         assertFalse(editor.session.composing)
         editor.assertConsistent()
+    }
+
+    // ==================================================================
+    // Independent review, round 5 — the remainder of m-1 for a lone CR
+    // ==================================================================
+
+    @Test
+    fun `R5-m1 a selection the field shows after a command with a lone carriage return survives the frame`() {
+        // The observer runs between: the CR is normalized, then the tap.
+        val split = Editor("ab\ncd\n", listOf(SourceRange(0, 6)))
+        split.select(point(2))
+        assertEquals(accept, split.propose("abX\rY\ncd\n", point(6)))
+        assertEquals(ProjectedValue("abX\nY\ncd\n", point(6)), split.field)
+        split.field = ProjectedValue(split.field.text, point(1)) // a tap
+        split.sync()
+        assertEquals(ProjectedValue("abX\nY\ncd\n", point(1)), split.field)
+
+        // The same in one frame: `\r` alone becomes `\n`, and the length stays.
+        val oneFrame = Editor("ab\ncd\n", listOf(SourceRange(0, 6)))
+        oneFrame.select(point(2))
+        assertEquals(accept, oneFrame.queue("abX\rY\ncd\n", point(6)))
+        oneFrame.field = ProjectedValue(oneFrame.field.text, point(1))
+        oneFrame.sync()
+        assertEquals(listOf(EditorBuffer.RangeEdit(2, 2, "X\nY")), oneFrame.applied)
+        assertEquals("abX\nY\ncd\n", oneFrame.source)
+        assertEquals(0, oneFrame.session.staleCount)
+        assertEquals(ProjectedValue("abX\nY\ncd\n", point(1)), oneFrame.field)
+        assertEquals(point(1), oneFrame.session.absoluteSelection)
+        assertEquals(1, oneFrame.rewrites.size)
+        oneFrame.assertConsistent()
+
+        // A drag, reversed: from after Y back to before the carriage return.
+        val region = Editor("ab\ncd\n", listOf(SourceRange(0, 6)))
+        region.select(point(2))
+        assertEquals(accept, region.queue("abX\rY\ncd\n", point(6)))
+        region.field = ProjectedValue(region.field.text, range(5, 3))
+        region.sync()
+        assertEquals(ProjectedValue("abX\nY\ncd\n", range(5, 3)), region.field)
+        assertEquals(range(5, 3), region.session.absoluteSelection)
+        assertEquals("abX\nY\ncd\n", region.source)
+        region.assertConsistent()
+
+        // At the virtual end the tail is appended after the normalized break.
+        val end = Editor("a\n", listOf(SourceRange(0, 2)))
+        end.select(point(2))
+        assertEquals(accept, end.queue("a\nX\rY", point(5)))
+        end.field = ProjectedValue(end.field.text, point(1))
+        end.sync()
+        assertEquals(listOf(EditorBuffer.RangeEdit(2, 2, "X\nY")), end.applied)
+        assertEquals("a\nX\nY\n", end.source)
+        assertEquals(ProjectedValue("a\nX\nY\n", point(1)), end.field)
+        end.assertConsistent()
     }
 
     // Large documents

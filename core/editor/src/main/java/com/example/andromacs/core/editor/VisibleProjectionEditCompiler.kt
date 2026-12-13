@@ -148,9 +148,10 @@ sealed interface ProjectionCompileResult {
      *   the IME produced, so the field has to be rewritten to stay equal to
      *   the projection
      * @property normalization how the inserted text was normalized, when a
-     *   line break of it was (the field still shows the text as the IME
-     *   produced it until it is rewritten); `null` when none was — the texts
-     *   then differ by an appended tail at most, which moves no offset
+     *   line break of it was — also one that keeps the length, `\r` alone
+     *   (the field still shows the text as the IME produced it until it is
+     *   rewritten); `null` when none was — the texts then differ by an
+     *   appended tail at most, which moves no offset
      */
     data class Edited(
         val plan: ProjectedEditPlan,
@@ -315,7 +316,9 @@ class VisibleProjectionEditCompiler {
         check(plan.projection.visibleText(EditedSource(source, sourceStart, sourceEnd, sourceReplacement)) == expectedField) {
             "projection after ${plan.edit} does not show the candidate text"
         }
-        val normalization = if (rawReplacement.length == replacement.length) null else TextNormalization(oldStart, rawReplacement, replacement)
+        // Any normalized line break moves offsets or not: a lone `\r` keeps
+        // the length, and the field is rewritten all the same.
+        val normalization = if (rawReplacement == replacement) null else TextNormalization(oldStart, rawReplacement, replacement)
         val value = ProjectedValue(expectedField, normalization?.toPublished(candidate.selection) ?: candidate.selection)
         return ProjectionCompileResult.Edited(
             plan = plan,
