@@ -67,7 +67,12 @@ class EditorTypingPerfProbeTest : EditorScreenTestBase() {
     private fun wide(lines: Int): String =
         (0 until lines).joinToString("") { "line %04d %s %s\n".format(it, "filler", "x".repeat(160)) }
 
-    /** Форма домашнего файла владельца: короткие кириллические строки, org-разметка. */
+    /**
+     * Форма домашнего файла владельца: заголовок с TODO и тегами, SCHEDULED,
+     * drawer с ID, две строки текста — 7 строк на запись, ~38 байт на строку.
+     * Каждая запись кончается переводом строки (ревью круга 3: записи были
+     * склеены, и заголовки со второго стояли внутри строки).
+     */
     private fun homeLike(entries: Int): String =
         (0 until entries).joinToString("") {
             """
@@ -78,7 +83,7 @@ class EditorTypingPerfProbeTest : EditorScreenTestBase() {
             :END:
             Какой-то текст заметки, достаточно длинный, чтобы быть похожим на реальный.
             Ещё строка с [[id:probe-x][ссылкой]] и *жирным* текстом заметки.
-            """.trimIndent()
+            """.trimIndent() + "\n"
         }
 
     private fun stat(key: String): Long =
@@ -141,6 +146,7 @@ class EditorTypingPerfProbeTest : EditorScreenTestBase() {
         growth: Int = 1,
         commit: (Int) -> Unit = { type(('a' + it % 26)) },
         expected: String = "abcdefghijklmnopqrstuvwxyz".take(typed.coerceAtMost(26)),
+        unit: String = "key",
     ) {
         composeRule.setContent {
             AndromacsTheme {
@@ -210,11 +216,11 @@ class EditorTypingPerfProbeTest : EditorScreenTestBase() {
         println(
             "PROBE typing [$label] doc=${text.length / 1024}KiB/${text.count { it == '\n' }} lines, " +
                 "field=${geometry.text.length} chars/${geometry.text.count { it == '\n' } + 1} lines | " +
-                "frames ${frames.count} (x${"%.1f".format(frames.count / typed.toDouble())}/key), " +
-                "total frame ${"%.0f".format(perKey(frames.totalNanos))} ms/key, " +
-                "UI work ${"%.0f".format(perKey(frames.workNanos))} ms/key, " +
+                "frames ${frames.count} (x${"%.1f".format(frames.count / typed.toDouble())}/$unit), " +
+                "total frame ${"%.0f".format(perKey(frames.totalNanos))} ms/$unit, " +
+                "UI work ${"%.0f".format(perKey(frames.workNanos))} ms/$unit, " +
                 "longest frame ${"%.0f".format(frames.longestNanos / 1e6)} ms | " +
-                "alloc ${(alloc1 - alloc0) / 1024 / typed} KiB/key, gcs=${gc1 - gc0} | " +
+                "alloc ${(alloc1 - alloc0) / 1024 / typed} KiB/$unit, gcs=${gc1 - gc0} | " +
                 "journal sync avg=${keystroke?.averageMillis}ms max=${keystroke?.maxMillis}ms " +
                 "(n=${keystroke?.count})",
         )
@@ -229,10 +235,10 @@ class EditorTypingPerfProbeTest : EditorScreenTestBase() {
     }
 
     @Test
-    fun a_smallFileFirst() = probe("T1 small: 360 lines x ~40B, first in the process", homeLike(60))
+    fun a_smallFileFirst() = probe("T1 small: 420 lines x ~38B, first in the process", homeLike(60))
 
     @Test
-    fun b_homeLike() = probe("U  home-like 10.8k lines x ~40B", homeLike(1_800))
+    fun b_homeLike() = probe("U  home-like 10.8k lines x ~38B", homeLike(1_543))
 
     @Test
     fun c_wideShort() = probe("A  2300 x 177B, one window 65 KiB", wide(2_300))
@@ -243,11 +249,11 @@ class EditorTypingPerfProbeTest : EditorScreenTestBase() {
     @Test
     fun e_longSessionWithSave() {
         // 60 коммитов, save на 25-м: растёт ли цена клавиши с глубиной истории undo.
-        probe("U-long  home-like, 60 commits, save at 25", homeLike(1_800), typed = 60, saveAfter = 25)
+        probe("U-long  home-like, 60 commits, save at 25", homeLike(1_543), typed = 60, saveAfter = 25)
     }
 
     @Test
-    fun f_smallFileAgain() = probe("T2 small: 360 lines, after the typing variants", homeLike(60))
+    fun f_smallFileAgain() = probe("T2 small: 420 lines, after the typing variants", homeLike(60))
 
     /** Что лежит в системном буфере для `C-y`: две строки, как убитые строки. */
     private val yanked = "* TODO вставленная строка заметки :probe:\nтекст вставки,\n"
@@ -258,11 +264,12 @@ class EditorTypingPerfProbeTest : EditorScreenTestBase() {
         setClipboard(yanked)
         probe(
             "U-yank  home-like 10.8k lines, 14 x C-y",
-            homeLike(1_800),
+            homeLike(1_543),
             warm = 14,
             growth = yanked.length,
             commit = { yankWithEmacsKeys() },
             expected = yanked.repeat(28),
+            unit = "cmd",
         )
     }
 
@@ -270,12 +277,13 @@ class EditorTypingPerfProbeTest : EditorScreenTestBase() {
     fun h_yankOnSmallFile() {
         setClipboard(yanked)
         probe(
-            "T3 small: 360 lines, 14 x C-y",
+            "T3 small: 420 lines, 14 x C-y",
             homeLike(60),
             warm = 14,
             growth = yanked.length,
             commit = { yankWithEmacsKeys() },
             expected = yanked.repeat(28),
+            unit = "cmd",
         )
     }
 }

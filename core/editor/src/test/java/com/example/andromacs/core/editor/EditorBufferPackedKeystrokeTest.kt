@@ -374,6 +374,17 @@ class EditorBufferPackedKeystrokeTest {
                     else -> "%05d\n".format(index)
                 }
             },
+            // Review round 3 (R3-1): the first char of the prefix outside ASCII.
+            (0 until 1_100).joinToString("") { index ->
+                when (index % 13) {
+                    2 -> "\u1E9Eeta: A | B\n"     // ẞ, the partner of ß
+                    4 -> " \u00DFETA: C | D\n"     // ß, the partner of ẞ
+                    6 -> "\u017FEQ: E | F\n"       // ſ, an S in upper case
+                    7 -> "kELVIN x\n"
+                    9 -> "\u212AELVIN y\n"         // K (U+212A), a k in lower case
+                    else -> "%05d\n".format(index)
+                }
+            },
         )
         val accepts = listOf<(Int, String) -> String?>(
             { _, line -> line },
@@ -383,7 +394,11 @@ class EditorBufferPackedKeystrokeTest {
         )
         for (text in shapes) {
             val buffer = EditorBuffer.fromText(text)
-            for (prefix in listOf("#+", "#+TODO:", "#+SEQ_TODO:", "#+TYP_TODO:", "#00000", "todo", "TODO:", "Todo", "tODO:")) {
+            for (prefix in listOf(
+                "#+", "#+TODO:", "#+SEQ_TODO:", "#+TYP_TODO:", "#00000",
+                "todo", "TODO:", "Todo", "tODO:",
+                "\u00DFeta", "\u1E9EETA", "\u017FEQ", "\u017Feq:", "Kelvin", "KELVIN", "\u212Aelvin",
+            )) {
                 for (accept in accepts) {
                     assertEquals(prefixedByWalk(buffer, prefix, accept), buffer.firstLinePrefixed(prefix, accept), prefix)
                 }
@@ -421,6 +436,25 @@ class EditorBufferPackedKeystrokeTest {
             assertEquals(line, first(EditorBuffer.fromText(body)), prefix)
             assertEquals(line, first(EditorBuffer.fromText(filler + body)), prefix)
         }
+    }
+
+    @Test
+    fun `a letter without a simple upper case is matched through its case partner in a packed document too`() {
+        // Review round 3 (R3-1): `ß` has no simple upper case, so it looked
+        // caseless to the packed search — but `ẞ` has it for a lower case. The
+        // platform premises of the form come first: red here means the form
+        // does not exist on this platform.
+        assertEquals('\u00DF', '\u00DF'.uppercaseChar())
+        assertEquals('\u00DF', '\u1E9E'.lowercaseChar())
+        assertTrue("\u1E9Eeta: ONE | TWO".startsWith("\u00DFeta", ignoreCase = true))
+
+        val line = "\u1E9Eeta: ONE | TWO"
+        val body = "* heading\n$line\nbody\n"
+        val filler = (0 until 1_100).joinToString("") { "filler %04d\n".format(it) }
+        fun first(buffer: EditorBuffer) = buffer.firstLinePrefixed("\u00DFeta") { _, text -> text }
+
+        assertEquals(line, first(EditorBuffer.fromText(body)))
+        assertEquals(line, first(EditorBuffer.fromText(filler + body)))
     }
 
     @Test

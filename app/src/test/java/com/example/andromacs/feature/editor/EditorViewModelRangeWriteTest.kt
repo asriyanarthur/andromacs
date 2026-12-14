@@ -35,8 +35,9 @@ import org.junit.Test
  * place of the edit, the command gives the bytes it gave before.
  *
  * The deliberate differences have tests of their own: the separators of the
- * lines outside the edit are no longer normalized to the document style, and
- * a lone CR there is no longer turned into a line break.
+ * lines outside the edit are no longer normalized to the document style, a
+ * lone CR there is no longer turned into a line break, and an edit covering
+ * the final newline keeps the style of that last separator.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class EditorViewModelRangeWriteTest {
@@ -215,8 +216,11 @@ class EditorViewModelRangeWriteTest {
 
     @Test
     fun `yank over a region gives the document of the whole-text write`() = runTest {
-        for (form in documents) {
-            val bounds = form.places
+        for (form in documents.flatMap { listOf(it, it.packed()) }) {
+            // A packed document has places across its filler: its start, middle
+            // and end make the regions; the plain ones keep them all.
+            val all = form.places
+            val bounds = if (form.packed) listOf(all.first(), all[all.size / 2], all.last()) else all
             for (mark in bounds) {
                 for (point in bounds) {
                     for (inserted in listOf("y", "p\nq\n")) {
@@ -239,7 +243,7 @@ class EditorViewModelRangeWriteTest {
 
     @Test
     fun `yank-pop gives the document of the whole-text write`() = runTest {
-        for (form in documents) {
+        for (form in documents.flatMap { listOf(it, it.packed()) }) {
             for (point in form.places) {
                 for (older in killed) {
                     val label = "${form.name}, M-y at $point by ${shown(older)}"
@@ -265,8 +269,9 @@ class EditorViewModelRangeWriteTest {
     fun `yank-pop after a yank over a region gives the document of the whole-text write`() = runTest {
         // Review round 2: `M-y` replaces the insertion a `C-y` made over an
         // active region, whatever the region held.
-        for (form in documents) {
-            val bounds = form.places
+        for (form in documents.flatMap { listOf(it, it.packed()) }) {
+            val all = form.places
+            val bounds = if (form.packed) listOf(all.first(), all[all.size / 2], all.last()) else all
             for (mark in listOf(bounds.first(), bounds.last(), bounds[bounds.size / 2])) {
                 for (point in listOf(bounds.first(), bounds.last(), bounds[bounds.size / 2])) {
                     val label = "${form.name}, region [$mark, $point), then M-y"
@@ -293,41 +298,42 @@ class EditorViewModelRangeWriteTest {
     fun `a replacement of query-replace gives the document of the whole-text write`() = runTest {
         // A match inside a line, one over a line break, the last line and one
         // that covers the final newline (an empty match is never offered:
-        // the engine skips those).
+        // the engine skips those). None of the patterns occurs in the filler.
         val queries = listOf(
-            "one two\n" to ("two" to false),
-            "one two\n" to ("one two\n" to false),
-            "one two" to ("two" to false),
-            "a\r\nb\r\n" to ("b" to false),
-            "* heading\nbody\n** child\n" to ("g\nb" to false),
-            "* heading\nbody\n** child\n" to ("\\*\\*" to true),
+            plainForm("one line, final newline", "one two\n") to ("two" to false),
+            plainForm("one line, final newline", "one two\n") to ("one two\n" to false),
+            plainForm("no final newline", "one two") to ("two" to false),
+            plainForm("CRLF", "a\r\nb\r\n") to ("b" to false),
+            plainForm("several lines", "* heading\nbody\n** child\n") to ("g\nb" to false),
+            plainForm("several lines", "* heading\nbody\n** child\n") to ("\\*\\*" to true),
         )
         val replacements = listOf("X", "X\n", "X\r\n", "", "a\nb\nc\n")
 
-        for ((document, query) in queries) {
-            val form = Form(shown(document), utf8(document))
+        for ((plain, query) in queries) {
             val (pattern, regex) = query
-            for (replacement in replacements) {
-                val label = "${form.name}, /$pattern/ by ${shown(replacement)}"
-                val viewModel = loaded(form.bytes)
-                val buffer = viewModel.buffer()
-                assertEquals(label, ReplaceStartResult.Started, viewModel.startQueryReplace(pattern, replacement, regex, 0))
-                val match = requireNotNull(viewModel.replaceState.value) { label }.match
+            for (form in listOf(plain, plain.packed())) {
+                for (replacement in replacements) {
+                    val label = "${form.name}, /$pattern/ by ${shown(replacement)}"
+                    val viewModel = loaded(form.bytes)
+                    val buffer = viewModel.buffer()
+                    assertEquals(label, ReplaceStartResult.Started, viewModel.startQueryReplace(pattern, replacement, regex, 0))
+                    val match = requireNotNull(viewModel.replaceState.value) { label }.match
 
-                viewModel.confirmReplace()
+                    viewModel.confirmReplace()
 
-                assertSameDocument(
-                    label,
-                    wholeTextWrite(buffer, match.absoluteStart, match.absoluteEnd, replacement),
-                    viewModel.buffer(),
-                )
+                    assertSameDocument(
+                        label,
+                        wholeTextWrite(buffer, match.absoluteStart, match.absoluteEnd, replacement),
+                        viewModel.buffer(),
+                    )
+                }
             }
         }
     }
 
     @Test
     fun `a palette insertion gives the document of the whole-text write`() = runTest {
-        for (form in documents) {
+        for (form in documents.flatMap { listOf(it, it.packed()) }) {
             for (offset in form.places) {
                 for (inserted in killed.filter { it.isNotEmpty() }) {
                     val label = "${form.name}, insertion at $offset of ${shown(inserted)}"

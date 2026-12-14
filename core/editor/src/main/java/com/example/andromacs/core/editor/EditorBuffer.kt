@@ -337,10 +337,12 @@ class EditorBuffer private constructor(
         }
         val content = packed.content
         // The first char of a candidate is matched ignoring case like the rest
-        // of the prefix (review round 2, N-4): a char without a case (`#`) is
-        // looked up by `indexOf`, a letter — char by char.
+        // of the prefix (review round 2, N-4). An ASCII char without a case
+        // (`#`) has no case partner and is looked up by `indexOf`; every other
+        // char — a letter, or any non-ASCII one, since `ß` looks caseless and
+        // still has `ẞ` (review round 3, R3-1) — char by char.
         val first = prefix[0]
-        val cased = first.lowercaseChar() != first.uppercaseChar()
+        val cased = first.code >= 0x80 || first.lowercaseChar() != first.uppercaseChar()
         var from = 0
         while (true) {
             val at = if (cased) indexOfCaseInsensitive(content, first, from) else content.indexOf(first, from)
