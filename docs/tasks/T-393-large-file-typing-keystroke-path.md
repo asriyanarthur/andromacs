@@ -697,13 +697,16 @@ PASS закрывается без нового круга (R-REVIEW-IND):
 ## Точка возобновления
 
 **Состояние (2026-12-14, вечер):** код круга 2 — `b7983be5` (ревью PASS 0/0/1,
-полный connected 710/710); **круг 3 — диагностика** реализован и задеплоен
-([реестр](../history/deployments.md)): итоги набора в `perf.editor.keystroke`
+полный connected 710/710); **круг 3 — диагностика** реализован (`085063e6`) и
+задеплоен ([реестр](../history/deployments.md)): итоги набора в `perf.editor.keystroke`
 (`keys/cmds/stale/rewr`), фазы кадров в `perf.editor.frames`, строка итогов в
 отчёте диагностики. `check.sh` SUCCESS (core editor 666, app 1425, +1); на одном
 AVD `EditorKeystrokeDiagnosticsTest` + `EditorKeysTest` +
 `EditorStateProjectionImeTest` — 44/44 (одно падение real-IME на первом прогоне,
 `ordinaryThenRetCommit_sameFrame_fansOutBeforeLeavingMc`, повтор — зелёный).
+**Деплой:** APK собран на чистом HEAD `085063e6` — 49 986 374 Б, sha256
+`1095a274cb2344365de3a51f0de9638c0973be0e8d17b23c72b987d7692845ed`; копия в
+`~/all/small-proj/` (sha совпадает).
 
 Порядок дальше:
 
