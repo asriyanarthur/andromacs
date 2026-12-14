@@ -356,20 +356,46 @@ class EditorBufferPackedKeystrokeTest {
                     else -> "%05d\n".format(index)
                 }
             },
+            // Review round 1 (m-1): a letter whose upper case is an ASCII
+            // letter of the prefix — `ſ` (U+017F) is `S` in upper case.
+            (0 until 1_100).joinToString("") { index ->
+                when (index % 9) {
+                    4 -> "#+\u017FEQ_TODO: A B | C\n"
+                    6 -> " #+\u017Feq_todo: D | E\n"
+                    else -> "%05d\n".format(index)
+                }
+            },
         )
         val accepts = listOf<(Int, String) -> String?>(
             { _, line -> line },
             { line, text -> text.uppercase().takeIf { line % 2 == 0 && it.contains("0") } },
+            { _, text -> text.takeIf { it.contains('\u017F') } },
             { _, _ -> null },
         )
         for (text in shapes) {
             val buffer = EditorBuffer.fromText(text)
-            for (prefix in listOf("#+", "#+TODO:", "#+SEQ_TODO:", "#00000")) {
+            for (prefix in listOf("#+", "#+TODO:", "#+SEQ_TODO:", "#+TYP_TODO:", "#00000")) {
                 for (accept in accepts) {
                     assertEquals(prefixedByWalk(buffer, prefix, accept), buffer.firstLinePrefixed(prefix, accept), prefix)
                 }
             }
         }
+    }
+
+    @Test
+    fun `a prefix found in a plain document is found in a packed one`() {
+        // Review round 1 (m-1): the packed search compared the lower-case
+        // chars of a candidate only, the plain path `startsWith(ignoreCase)`
+        // takes the upper case too — the same document answered differently
+        // depending on its number of lines.
+        val directive = "#+\u017FEQ_TODO: ONE | TWO"
+        val body = "* heading\n$directive\nbody\n"
+        val filler = (0 until 1_100).joinToString("") { "filler %04d\n".format(it) }
+
+        fun first(buffer: EditorBuffer) = buffer.firstLinePrefixed("#+SEQ_TODO:") { _, line -> line }
+
+        assertEquals(directive, first(EditorBuffer.fromText(body)))
+        assertEquals(directive, first(EditorBuffer.fromText(filler + body)))
     }
 
     @Test

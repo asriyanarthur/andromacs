@@ -352,14 +352,11 @@ class EditorBuffer private constructor(
                 }
             }
             if (!onlyWhitespaceBefore || at + prefix.length > lineEnd) continue
-            var same = true
-            for (offset in prefix.indices) {
-                if (content[at + offset].lowercaseChar() != prefix[offset].lowercaseChar()) {
-                    same = false
-                    break
-                }
-            }
-            if (same) accept(line, this[line])?.let { return it }
+            // The case rule of the plain path (`startsWith(ignoreCase)`): a
+            // char is equal when its upper OR lower case matches — `ſ` is an
+            // `S` (review T-393, m-1).
+            if (!content.startsWith(prefix, at, ignoreCase = true)) continue
+            accept(line, this[line])?.let { return it }
         }
     }
 

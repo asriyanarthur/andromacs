@@ -237,7 +237,9 @@ log "Итог: $TOTAL тестов суммарно, фаз с падениям�
 # (raw @Test: 700); JVM DeferredCommandTest в connected не входит.
 # T-393: +2 EditorKeystrokeDiagnosticsTest (круг 1) и +6 EditorTypingPerfProbeTest
 # (круг 2, перф-проба) = 708; гейт круга 2: 708/708, 0 фаз с падениями.
-EXPECTED_TOTAL="${EXPECTED_TOTAL:-708}"
+# T-393 круг ревью 1 (M-1): +2 EditorTypingPerfProbeTest (C-y на home-подобном
+# и мелком файле) = 710.
+EXPECTED_TOTAL="${EXPECTED_TOTAL:-710}"
 if [[ "$TOTAL" -ne "$EXPECTED_TOTAL" ]]; then
   fail "Полнота сьюта: $TOTAL ≠ ожидаемых $EXPECTED_TOTAL (потери или дубли шардов)"
   exit 1

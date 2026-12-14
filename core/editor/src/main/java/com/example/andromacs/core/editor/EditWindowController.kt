@@ -30,9 +30,11 @@ interface WindowDocument {
      * [lineCount] is just past the last char. The default walks the lines up to
      * it; a document that keeps a prefix or an index answers at once. The window
      * policy asks a handful of times per command and must never need a lookup
-     * per line of the document (T-393).
+     * per line of the document (T-393). A document without lines has the one
+     * offset `0`, whatever its final newline says.
      */
     fun lineStartOffset(line: Int): Int {
+        if (lineCount == 0) return 0
         var offset = 0
         for (index in 0 until line.coerceIn(0, lineCount)) offset += lineCharLength(index) + 1
         return if (line < lineCount) offset else (offset - 1).coerceAtLeast(0) + if (endsWithNewline) 1 else 0
@@ -465,8 +467,6 @@ class EditWindowController(
      * prefix of every line after each edit of the buffer.
      */
     private fun lineStartOffset(line: Int): Int = document.lineStartOffset(line)
-
-    private fun documentLength(): Int = document.lineStartOffset(lineCount)
 
     // --- bounds ------------------------------------------------------------
 

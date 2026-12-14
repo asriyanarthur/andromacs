@@ -1927,16 +1927,16 @@ private fun EditorContent(
     // whole-document string on every edit of the buffer.
     val findCorpus = remember(buffer, narrowWindow, narrowEndOffset) {
         lazy(LazyThreadSafetyMode.NONE) {
-        val raw = if (narrowWindow != null) buffer.windowText(narrowWindow) else buffer.editableText()
-        // T-373: корпус поиска клипается до EGV — матч не пересечёт доступный
-        // конец сужения (невидимый хвост не ищется, R-ARCH §4.5).
-        if (narrowEndOffset == null || narrowWindow == null) {
-            raw
-        } else {
-            var base = 0
-            for (index in 0 until narrowWindow.startLine) base += buffer[index].length + 1
-            raw.substring(0, (narrowEndOffset - base).coerceIn(0, raw.length))
-        }
+            val raw = if (narrowWindow != null) buffer.windowText(narrowWindow) else buffer.editableText()
+            // T-373: корпус поиска клипается до EGV — матч не пересечёт доступный
+            // конец сужения (невидимый хвост не ищется, R-ARCH §4.5).
+            if (narrowEndOffset == null || narrowWindow == null) {
+                raw
+            } else {
+                var base = 0
+                for (index in 0 until narrowWindow.startLine) base += buffer[index].length + 1
+                raw.substring(0, (narrowEndOffset - base).coerceIn(0, raw.length))
+            }
         }
     }
     val findCorpusOrigin = remember(buffer, narrowWindow) {

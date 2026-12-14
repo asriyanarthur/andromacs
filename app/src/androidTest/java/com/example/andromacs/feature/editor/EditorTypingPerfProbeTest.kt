@@ -1,5 +1,7 @@
 package com.example.andromacs.feature.editor
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.os.Debug
 import android.os.SystemClock
 import android.view.FrameMetrics
@@ -13,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.core.io.FileFingerprint
 import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.core.io.save.SaveSuccess
@@ -44,7 +47,8 @@ import org.junit.runners.MethodSorters
  *
  * Порядок методов фиксирован по имени: вариант `T1` первым даёт цену мелкого
  * файла в холодном процессе, `T2` последним — в разогретом; с ним сравнивают
- * остальные варианты.
+ * остальные варианты. `U-yank`/`T3` — то же для `C-y` (review круга 1, M-1):
+ * запись yank на большом файле против мелкого.
  */
 @RunWith(AndroidJUnit4::class)
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
@@ -100,8 +104,37 @@ class EditorTypingPerfProbeTest : EditorScreenTestBase() {
         }
     }
 
-    /** Печатает цену клавиши на документе [text]; [typed] — сколько коммитов считать. */
-    private fun probe(label: String, text: String, typed: Int = 14, saveAfter: Int? = null) {
+    /** Системный буфер с внешней копией: `C-y` импортирует его в ring (T-324). */
+    private fun setClipboard(text: String) {
+        val manager = InstrumentationRegistry.getInstrumentation().targetContext
+            .getSystemService(ClipboardManager::class.java)
+        manager.setPrimaryClip(ClipData.newPlainText("test", text))
+    }
+
+    /** `C-y`, как его даёт аппаратная клавиатура (review T-393 M-1: запись yank). */
+    private fun yankWithEmacsKeys() {
+        composeRule.onNodeWithTag("editor-text").performKeyPress(
+            KeyEvent(AndroidKeyEvent(0L, 0L, AndroidKeyEvent.ACTION_DOWN, AndroidKeyEvent.KEYCODE_Y, 0, AndroidKeyEvent.META_CTRL_ON)),
+        )
+        composeRule.waitForIdle()
+    }
+
+    /**
+     * Печатает цену команды на документе [text]: [typed] коммитов [commit]
+     * после разогрева (60 букв, и ещё [warm] тех же коммитов впустую — для
+     * команды, которая не печать) — числа не должны зависеть от того, каким
+     * по счёту в процессе идёт вариант. [expected] — что обязано оказаться в
+     * поле (корректность и только).
+     */
+    private fun probe(
+        label: String,
+        text: String,
+        typed: Int = 14,
+        saveAfter: Int? = null,
+        warm: Int = 0,
+        commit: (Int) -> Unit = { type(('a' + it % 26)) },
+        expected: String = "abcdefghijklmnopqrstuvwxyz".take(typed.coerceAtMost(26)),
+    ) {
         composeRule.setContent {
             AndromacsTheme {
                 EditorRoute(
@@ -121,6 +154,7 @@ class EditorTypingPerfProbeTest : EditorScreenTestBase() {
         // Разогрев: JIT, кэши, первые раскладки. Числа не должны зависеть от того,
         // каким по счёту в процессе идёт вариант.
         repeat(60) { type('w') }
+        repeat(warm) { commit(it) }
         composeRule.waitForIdle()
 
         val geometry = fieldGeometry()
@@ -158,8 +192,7 @@ class EditorTypingPerfProbeTest : EditorScreenTestBase() {
         val keystroke = AppLog.log.stat(EditorKeystrokeDiagnostics.PERF_KEYSTROKE)
 
         // Корректность и только: все считанные коммиты дошли до поля.
-        composeRule.onNodeWithTag("editor-text")
-            .assertTextContains("abcdefghijklmnopqrstuvwxyz".take(typed.coerceAtMost(26)), substring = true)
+        composeRule.onNodeWithTag("editor-text").assertTextContains(expected, substring = true)
         val perKey = { nanos: Long -> nanos / 1e6 / typed }
         println(
             "PROBE typing [$label] doc=${text.length / 1024}KiB/${text.count { it == '\n' }} lines, " +
@@ -202,4 +235,32 @@ class EditorTypingPerfProbeTest : EditorScreenTestBase() {
 
     @Test
     fun f_smallFileAgain() = probe("T2 small: 360 lines, last in the warm process", homeLike(60))
+
+    /** Что лежит в системном буфере для `C-y`: строка с переводом, как убитые строки. */
+    private val yanked = "* TODO вставленная строка заметки :probe:\nтекст вставки,\n"
+
+    @Test
+    fun g_yankOnHomeLike() {
+        // Review M-1: `C-y` писал документ целиком; теперь — одна правка диапазона.
+        setClipboard(yanked)
+        probe(
+            "U-yank  home-like 10.8k lines, 14 x C-y",
+            homeLike(1_800),
+            warm = 14,
+            commit = { yankWithEmacsKeys() },
+            expected = yanked.repeat(14),
+        )
+    }
+
+    @Test
+    fun h_yankOnSmallFile() {
+        setClipboard(yanked)
+        probe(
+            "T3 small: 360 lines, 14 x C-y",
+            homeLike(60),
+            warm = 14,
+            commit = { yankWithEmacsKeys() },
+            expected = yanked.repeat(14),
+        )
+    }
 }

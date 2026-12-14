@@ -197,6 +197,20 @@ class EditWindowControllerTest {
         assertEquals(EditorWindow(0, 0), controller.window)
     }
 
+    @Test
+    fun lineStartOffsetOfAnEmptyDocumentIsZeroWhateverItsFinalNewline() {
+        // T-393, review round 1 (m-3): a document view with no lines is asked
+        // through the default of WindowDocument.lineStartOffset; a declared
+        // final newline must not make its only offset 1.
+        for (endsWithNewline in listOf(false, true)) {
+            val document = TestDocument(emptyList(), endsWithNewline = endsWithNewline)
+
+            assertEquals(0, document.lineStartOffset(0), "final newline: $endsWithNewline")
+            assertEquals(0, document.lineStartOffset(5), "final newline: $endsWithNewline")
+            assertEquals(0, document.lineStartOffset(-1), "final newline: $endsWithNewline")
+        }
+    }
+
     // --- AC-3: narrowing window -------------------------------------------
 
     @Test

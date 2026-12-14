@@ -1393,9 +1393,9 @@ class EditorViewModel(
      * [editableText] coordinate space, the same one [mxCycleTodo] uses) as ONE
      * buffer change — dirty, one undo step, no forced save ([applyMxEdit], the
      * T-235 pattern). Works in whole-file, narrowed and windowed modes alike:
-     * the edit goes through [EditorBuffer.withEditableText] over the full LF
-     * text, so bytes outside the cursor are preserved (BOM/line-ending style
-     * are metadata it restores).
+     * the edit is one range edit of the buffer ([replaceTextRange]), so bytes
+     * outside the cursor are preserved — BOM and line-ending style, and the
+     * separators of every other line as well.
      *
      * After the edit the cursor moves PAST the inserted text (Emacs point
      * behaviour): a [EditorSelectionRequest] is published with the new absolute
@@ -1408,8 +1408,7 @@ class EditorViewModel(
         val loaded = _state.value as? EditorState.Loaded ?: return false
         if (text.isEmpty()) return false
         val buffer = loaded.buffer
-        val full = buffer.editableText()
-        var offset = absoluteCursorOffset.coerceIn(0, full.length)
+        var offset = absoluteCursorOffset.coerceIn(0, buffer.editableLength)
         // T-373: partial-режим — вставка за EGV невозможна (кламп к [B, E]).
         val narrowing = _narrowing.value
         val partialEnd = narrowing.endOffset
@@ -1417,13 +1416,11 @@ class EditorViewModel(
             val b = motionDocument(buffer).lineStartOffset(narrowing.window.startLine)
             offset = offset.coerceIn(b, partialEnd)
         }
-        val next = buffer.withEditableText(
-            full.substring(0, offset) + text + full.substring(offset),
-        )
+        val next = replaceTextRange(buffer, offset, offset, text)
         if (next === buffer) return false
         val line = lineOfAbsoluteOffset(buffer, offset)
         val replLen = lfText(text).length
-        val cursor = (offset + replLen).coerceAtMost(next.editableText().length)
+        val cursor = (offset + replLen).coerceAtMost(next.editableLength)
         // T-373 (паритет T-335 D-1/D-2): точный конец правки растит сужение/
         // окно на граничной вставке (delta==0 merge без `\n` — слитая строка).
         applyMxEdit(
@@ -1866,9 +1863,9 @@ class EditorViewModel(
         buffer: EditorBuffer,
         match: LocatedReplaceMatch,
     ) {
-        val full = buffer.editableText()
-        var start = match.absoluteStart.coerceIn(0, full.length)
-        var end = match.absoluteEnd.coerceIn(start, full.length)
+        val total = buffer.editableLength
+        var start = match.absoluteStart.coerceIn(0, total)
+        var end = match.absoluteEnd.coerceIn(start, total)
         // T-373 D2 (ревью): кламп входов к [B,E] в partial-режиме (defense in
         // depth поверх клипнутого корпуса; контракт п.1).
         val narrowing = _narrowing.value
@@ -1878,9 +1875,7 @@ class EditorViewModel(
             start = start.coerceIn(b, partialEnd)
             end = end.coerceIn(start, partialEnd)
         }
-        val next = buffer.withEditableText(
-            full.substring(0, start) + match.replacement + full.substring(end),
-        )
+        val next = replaceTextRange(buffer, start, end, match.replacement)
         val replLen = lfText(match.replacement).length
         val delta = replLen - (end - start)
         if (next !== buffer) {
@@ -2577,9 +2572,9 @@ class EditorViewModel(
     private fun replaceRange(start: Int, endExclusive: Int, text: String): Region? {
         val loaded = _state.value as? EditorState.Loaded ?: return null
         val buffer = loaded.buffer
-        val full = buffer.editableText()
-        var from = start.coerceIn(0, full.length)
-        var to = endExclusive.coerceIn(from, full.length)
+        val total = buffer.editableLength
+        var from = start.coerceIn(0, total)
+        var to = endExclusive.coerceIn(from, total)
         // T-373: partial-режим — входы клампятся к доступной области [B, E]
         // (Emacs: правка за EGV невозможна). Null-режим не клампится —
         // поведение прежнее (нулевое изменение, R-ARCH).
@@ -2590,14 +2585,12 @@ class EditorViewModel(
             from = from.coerceIn(b, partialEnd)
             to = to.coerceIn(from, partialEnd)
         }
-        val next = buffer.withEditableText(
-            full.substring(0, from) + text + full.substring(to),
-        )
+        val next = replaceTextRange(buffer, from, to, text)
         if (next === buffer) return null
         // T-373: LF-длина вставки (координатная консистентность editableText;
         // латентный CRLF-баг text.length отмечен R-ARCH §4.6).
         val replLen = lfText(text).length
-        val after = (from + replLen).coerceAtMost(next.editableText().length)
+        val after = (from + replLen).coerceAtMost(next.editableLength)
         // T-335 (D-2): точный конец правки — exclusive-конец последней
         // ТРОНУТОЙ строки: смещение последнего вставленного символа, а НЕ
         // `after` — вставка с завершающим `\n` оставляет `after` ровно на
@@ -2627,6 +2620,48 @@ class EditorViewModel(
             publishWindow()
         }
         return Region(from, after)
+    }
+
+    /**
+     * Replaces `[from, to)` of the whole LF text with [text] as ONE range
+     * edit of [buffer] — the write of yank, yank-pop, query-replace and the
+     * palette insertion (T-393, review M-1). Each of them rebuilt the document
+     * from its whole text before (`withEditableText`): on a packed document
+     * that split the text into a line per line of the file and compared them
+     * with the buffer one by one — the walk over every line that the typed
+     * edit had just lost (5 000 lines for one `C-y` in the middle of a file).
+     *
+     * What the whole-text write did to the bytes is kept, with one exception:
+     * the lines outside `[from, to)` are no longer rewritten. Their separators
+     * stay as they are (ADR-0025 §3, like a typed edit) — a command no longer
+     * turns a document with mixed line endings into one style.
+     *
+     * The final newline follows the whole-text rule that the yank tests of
+     * S-059 pin: an edit that reaches point-max decides it, and an insertion
+     * exactly AT point-max of a text without a final newline drops it — the
+     * inserted text is the unterminated last line, as in Emacs, where nothing
+     * can follow point-max. [EditorBuffer.replaceRanges] keeps the final
+     * newline of an edit that does not cover it, so that one insertion is
+     * written as the final newline replaced by itself followed by [text]:
+     * one edit all the same.
+     *
+     * An edit that writes what the range holds already changes nothing and
+     * answers the same instance, as the whole-text write did: a replacement
+     * of query-replace equal to its match is no undo step and no count.
+     *
+     * @return the new buffer; the same instance when nothing changes
+     */
+    private fun replaceTextRange(buffer: EditorBuffer, from: Int, to: Int, text: String): EditorBuffer {
+        val replacement = lfText(text)
+        if (replacement.contentEquals(buffer.editableTextView().subSequence(from, to))) return buffer
+        val edit = if (from == to && to == buffer.editableLength && buffer.endsWithNewline &&
+            !replacement.endsWith('\n')
+        ) {
+            EditorBuffer.RangeEdit(to - 1, to, "\n$text")
+        } else {
+            EditorBuffer.RangeEdit(from, to, text)
+        }
+        return buffer.replaceRanges(listOf(edit))
     }
 
     /** Публикует регион [mark, point] полю (оба режима, S-059 FR-3). */

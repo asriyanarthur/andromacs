@@ -27,18 +27,37 @@ class EffectiveTodoKeywordsTest {
     private fun byWalk(buffer: EditorBuffer): TodoKeywordSet =
         OrgTodoKeywords.effectiveSet(buffer.editableText(), fallback)
 
-    private fun check(buffer: EditorBuffer, what: String) {
-        assertEquals(what, byWalk(buffer), effectiveTodoKeywords(buffer, fallback))
+    /**
+     * The answer equals a walk over every line, and the search reads at most
+     * [atMost] of them: one directive costs a few lines whatever the size of
+     * the document (AC-6). The random rounds hold up to 55 lines that may
+     * start like a directive, and each of the three prefix searches may read
+     * each of them once — their bound is 3 × 55, a seventh of the 1 100 filler
+     * lines in front of them, which no search reads.
+     */
+    private fun check(buffer: EditorBuffer, what: String, atMost: Long = 16) {
+        val expected = byWalk(buffer)
+        val before = EditorBuffer.materializedLineReads.get()
+        val actual = effectiveTodoKeywords(buffer, fallback)
+        val reads = EditorBuffer.materializedLineReads.get() - before
+
+        assertTrue("$what — the directive search materialized $reads lines", reads <= atMost)
+        assertEquals(what, expected, actual)
     }
 
     /** The same document and the same edit, small (a plain list) and packed. */
-    private fun both(lines: List<String>, edit: (EditorBuffer, Int) -> EditorBuffer, what: String) {
+    private fun both(
+        lines: List<String>,
+        atMost: Long = 16,
+        edit: (EditorBuffer, Int) -> EditorBuffer,
+        what: String,
+    ) {
         val small = EditorBuffer.fromText(lines.joinToString("\n", postfix = "\n"))
-        check(edit(small, 0), "$what — plain")
+        check(edit(small, 0), "$what — plain", atMost)
         val large = EditorBuffer.fromText(filler + lines.joinToString("\n", postfix = "\n"))
         assertTrue(what, isPacked(large))
         val shift = 1_100
-        check(edit(large, shift), "$what — packed")
+        check(edit(large, shift), "$what — packed", atMost)
     }
 
     private fun EditorBuffer.setLine(line: Int, text: String): EditorBuffer = replaceLine(line, text)
@@ -107,7 +126,7 @@ class EffectiveTodoKeywordsTest {
         val random = Random(393)
         repeat(20) { round ->
             val lines = List(40) { phrases[random.nextInt(phrases.size)] }
-            both(lines, edit = { buffer, shift ->
+            both(lines, atMost = 3 * 55, edit = { buffer, shift ->
                 var current = buffer
                 repeat(15) {
                     current = when (random.nextInt(5)) {
