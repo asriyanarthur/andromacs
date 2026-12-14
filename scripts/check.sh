@@ -3,6 +3,7 @@
 # andromacs repository check script (S-001, T-009).
 #
 # Runs as much of the verification suite as the environment allows:
+#   - docs consistency: scripts/docs-lint.sh (T-396/ADR-0028)
 #   - with an Android SDK: gradlew --version, tasks, test, lint, assembleDebug
 #   - without an Android SDK: JVM-only tests (:core:io:test, :core:parser:test,
 #     :core:editor:test, :core:emacs:test, :core:logging:test, :core:git:test)
@@ -69,7 +70,24 @@ echo "Java: $("$JAVA_BIN" -version 2>&1 | head -n 1)  [JAVA_HOME=$JAVA_HOME]"
 echo
 
 # ---------------------------------------------------------------------------
-# 2. Gradle wrapper
+# 2. Documentation lint (T-396/ADR-0028): links, STATE/HANDOFF size limits,
+# BACKLOG hygiene. Included here so local pre-push and CI verify the same
+# set; python3 absence is an honest SKIP, as in docs-lint itself.
+# ---------------------------------------------------------------------------
+if [ -f scripts/docs-lint.sh ]; then
+    echo "---- scripts/docs-lint.sh ----"
+    if bash scripts/docs-lint.sh; then
+        step_ok "docs-lint"
+    else
+        step_fail "docs-lint"
+    fi
+    echo
+else
+    step_fail "scripts/docs-lint.sh is missing"
+fi
+
+# ---------------------------------------------------------------------------
+# 3. Gradle wrapper
 # ---------------------------------------------------------------------------
 if [ ! -x ./gradlew ]; then
     step_fail "./gradlew is missing"
@@ -85,7 +103,7 @@ fi
 echo
 
 # ---------------------------------------------------------------------------
-# 3. Rust core (ADR-0016, ADR-0017): cargo tests + the host library for the JVM
+# 4. Rust core (ADR-0016, ADR-0017): cargo tests + the host library for the JVM
 # tests. The Rust core is the only parser, so the JVM parser tests
 # (:core:parser, :app) need `rust/target/release/liborg_parser.{dylib,so}`.
 # Skipped (not failed) when cargo is not installed — the JVM tests then skip
@@ -117,7 +135,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 4. Android SDK detection
+# 5. Android SDK detection
 # ---------------------------------------------------------------------------
 SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 if [ -z "$SDK_DIR" ] && [ -f local.properties ]; then
@@ -171,7 +189,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 4. Summary
+# 6. Summary
 # ---------------------------------------------------------------------------
 echo "== Summary =="
 if [ "$STATUS" -eq 0 ]; then

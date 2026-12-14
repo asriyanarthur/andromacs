@@ -1,11 +1,13 @@
-# Repository check workflow (T-141).
+# Repository check workflow (T-141; CI-гейт активирован T-396/ADR-0028).
 #
 # Runs the same gate as the local pre-push hook: ./scripts/check.sh
 # (gradle test/lint/assembleDebug, Rust core build + tests — everything the
 # script decides is available on the runner).
 #
-# Status: inert until the repository gets a git remote. Adding the remote and
-# pushing is enough — no workflow changes are needed.
+# Status: ACTIVE as the second independent gate (owner decision 2026-12-14,
+# ADR-0028): every push and PR runs the full local script. Local remains the
+# canonical gate for connected/Maestro/perf (CI covers JVM tests, lint,
+# assembleDebug, Rust tests and docs-lint).
 #
 # Local equivalent:
 #   ./scripts/check.sh
@@ -20,6 +22,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  # Cancel superseded runs of the same branch; manual dispatches still run.
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -32,6 +39,16 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      # Rust build cache keyed by Cargo.lock (T-396/ADR-0028): the cold cargo
+      # build is the slowest part of the runner check after Gradle.
+      - name: Cache Rust build
+        uses: actions/cache@v4
+        with:
+          path: rust/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
 
       # Temurin JDK 17 + Gradle dependency cache (~/.gradle).
       - name: Set up JDK 17
