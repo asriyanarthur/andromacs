@@ -1,7 +1,8 @@
 # T-388: Folding, sparse и structural parity в editor-only
 
 - **ID:** T-388
-- **Статус:** `todo`
+- **Статус:** `in-progress` (круг 1 — ядро folding; sparse/структурные
+  команды/decoration/instrumented — следующие круги)
 - **Milestone:** M87 (S-066, этап 4b)
 - **Спека/ADR:** [S-066](../specs/S-066-editor-only-org-buffer.md) §3/§5/§6,
   [ADR-0027](../adr/0027-editor-only-visible-projection.md)
@@ -110,3 +111,4 @@ dirty EditorBuffer, god-ViewModel, parser-per-point/keystroke и скрытог�
 | Дата | Что изменилось |
 |---|---|
 | 2026-12-12 | Создан контракт после GO T-385; primary Kimi K3.1 Pro |
+| 2026-12-15 | **Круг 1 — ядро folding (ветка `task/T-388`):** чистая модель `EditorFolding`/`EditorFoldingController` (anchors из парса, edit-delta сдвиг ключей, reconcile по title/level — FR-15); парс вне main с identity-кешом и дебаунсом 300 мс (`perf.editor.org_parse`), typing не ждёт парсер; `projectionVisibleRanges` вычитает скрытые поддеревья — runs поверх T-387 без rebase; `org-cycle` (Tab/M-x) с порядком composing→MC→visibility и point на видимом заголовке; Tab сохраняет таблицу/обычный ввод, в mc — обычный ввод; глобальный цикл (Shift+Tab/M-x `org-global-cycle`), `org-show-suball`/`outline-hide-suball` — заглушки сняты; STARTUP + `.el`-персистентность (`FileEditorFoldingStore`, пустая запись бьёт STARTUP — S-046 FR-4); undo/redo — дебаунс-reconcile. Тесты: `EditorFoldingTest` (anchors/reconcile/lineEdit/runs/cycle/persist, 13), `EditorKeymapParityTest` с TAB/S-TAB — зелёные (20/20); `:app:compileDebugKotlin` зелёный. **Осталось на следующие круги:** decoration «…» (FR-3), sparse tree + targeted reveal (AC-2), структурные команды/canonical copy/hidden delete (AC-5), STARTUP-dirty-parse тесты, instrumented 4 класса + Maestro + visual; ORG_MATCH_SPARSE_TREE/ORG_QUERY ещё `not_ready` |

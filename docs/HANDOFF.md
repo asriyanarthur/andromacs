@@ -84,9 +84,14 @@
 
 ## Следующие шаги
 
-1. **Ждать команду владельца:** старт T-388 (folding/sparse/structural parity),
-   затем T-389 (полный гейт M87 + dogfood); T-394 — по команде (блокирует
-   гейт T-389). Push — по команде.
+1. **T-388 in-progress (ветка `task/T-388`, круг 1 закоммичен):** ядро folding
+   готово — anchors/edit-deltas/reconcile, парс вне main, projection runs,
+   org-cycle/глобальный цикл/show/hide, STARTUP + `.el`-персистентность;
+   `EditorFoldingTest` + keymap parity зелёные. Следующие круги: decoration
+   «…», sparse + targeted reveal (AC-2), структурные команды (AC-5),
+   instrumented 4 класса + Maestro + visual; merge в main — после
+   `check.sh` + R-REVIEW-IND PASS (ADR-0028). Затем T-389 (полный гейт
+   M87 + dogfood); T-394 — по команде (блокирует гейт T-389). Push — по команде.
 2. Если владелец захочет остатки поля окна — завести задачу (кандидаты в
    «Статусе»); для кадра 132 мс — сначала журнал с `perf.editor.frames` и
    `perf.editor.window` серии быстрых `C-v`.
