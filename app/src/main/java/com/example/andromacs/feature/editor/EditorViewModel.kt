@@ -46,12 +46,17 @@ import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventKind
 import com.example.andromacs.core.parser.OccurMatch
+import com.example.andromacs.core.parser.OrgDocument
+import com.example.andromacs.core.parser.OrgDocumentReader
+import com.example.andromacs.core.parser.OrgStartup
 import com.example.andromacs.core.parser.OrgTodoKeywords
 import com.example.andromacs.core.parser.OutlineFocus
+import com.example.andromacs.core.parser.StartupFolding
 import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.feature.editor.NarrowingSession
 import com.example.andromacs.ui.edit.KillRing
+import java.io.ByteArrayInputStream
 import com.example.andromacs.ui.edit.Region
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -60,6 +65,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -228,6 +234,11 @@ class EditorViewModel(
      * behaviour — a fresh ring per VM.
      */
     private val killRing: KillRing = KillRing(),
+    /**
+     * Cross-session folding store (T-388, S-066 FR-8): `null` (direct
+     * calls/tests) — folding stays in memory, nothing is persisted.
+     */
+    private val foldingStore: EditorFoldingStore? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<EditorState>(EditorState.Loading)
@@ -465,6 +476,173 @@ class EditorViewModel(
         _state.value = EditorState.Loaded(buffer)
     }
 
+    // --- org folding (T-388, S-066 FR-3/FR-8/FR-15) -------------------------
+
+    /** Folding state of the open buffer; the parse below feeds it. */
+    private val folding = EditorFoldingController()
+
+    /**
+     * Bumped whenever the folding state changed the visible projection: the
+     * screen re-syncs the field from it (a visibility change, never a rebase).
+     */
+    private val _foldingVersion = MutableStateFlow(0L)
+
+    /** See [_foldingVersion]. */
+    val foldingVersion: StateFlow<Long> = _foldingVersion.asStateFlow()
+
+    /** Parse of the buffer the anchors/folding describe; identity-cached. */
+    private var orgParse: Pair<EditorBuffer, OrgDocument>? = null
+
+    /** Debounced anchor refresh of the latest buffer (AC-4). */
+    private var orgParseRefresh: Job? = null
+
+    private fun publishFolding() {
+        _foldingVersion.value++
+    }
+
+    /**
+     * Parses [buffer] off the main thread (FR-11) or returns the cached
+     * parse of the very same immutable buffer. Folding needs only the
+     * headline tree, so the default TODO keywords are enough. A parser
+     * failure is `null`: the Org command refuses, the editor stays usable
+     * (FR-15: a parser error rejects only the Org operation). The parse runs
+     * on the injected [ioDispatcher] — the same background pool the editor
+     * load already uses (`PERF_OUTLINE_PARSE`) — so tests stay deterministic.
+     */
+    private suspend fun parsedOrgDocument(buffer: EditorBuffer): OrgDocument? {
+        orgParse?.let { (cached, document) -> if (cached === buffer) return document }
+        val document = withContext(ioDispatcher) {
+            runCatching {
+                AppLog.measureSuspend(PERF_EDITOR_ORG_PARSE) {
+                    OrgDocumentReader.read(
+                        ByteArrayInputStream(
+                            buffer.editableTextView().toString().toByteArray(Charsets.UTF_8),
+                        ),
+                        relativePath,
+                    )
+                }
+            }.getOrNull()
+        } ?: return null
+        orgParse = buffer to document
+        return document
+    }
+
+    /**
+     * Debounced anchor refresh (AC-4): ordinary typing never waits for the
+     * parser, and with no active folds the refresh is not even scheduled —
+     * the first fold command parses on demand instead.
+     */
+    private fun scheduleOrgAnchorRefresh(buffer: EditorBuffer) {
+        if (folding.collapsed.isEmpty()) return
+        orgParseRefresh?.cancel()
+        orgParseRefresh = viewModelScope.launch {
+            delay(ORG_ANCHOR_REFRESH_MS)
+            val document = parsedOrgDocument(buffer) ?: return@launch
+            folding.onParsed(document)
+            publishFolding()
+        }
+    }
+
+    /** Initial folding of a clean load: `#+STARTUP`, then the persisted state. */
+    private fun applyInitialFolding(buffer: EditorBuffer) {
+        viewModelScope.launch {
+            val document = parsedOrgDocument(buffer) ?: return@launch
+            val startup = StartupFolding.initial(
+                document,
+                OrgStartup.fromText(buffer.editableTextView().toString()),
+            )
+            val persisted = foldingStore
+                ?.let { store -> runCatching { store.load(relativePath) }.getOrNull() }
+            folding.applyLoaded(document, startup, persisted)
+            publishFolding()
+        }
+    }
+
+    /** Persists the current folding state after a manual change (FR-8). */
+    private fun persistFolding() {
+        val store = foldingStore ?: return
+        viewModelScope.launch {
+            runCatching { store.save(relativePath, folding.state) }
+        }
+    }
+
+    /** `true` when the point sits on a headline line (Tab routing, AC-1). */
+    fun isHeadlineLine(point: Int): Boolean {
+        val loaded = _state.value as? EditorState.Loaded ?: return false
+        val line = lineOfAbsoluteOffset(loaded.buffer, point)
+        return folding.isHeadlineLine(line)
+    }
+
+    /**
+     * `org-cycle` at [point] (S-066 FR-3): one visibility change, no buffer
+     * edit. The command waits for the parse of the current version (FR-15),
+     * toggles the subtree and moves the point onto the visible headline when
+     * the fold hid it.
+     */
+    fun orgCycle(point: Int) {
+        val loaded = _state.value as? EditorState.Loaded ?: return
+        viewModelScope.launch {
+            val buffer = loaded.buffer
+            val document = parsedOrgDocument(buffer) ?: return@launch
+            folding.onParsed(document)
+            val motion = motionDocument(buffer)
+            val safePoint = point.coerceIn(0, motion.documentLength())
+            val line = motion.lineOfOffset(safePoint)
+            when (val outcome = folding.cycle(line, safePoint) { l -> motion.lineStartOffset(l) }) {
+                is OrgCycleOutcome.Toggled -> {
+                    if (outcome.point != safePoint) {
+                        publishSelection(outcome.point, outcome.point)
+                    }
+                    publishFolding()
+                    persistFolding()
+                    AppLog.event(
+                        name = ORG_CYCLE_EVENT,
+                        attributes = mapOf("collapsed" to outcome.collapsed.toString()),
+                    )
+                }
+
+                OrgCycleOutcome.NoHeadline,
+                OrgCycleOutcome.LeafHeadline,
+                -> Unit
+            }
+        }
+    }
+
+    /** `Shift+Tab` / global cycle: hide everything, unless something is hidden. */
+    fun orgGlobalCycle() {
+        viewModelScope.launch {
+            val loaded = _state.value as? EditorState.Loaded ?: return@launch
+            val document = parsedOrgDocument(loaded.buffer) ?: return@launch
+            folding.onParsed(document)
+            val changed = if (folding.collapsed.isEmpty()) folding.hideAll() else folding.showAll()
+            if (changed) {
+                publishFolding()
+                persistFolding()
+            }
+        }
+    }
+
+    /** M-x `org-show-suball`: clears every fold; no parse is needed. */
+    fun orgShowSubAll() {
+        if (folding.showAll()) {
+            publishFolding()
+            persistFolding()
+        }
+    }
+
+    /** M-x `outline-hide-suball`: collapses every parent of the current parse. */
+    fun orgHideSubAll() {
+        viewModelScope.launch {
+            val loaded = _state.value as? EditorState.Loaded ?: return@launch
+            val document = parsedOrgDocument(loaded.buffer) ?: return@launch
+            folding.onParsed(document)
+            if (folding.hideAll()) {
+                publishFolding()
+                persistFolding()
+            }
+        }
+    }
+
     /** Loads (or reloads) the file from the mirror; resets unsaved state. */
     fun load() {
         loadJob?.cancel()
@@ -474,6 +652,7 @@ class EditorViewModel(
             _confirmDiscard.value = false
             _saveState.value = EditorSaveState.Idle
             history = null
+            folding.reset()
             undoWindows.clear()
             redoWindows.clear()
             windowDocument = null
@@ -522,6 +701,7 @@ class EditorViewModel(
                         repository.revision(relativePath)
                     }
                     publishEdited(result.buffer)
+                    applyInitialFolding(result.buffer)
                     val pendingFocus = pendingInitialFocusLine
                     if (pendingFocus != null) {
                         pendingInitialFocusLine = null
@@ -1037,7 +1217,16 @@ class EditorViewModel(
         val start = document.lineStartOffset(editWindow?.startLine ?: narrowWindow?.startLine ?: 0)
         val end = document.lineStartOffset(editWindow?.endExclusive ?: narrowWindow?.endExclusive ?: buffer.lineCount)
         val clip = if (narrowWindow != null) narrowing.endOffset else null
-        return listOf(SourceRange(start, (clip ?: end).coerceIn(start, end)))
+        val base = SourceRange(start, (clip ?: end).coerceIn(start, end))
+        // T-388 (S-066 FR-10): folding subtracts hidden subtrees from the
+        // base range; the adapter maps the resulting runs both ways.
+        val hidden = EditorFolding.hiddenRanges(
+            anchors = folding.anchors,
+            collapsed = folding.collapsed,
+            lineCount = buffer.lineCount,
+        ) { line -> document.lineStartOffset(line) }
+        if (hidden.isEmpty()) return listOf(base)
+        return EditorFolding.visibleRuns(base, hidden)
     }
 
     /**
@@ -1969,6 +2158,15 @@ class EditorViewModel(
         val updated = currentHistory.record(next)
         trimWindowHistory()
         publishEdited(updated)
+        // T-388 (S-066 FR-15): anchors follow the edit immediately (typing
+        // never waits for the parser), the debounced parse then validates.
+        folding.onLineEdit(
+            oldLineCount = oldLineCount,
+            newLineCount = updated.lineCount,
+            editedLine = editedLine,
+            editedEndLineExclusive = editedEndLineExclusive,
+        )
+        scheduleOrgAnchorRefresh(updated)
 
         val delta = updated.lineCount - oldLineCount
         shiftNarrowingForMxEdit(editedLine, delta, editedEndLineExclusive, updated.lineCount)
@@ -3631,6 +3829,9 @@ class EditorViewModel(
         val restoredSnapshot = takeSnapshot()
         pushSnapshot(currentSnapshot())
         publishEdited(restored)
+        // T-388: undo/redo has no line-delta of its own — the debounced parse
+        // reconciles; a fold whose anchor moved/changed is revealed (FR-15).
+        scheduleOrgAnchorRefresh(restored)
         applyRestoredWindow(restored, restoredSnapshot?.narrowing, restoredSnapshot?.narrowingEndOffset)
         applyRestoredEditWindow(restored, previousLineCount, restoredSnapshot)
         // S-064 FR-7 (m-6 ревью): undo/redo run-once — fake-курсоры clamp'ятся
@@ -4235,6 +4436,15 @@ class EditorViewModel(
 
     companion object {
         private const val PERF_EDITOR_LOAD = "perf.editor.load"
+
+        /** Off-main parse for the Org anchors of the editor (T-388). */
+        private const val PERF_EDITOR_ORG_PARSE = "perf.editor.org_parse"
+
+        /** Debounce of the anchor refresh after an edit (AC-4). */
+        private const val ORG_ANCHOR_REFRESH_MS = 300L
+
+        /** Journal record of one org-cycle (T-388 AC-1). */
+        internal const val ORG_CYCLE_EVENT = "ui.editor.org_cycle"
         private const val PERF_EDITOR_SAVE = "perf.editor.save"
 
         /**
@@ -4269,6 +4479,7 @@ class EditorViewModel(
             initialFocus: Boolean = false,
             bufferRegistry: BufferRegistry? = null,
             killRing: KillRing = KillRing(),
+            foldingStore: EditorFoldingStore? = null,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -4284,6 +4495,7 @@ class EditorViewModel(
                     initialFocus = initialFocus,
                     bufferRegistry = bufferRegistry,
                     killRing = killRing,
+                    foldingStore = foldingStore,
                 ) as T
             }
         }
