@@ -574,6 +574,29 @@ class EditorViewModel(
     }
 
     /**
+     * Caret offsets (absolute, LF) of the END of every collapsed headline
+     * line — where the screen draws the fold decoration (T-388, S-066 FR-3:
+     * «…» outside the field, never a field character). The newline of a
+     * collapsed headline is always visible: the hidden range starts on the
+     * NEXT line.
+     */
+    fun foldedHeadlineLineEnds(): List<Int> {
+        val loaded = _state.value as? EditorState.Loaded ?: return emptyList()
+        val buffer = loaded.buffer
+        if (folding.collapsed.isEmpty()) return emptyList()
+        val motion = motionDocument(buffer)
+        return folding.anchors
+            .asSequence()
+            .filter { it.key in folding.collapsed }
+            .map { anchor ->
+                val nextLine = (anchor.key.startLine + 1).coerceAtMost(buffer.lineCount)
+                motion.lineStartOffset(nextLine) - 1
+            }
+            .filter { it >= 0 }
+            .toList()
+    }
+
+    /**
      * `org-cycle` at [point] (S-066 FR-3): one visibility change, no buffer
      * edit. The command waits for the parse of the current version (FR-15),
      * toggles the subtree and moves the point onto the visible headline when

@@ -98,6 +98,23 @@ class EditorFoldingTest {
     }
 
     @Test
+    fun fieldLocalOffsetMapsThroughVisibleRuns() {
+        val ranges = listOf(SourceRange(0, 10), SourceRange(40, 50))
+
+        // Inside the first run: identity.
+        assertEquals(5, EditorFolding.fieldLocalOffset(5, ranges))
+        // Inside the second run: minus every hidden byte before it (10 + 30).
+        assertEquals(15, EditorFolding.fieldLocalOffset(45, ranges))
+        // Hidden bytes between runs map to nothing — a headline covered by a
+        // collapsed parent is not decorated (the outermost fold is).
+        assertNull(EditorFolding.fieldLocalOffset(20, ranges))
+        // The end of the last run is the field-length boundary.
+        assertEquals(20, EditorFolding.fieldLocalOffset(50, ranges))
+        // Outside the projection: nothing.
+        assertNull(EditorFolding.fieldLocalOffset(60, ranges))
+    }
+
+    @Test
     fun reconcileKeepsMatchingAnchorAndDropsRewrittenTitle() {
         val key = FoldingKey(0, 1)
         val anchors = EditorFolding.anchorsOf(document)

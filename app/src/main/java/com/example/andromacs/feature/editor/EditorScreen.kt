@@ -374,6 +374,12 @@ fun EditorRoute(
     // T-388: folding changes only the visible projection (never the buffer) —
     // the sync effect below re-reads the ranges when this version moves.
     val foldingVersion by viewModel.foldingVersion.collectAsState()
+    // T-388 (S-066 FR-3): line ends of collapsed headlines — where the field
+    // draws the «…» decoration. Recomputed on every buffer/folding change:
+    // edits shift the offsets, folds add/remove entries.
+    val foldEllipsisOffsets = remember(foldingVersion, state) {
+        viewModel.foldedHeadlineLineEnds()
+    }
     // S-044 FR-R1 (T-256): сессия query-replace живёт в VM (переживает
     // поворот); экран рисует диалог ввода/панель подтверждения и подсветку.
     val replaceSession by viewModel.replaceState.collectAsState()
@@ -561,6 +567,7 @@ fun EditorRoute(
             todoKeywords = todoKeywords,
             // T-388 (S-066 FR-3): folding commands and Tab routing.
             foldingVersion = foldingVersion,
+            foldEllipsisOffsets = foldEllipsisOffsets,
             onOrgCycle = viewModel::orgCycle,
             onOrgGlobalCycle = viewModel::orgGlobalCycle,
             onOrgShowSubAll = viewModel::orgShowSubAll,
@@ -864,6 +871,8 @@ fun EditorScreen(
      * when the visible ranges changed; the sync effect re-reads them.
      */
     foldingVersion: Long = 0L,
+    /** Line ends (absolute) of collapsed headlines — the «…» decoration. */
+    foldEllipsisOffsets: List<Int> = emptyList(),
     /** Tab/M-x `org-cycle` at the absolute point. */
     onOrgCycle: (Int) -> Unit = {},
     /** Shift+Tab/M-x global cycle (hide everything ↔ show everything). */
@@ -1091,6 +1100,7 @@ fun EditorScreen(
                     onToggleTruncateLines = onToggleTruncateLines,
                     // T-388 (S-066 FR-3): folding commands and Tab routing.
                     foldingVersion = foldingVersion,
+                    foldEllipsisOffsets = foldEllipsisOffsets,
                     onOrgCycle = onOrgCycle,
                     onOrgGlobalCycle = onOrgGlobalCycle,
                     onOrgShowSubAll = onOrgShowSubAll,
@@ -1293,6 +1303,8 @@ private fun EditorContent(
     onToggleTruncateLines: () -> Unit = {},
     /** T-388 (S-066 FR-3): folding projection version — see [EditorScreen]. */
     foldingVersion: Long = 0L,
+    /** Line ends (absolute) of collapsed headlines — the «…» decoration. */
+    foldEllipsisOffsets: List<Int> = emptyList(),
     /** Tab/M-x `org-cycle` at the absolute point. */
     onOrgCycle: (Int) -> Unit = {},
     /** Shift+Tab/M-x global cycle. */
@@ -1866,6 +1878,9 @@ private fun EditorContent(
     // S-064 FR-5 (T-364): регион fake-курсора — цвет выделения поля (паритет
     // с master-регионом BasicTextField, читаемость light/dark).
     val mcRegionColor = LocalTextSelectionColors.current.backgroundColor
+    // T-388 (S-066 FR-3): decoration of a folded headline — quiet dots of
+    // the theme, drawn outside the field buffer (see the decorator below).
+    val foldDecorationColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
     // S-030 FR-C1: faces only — the same characters, styled (T-387: the
     // State-based field has no `VisualTransformation`; the styles are added by
     // its output transformation, see [EditorOutputTransformation]).
@@ -3862,6 +3877,40 @@ private fun EditorContent(
                                                 if (local in 0..text.length) {
                                                     val box = blockCursorRect(textLayout, text, local, lineHeightPx, minWidth)
                                                     drawBlockCursor(box, top, blockCursorColor)
+                                                }
+                                            }
+                                        }
+                                        // T-388 (S-066 FR-3): the fold
+                                        // decoration — three dots at the end
+                                        // of a collapsed headline line, drawn
+                                        // OUTSIDE the field buffer: no
+                                        // character is inserted, so the
+                                        // cursor, tap and window mapping
+                                        // stay byte-exact. A headline hidden
+                                        // by a collapsed parent maps to null
+                                        // and is skipped — only the outermost
+                                        // fold of a stack is decorated.
+                                        if (foldEllipsisOffsets.isNotEmpty()) {
+                                            val ranges = field.visibleRanges
+                                            val radius = (lineHeightPx / 6f).coerceAtLeast(1.5f)
+                                            val dotGap = radius
+                                            for (absolute in foldEllipsisOffsets) {
+                                                val local = EditorFolding.fieldLocalOffset(absolute, ranges) ?: continue
+                                                if (local !in 0..text.length) continue
+                                                val probe = if (local < text.length) local else (local - 1).coerceAtLeast(0)
+                                                val line = textLayout.getLineForOffset(probe)
+                                                val x = textLayout.getHorizontalPosition(local, true)
+                                                val lineTop = textLayout.getLineTop(line)
+                                                val midY = lineTop + (textLayout.getLineBottom(line) - lineTop) / 2f
+                                                for (dot in 0..2) {
+                                                    drawCircle(
+                                                        color = foldDecorationColor,
+                                                        radius = radius,
+                                                        center = Offset(
+                                                            x + radius + dot * (2 * radius + dotGap),
+                                                            midY,
+                                                        ),
+                                                    )
                                                 }
                                             }
                                         }

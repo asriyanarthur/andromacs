@@ -184,6 +184,26 @@ internal object EditorFolding {
         return if (out.isEmpty()) listOf(base) else out
     }
 
+    /**
+     * Field-local offset of [absolute] inside the visible [ranges], or `null`
+     * when it is hidden. The runs are joined without their hidden bytes, so
+     * the answer is the offset minus every hidden byte before it. The end of
+     * the last run (== the field length) is a valid boundary answer.
+     */
+    fun fieldLocalOffset(absolute: Int, ranges: List<SourceRange>): Int? {
+        var visible = 0
+        ranges.forEachIndexed { index, range ->
+            if (absolute >= range.start && absolute < range.endExclusive) {
+                return visible + (absolute - range.start)
+            }
+            if (index == ranges.lastIndex && absolute == range.endExclusive) {
+                return visible + range.length
+            }
+            visible += range.length
+        }
+        return null
+    }
+
     private fun merge(ranges: List<SourceRange>): List<SourceRange> {
         if (ranges.isEmpty()) return emptyList()
         val sorted = ranges.sortedBy { it.start }
