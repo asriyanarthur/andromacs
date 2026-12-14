@@ -73,6 +73,50 @@ class EditorKeystrokeDiagnosticsTest : EditorScreenTestBase() {
         composeRule.onNodeWithTag("editor-text").assertTextContains("abcdefghijklmnopqrst", substring = true)
     }
 
+    /**
+     * T-393, круг 3: журнал знает, сколько клавиш дошло до поля и сколько
+     * команд поле принесло, и на что кадры потратили время.
+     */
+    @Test
+    fun hardwareKeysCommandsAndFramePhasesReachTheJournal() {
+        setRouteContent("* TODO Task\nBody\n")
+        emacsFocusAndHome()
+        AppLog.log.clearRecent()
+
+        // 12 букв аппаратной клавиатуры: каждая — клавиша экрана и одна команда поля.
+        repeat(12) { index -> pressKey(android.view.KeyEvent.KEYCODE_A + index % 26) }
+        composeRule.waitForIdle()
+
+        val keystrokes = records(EditorKeystrokeDiagnostics.PERF_KEYSTROKE).filterIsInstance<LogRecord.Timing>()
+        assertTrue(keystrokes.isNotEmpty())
+        keystrokes.forEach { record ->
+            val keys = record.number(EditorKeystrokeDiagnostics.ATTR_KEYS)
+            // M-< (emacs-команда) клавишей печати не считается.
+            assertTrue("keys=$keys", keys >= 1)
+            assertEquals(keys, record.number(EditorKeystrokeDiagnostics.ATTR_COMMANDS))
+            assertEquals(0L, record.number(EditorKeystrokeDiagnostics.ATTR_STALE))
+            assertEquals(0L, record.number(EditorKeystrokeDiagnostics.ATTR_REWRITES))
+        }
+        assertTrue(keystrokes.last().number(EditorKeystrokeDiagnostics.ATTR_KEYS) >= 11)
+        val frames = records(EditorKeystrokeDiagnostics.PERF_FRAMES)
+        assertTrue(frames.isNotEmpty())
+        frames.forEach { record ->
+            val phases = listOf(
+                EditorKeystrokeDiagnostics.ATTR_INPUT_MS,
+                EditorKeystrokeDiagnostics.ATTR_ANIM_MS,
+                EditorKeystrokeDiagnostics.ATTR_LAYOUT_MS,
+                EditorKeystrokeDiagnostics.ATTR_DRAW_MS,
+                EditorKeystrokeDiagnostics.ATTR_OTHER_MS,
+            ).sumOf { record.number(it) }
+            // Каждый атрибут обрезается до целых миллисекунд отдельно.
+            assertTrue(
+                "phases=$phases frame_ms=${record.number(EditorKeystrokeDiagnostics.ATTR_FRAME_MS)}",
+                phases <= record.number(EditorKeystrokeDiagnostics.ATTR_FRAME_MS) + record.number(EditorKeystrokeDiagnostics.ATTR_FRAMES),
+            )
+        }
+        composeRule.onNodeWithTag("editor-text").assertTextContains("abcdefghijkl", substring = true)
+    }
+
     @Test
     fun composingUpdatesAreSampledAndTheirCommitIsAKeystrokeThatEndedThem() {
         setRouteContent("* TODO Task\nBody\n")

@@ -88,6 +88,8 @@ data class FieldObservation(
  * @property editNanos the part spent inside the host applying source edits
  * @property windowLines lines of the text the field shows after the sync
  * @property documentLines lines of the buffer after the sync
+ * @property totals where the typed characters went since the field was opened
+ *   (T-393, circle 3) — cumulative, so one record tells the whole session
  */
 data class SyncSample(
     val edited: Boolean,
@@ -96,7 +98,37 @@ data class SyncSample(
     val editNanos: Long,
     val windowLines: Int,
     val documentLines: Int,
+    val totals: InputTotals = InputTotals.NONE,
 )
+
+/**
+ * Where the typed characters went since the field was opened (T-393, circle
+ * 3: «половина символов при быстрой печати пропадает»). Cumulative counts;
+ * compared with what the owner typed they say which step lost a character:
+ *
+ * - [keys]: typing keys of a hardware keyboard that reached the editor and
+ *   were handed to the field (a letter, digit, space, Enter, Backspace). Keys
+ *   the IME translated into commits are not here — they are [commands];
+ * - [commands]: everything the input transformation brought, from any source;
+ * - [stale]: commands the session refused as stale (and later reissued);
+ * - [rewrites]: how often the field was rewritten from the buffer — the text
+ *   the field held that nobody had applied to the buffer is gone with it.
+ *
+ * Typed ≈ keys + commands and stale = rewrites = 0: nothing was lost in the
+ * editor. Typed > keys + commands: the characters never reached the field
+ * (the IME, the system). stale or rewrites > 0: the session refused or took
+ * back what the field had shown.
+ */
+data class InputTotals(
+    val keys: Long,
+    val commands: Long,
+    val stale: Long,
+    val rewrites: Long,
+) {
+    companion object {
+        val NONE = InputTotals(0L, 0L, 0L, 0L)
+    }
+}
 
 /**
  * Which syncs are worth a journal record (T-393): one in [every] that applied
@@ -180,6 +212,12 @@ class StateVisibleProjectionAdapter(
 
     /** An admitted command was issued while the field was composing; read by the next [sync]. */
     private var composedCommand = false
+
+    /** T-393, circle 3: typing keys of the hardware keyboard that reached the field. */
+    private var hardwareKeys = 0L
+
+    /** T-393, circle 3: commands the input transformation brought, admitted or not. */
+    private var inputCommands = 0L
 
     /** Bumped by every command of the input transformation, applied or reverted. */
     private var changeCounter by mutableIntStateOf(0)
@@ -265,6 +303,7 @@ class StateVisibleProjectionAdapter(
      * consumed by [commandInterceptor] is not text input.
      */
     fun admit(base: ProjectedValue, candidate: ProjectedValue): Boolean {
+        inputCommands++
         if (commandInterceptor?.invoke(base, candidate) == true) return false
         if (candidate.text == base.text && isEcho(candidate.selection)) return false
         val composing = state.composition != null
@@ -274,6 +313,19 @@ class StateVisibleProjectionAdapter(
         if (accepted && composing) composedCommand = true
         return accepted
     }
+
+    /**
+     * A typing key of the hardware keyboard is handed to the field (T-393,
+     * circle 3): the screen counts what it lets through, so the journal can
+     * tell keys lost before the field from characters lost inside the editor.
+     */
+    fun noteHardwareKey() {
+        hardwareKeys++
+    }
+
+    /** Where the typed characters went since the field was opened (T-393, circle 3). */
+    val inputTotals: InputTotals
+        get() = InputTotals(hardwareKeys, inputCommands, session.staleCount.toLong(), session.reissueCount.toLong())
 
     /**
      * Observes the field and applies what the session returns, in order:
@@ -364,6 +416,7 @@ class StateVisibleProjectionAdapter(
             editNanos = editNanos,
             windowLines = state.text.count { it == '\n' } + 1,
             documentLines = host.lineCount,
+            totals = inputTotals,
         )
         if (edited) {
             if (sampler.edited()) listener(sample)

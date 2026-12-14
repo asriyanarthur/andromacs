@@ -582,3 +582,17 @@
       закрытия: падение только по строке paired median PSS сценария 400k — известный
       красный базовой сборки, не продукта; падения по heap, leak-guard или сценарию
       1MiB+ — продуктовые и исследуются. Порог точечно не поднимать.
+51. **IME-зависимые instrumented-тесты зависят от активной раскладки Gboard AVD**
+    (2026-12-14, спайки dogfood T-393). После смены раскладки/языков Gboard на
+    AVD `andromacs_test` (добавлена и удалена «Русский», активной осталась
+    한국어) падали
+    `EditorKeystrokeDiagnosticsTest.composingUpdatesAreSampledAndTheirCommitIsAKeystrokeThatEndedThem`
+    («keystroke records: 0 after 10 composing updates») на базовой сборке без
+    правок кода и один real-IME тест
+    (`EditorStateProjectionImeTest.ordinaryThenRetCommit_sameFrame_fansOutBeforeLeavingMc`,
+    повтор — зелёный). Возврат активной раскладки English (US) через globe — оба
+    зелёные. **Правило:** язык/раскладку Gboard на AVD не менять; после спайков
+    вернуть English (US) (Настройки Gboard → Languages; долгий тап по globe —
+    «Change keyboard»). Спайки, которым нужна другая раскладка, — на отдельном
+    AVD. Повтор — дописывать сюда.
+

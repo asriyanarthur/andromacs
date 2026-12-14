@@ -252,6 +252,33 @@ class StateVisibleProjectionAdapterTest {
     }
 
     @Test
+    fun `the journal sample counts keys and commands since the field was opened`() {
+        val host = FakeHost("ab\ncd\n")
+        val adapter = StateVisibleProjectionAdapter(host, "buf", host.visibleRanges, point(0))
+        val samples = mutableListOf<SyncSample>()
+        adapter.syncSampler = { samples += it }
+
+        // Two typing keys reached the field; the screen consumed one command
+        // before admission; three were admitted and applied.
+        adapter.noteHardwareKey()
+        adapter.noteHardwareKey()
+        adapter.commandInterceptor = { _, candidate -> candidate.text.startsWith("X") }
+        assertFalse(adapter.type("X"))
+        adapter.commandInterceptor = null
+        repeat(3) { adapter.type("y") }
+        // A command based on a value the field does not show: stale.
+        assertFalse(adapter.admit(ProjectedValue("yyyab\ncd\n", point(2)), ProjectedValue("Xyyyab\ncd\n", point(1))))
+        // An external edit rewrites the field from the buffer.
+        host.buffer = host.buffer.replaceRanges(listOf(EditorBuffer.RangeEdit(0, 0, "Z")))
+        host.editCount++
+        adapter.syncVm()
+
+        assertEquals(InputTotals(keys = 2, commands = 5, stale = 1, rewrites = 1), adapter.inputTotals)
+        // The sample is one edit sync in five: the first, with the totals of that moment.
+        assertEquals(listOf(InputTotals(keys = 2, commands = 2, stale = 0, rewrites = 0)), samples.map { it.totals })
+    }
+
+    @Test
     fun `a command on a lazy source of a packed buffer reads it by lines, never char by char`() {
         val host = FakeHost((0 until 1_100).joinToString("") { "line %04d of a packed buffer\n".format(it) })
         host.lazySource = true

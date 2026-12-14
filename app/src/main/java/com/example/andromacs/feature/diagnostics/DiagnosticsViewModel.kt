@@ -8,6 +8,7 @@ import com.example.andromacs.core.logging.EventLog
 import com.example.andromacs.core.logging.LogFormatter
 import com.example.andromacs.core.logging.LogRecord
 import com.example.andromacs.core.logging.TimingStat
+import com.example.andromacs.feature.editor.EditorKeystrokeDiagnostics
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -109,6 +110,7 @@ class DiagnosticsViewModel(
                     )
                 }
             }
+            typingTotals(recent)?.let { appendLine(it) }
             appendLine()
             appendLine("Последние события:")
             if (recent.isEmpty()) {
@@ -125,6 +127,22 @@ class DiagnosticsViewModel(
                 appendLine(crash)
             }
         }
+    }
+
+    /**
+     * T-393, круг 3: куда ушли набранные символы — итоги сессии набора из
+     * последней записи `perf.editor.keystroke` (счётчики накопительные, одной
+     * записи достаточно). `null` — в журнале печати не было.
+     */
+    private fun typingTotals(recent: List<LogRecord>): String? {
+        val record = recent.lastOrNull { it.name == EditorKeystrokeDiagnostics.PERF_KEYSTROKE }
+            as? LogRecord.Timing ?: return null
+        fun number(attribute: String): String = record.attributes[attribute] ?: "?"
+        return "Набор текста (с открытия файла): " +
+            "клавиш аппаратных ${number(EditorKeystrokeDiagnostics.ATTR_KEYS)}, " +
+            "команд поля ${number(EditorKeystrokeDiagnostics.ATTR_COMMANDS)}, " +
+            "отказов ${number(EditorKeystrokeDiagnostics.ATTR_STALE)}, " +
+            "перезаписей поля ${number(EditorKeystrokeDiagnostics.ATTR_REWRITES)}"
     }
 
     companion object {

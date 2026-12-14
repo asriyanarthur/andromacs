@@ -21,6 +21,7 @@ class EditorKeystrokeDiagnosticsTest {
         durationNanos: Long,
         editNanos: Long = 0L,
         composing: Boolean = false,
+        totals: InputTotals = InputTotals.NONE,
     ) = SyncSample(
         edited = edited,
         composing = composing,
@@ -28,18 +29,29 @@ class EditorKeystrokeDiagnosticsTest {
         editNanos = editNanos,
         windowLines = 401,
         documentLines = 10_831,
+        totals = totals,
     )
+
+    /** A frame of [total] ms: 1 ms of it in every measured phase. */
+    private fun EditorKeystrokeDiagnostics.onFrame(totalMillis: Long) =
+        onFrame(totalMillis * 1_000_000L, 1_000_000L, 2_000_000L, 3_000_000L, 4_000_000L)
 
     @Test
     fun `an edited sync writes its record and the frames since the previous one`() {
         val log = EventLog(clock = { TIMESTAMP })
         val diagnostics = EditorKeystrokeDiagnostics(log)
-        diagnostics.onFrame(10_500_000L)
-        diagnostics.onFrame(25_000_000L)
-        diagnostics.onFrame(4_999_999L)
+        diagnostics.onFrame(10_500_000L, 500_000L, 1_000_000L, 2_000_000L, 3_000_000L)
+        diagnostics.onFrame(25_000_000L, 0L, 5_000_000L, 9_000_000L, 6_000_000L)
+        diagnostics.onFrame(4_999_999L, 0L, 0L, 0L, 0L)
 
         diagnostics.onSync(
-            sample(edited = true, durationNanos = 8_200_000L, editNanos = 6_000_000L, composing = true),
+            sample(
+                edited = true,
+                durationNanos = 8_200_000L,
+                editNanos = 6_000_000L,
+                composing = true,
+                totals = InputTotals(keys = 120, commands = 60, stale = 3, rewrites = 2),
+            ),
         )
 
         assertEquals(
@@ -54,13 +66,30 @@ class EditorKeystrokeDiagnosticsTest {
                         EditorKeystrokeDiagnostics.ATTR_WINDOW_LINES to "401",
                         EditorKeystrokeDiagnostics.ATTR_EDIT_MS to "6",
                         EditorKeystrokeDiagnostics.ATTR_COMPOSING to "true",
+                        EditorKeystrokeDiagnostics.ATTR_KEYS to "120",
+                        EditorKeystrokeDiagnostics.ATTR_COMMANDS to "60",
+                        EditorKeystrokeDiagnostics.ATTR_STALE to "3",
+                        EditorKeystrokeDiagnostics.ATTR_REWRITES to "2",
                     ),
                 ),
                 LogRecord.Event(
                     name = EditorKeystrokeDiagnostics.PERF_FRAMES,
                     kind = EventKind.USER_ACTION,
                     timestampMillis = TIMESTAMP,
-                    attributes = mapOf(EditorKeystrokeDiagnostics.ATTR_FRAMES to "3", EditorKeystrokeDiagnostics.ATTR_FRAME_MS to "40", EditorKeystrokeDiagnostics.ATTR_FRAME_MAX_MS to "25"),
+                    attributes = mapOf(
+                        EditorKeystrokeDiagnostics.ATTR_FRAMES to "3",
+                        EditorKeystrokeDiagnostics.ATTR_FRAME_MS to "40",
+                        EditorKeystrokeDiagnostics.ATTR_FRAME_MAX_MS to "25",
+                        // input 0 + 0 + 0 = 0; animation 1 + 5 + 0 = 6;
+                        // layout 2 + 9 + 0 = 11; draw 3 + 6 + 0 = 9;
+                        // input 0.5 ms (rounded down); animation 6; layout 11; draw 9;
+                        // the rest of 40.499999 ms: 40.499999 - 26.5 = 13.999999.
+                        EditorKeystrokeDiagnostics.ATTR_INPUT_MS to "0",
+                        EditorKeystrokeDiagnostics.ATTR_ANIM_MS to "6",
+                        EditorKeystrokeDiagnostics.ATTR_LAYOUT_MS to "11",
+                        EditorKeystrokeDiagnostics.ATTR_DRAW_MS to "9",
+                        EditorKeystrokeDiagnostics.ATTR_OTHER_MS to "13",
+                    ),
                 ),
             ),
             log.recentRecords(),
@@ -73,16 +102,34 @@ class EditorKeystrokeDiagnosticsTest {
         val log = EventLog(clock = { TIMESTAMP })
         val diagnostics = EditorKeystrokeDiagnostics(log)
 
-        diagnostics.onFrame(3_000_000L)
-        diagnostics.onFrame(16_700_000L)
+        diagnostics.onFrame(3)
+        diagnostics.onFrame(16)
         diagnostics.onSync(sample(edited = true, durationNanos = 1_000_000L))
         diagnostics.onSync(sample(edited = true, durationNanos = 1_000_000L))
 
         val frames = log.recentRecords().filter { it.name == EditorKeystrokeDiagnostics.PERF_FRAMES }.map { it.attributes }
         assertEquals(
             listOf(
-                mapOf(EditorKeystrokeDiagnostics.ATTR_FRAMES to "2", EditorKeystrokeDiagnostics.ATTR_FRAME_MS to "19", EditorKeystrokeDiagnostics.ATTR_FRAME_MAX_MS to "16"),
-                mapOf(EditorKeystrokeDiagnostics.ATTR_FRAMES to "0", EditorKeystrokeDiagnostics.ATTR_FRAME_MS to "0", EditorKeystrokeDiagnostics.ATTR_FRAME_MAX_MS to "0"),
+                mapOf(
+                    EditorKeystrokeDiagnostics.ATTR_FRAMES to "2",
+                    EditorKeystrokeDiagnostics.ATTR_FRAME_MS to "19",
+                    EditorKeystrokeDiagnostics.ATTR_FRAME_MAX_MS to "16",
+                    EditorKeystrokeDiagnostics.ATTR_INPUT_MS to "2",
+                    EditorKeystrokeDiagnostics.ATTR_ANIM_MS to "4",
+                    EditorKeystrokeDiagnostics.ATTR_LAYOUT_MS to "6",
+                    EditorKeystrokeDiagnostics.ATTR_DRAW_MS to "8",
+                    EditorKeystrokeDiagnostics.ATTR_OTHER_MS to "0",
+                ),
+                mapOf(
+                    EditorKeystrokeDiagnostics.ATTR_FRAMES to "0",
+                    EditorKeystrokeDiagnostics.ATTR_FRAME_MS to "0",
+                    EditorKeystrokeDiagnostics.ATTR_FRAME_MAX_MS to "0",
+                    EditorKeystrokeDiagnostics.ATTR_INPUT_MS to "0",
+                    EditorKeystrokeDiagnostics.ATTR_ANIM_MS to "0",
+                    EditorKeystrokeDiagnostics.ATTR_LAYOUT_MS to "0",
+                    EditorKeystrokeDiagnostics.ATTR_DRAW_MS to "0",
+                    EditorKeystrokeDiagnostics.ATTR_OTHER_MS to "0",
+                ),
             ),
             frames,
         )
@@ -92,7 +139,7 @@ class EditorKeystrokeDiagnosticsTest {
     fun `a sync that only observed a composition writes no keystroke and no frames`() {
         val log = EventLog(clock = { TIMESTAMP })
         val diagnostics = EditorKeystrokeDiagnostics(log)
-        diagnostics.onFrame(9_000_000L)
+        diagnostics.onFrame(9)
 
         diagnostics.onSync(sample(edited = false, durationNanos = 3_400_000L, composing = true))
 

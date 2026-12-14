@@ -13,10 +13,15 @@ import com.example.andromacs.core.logging.EventLog
  * - `perf.editor.keystroke` — a sampled [SyncSample] that applied an edit:
  *   `duration` (the whole sync), `edit_ms` (inside the owner, applying the
  *   edit), `lines` (the buffer), `window_lines` (the field), `composing` (the
- *   edit ended a composition);
+ *   edit ended a composition); since the dogfood of 2026-12-14 (circle 3) also
+ *   where the typed characters went — `keys`, `cmds`, `stale`, `rewr`
+ *   ([InputTotals]);
  * - `perf.editor.frames` — written right after it: the frames rendered since
- *   the previous one — `frames`, `frame_ms` (their sum) and `frame_max_ms`.
- *   The first one counts from the opening of the editor;
+ *   the previous one — `frames`, `frame_ms` (their sum) and `frame_max_ms`,
+ *   and what the frames spent their time on (circle 3): `input_ms`,
+ *   `anim_ms` (animation callbacks: recomposition among them), `layout_ms`,
+ *   `draw_ms`, and `other_ms` — the rest of `frame_ms`, time the frame waited
+ *   for its thread. The first one counts from the opening of the editor;
  * - `perf.editor.compose` — a sampled sync that only observed a composition:
  *   `duration`, `lines`, `window_lines`.
  *
@@ -37,27 +42,45 @@ internal class EditorKeystrokeDiagnostics(
             log.recordTiming(PERF_COMPOSE, millis(sample.durationNanos), size)
             return
         }
+        val totals = sample.totals
         log.recordTiming(
             PERF_KEYSTROKE,
             millis(sample.durationNanos),
             size + mapOf(
                 ATTR_EDIT_MS to millis(sample.editNanos).toString(),
                 ATTR_COMPOSING to sample.composing.toString(),
+                ATTR_KEYS to totals.keys.toString(),
+                ATTR_COMMANDS to totals.commands.toString(),
+                ATTR_STALE to totals.stale.toString(),
+                ATTR_REWRITES to totals.rewrites.toString(),
             ),
         )
         val rendered = frames.drain()
+        val phases = rendered.run {
+            listOf(inputNanos, animationNanos, layoutNanos, drawNanos).sum()
+        }
         log.event(
             PERF_FRAMES,
             attributes = mapOf(
                 ATTR_FRAMES to rendered.count.toString(),
                 ATTR_FRAME_MS to millis(rendered.totalNanos).toString(),
                 ATTR_FRAME_MAX_MS to millis(rendered.maxNanos).toString(),
+                ATTR_INPUT_MS to millis(rendered.inputNanos).toString(),
+                ATTR_ANIM_MS to millis(rendered.animationNanos).toString(),
+                ATTR_LAYOUT_MS to millis(rendered.layoutNanos).toString(),
+                ATTR_DRAW_MS to millis(rendered.drawNanos).toString(),
+                ATTR_OTHER_MS to millis(maxOf(0L, rendered.totalNanos - phases)).toString(),
             ),
         )
     }
 
-    /** One rendered frame of the editor's window, its total duration in nanoseconds. */
-    fun onFrame(totalDurationNanos: Long) = frames.add(totalDurationNanos)
+    /**
+     * One rendered frame of the editor's window: its total duration and what
+     * `FrameMetrics` attributes to input, animation callbacks, layout and
+     * draw, in nanoseconds.
+     */
+    fun onFrame(totalNanos: Long, inputNanos: Long, animationNanos: Long, layoutNanos: Long, drawNanos: Long) =
+        frames.add(totalNanos, inputNanos, animationNanos, layoutNanos, drawNanos)
 
     private fun millis(nanos: Long): Long = nanos / NANOS_PER_MILLI
 
@@ -73,6 +96,15 @@ internal class EditorKeystrokeDiagnostics(
         const val ATTR_FRAMES: String = "frames"
         const val ATTR_FRAME_MS: String = "frame_ms"
         const val ATTR_FRAME_MAX_MS: String = "frame_max_ms"
+        const val ATTR_INPUT_MS: String = "input_ms"
+        const val ATTR_ANIM_MS: String = "anim_ms"
+        const val ATTR_LAYOUT_MS: String = "layout_ms"
+        const val ATTR_DRAW_MS: String = "draw_ms"
+        const val ATTR_OTHER_MS: String = "other_ms"
+        const val ATTR_KEYS: String = "keys"
+        const val ATTR_COMMANDS: String = "cmds"
+        const val ATTR_STALE: String = "stale"
+        const val ATTR_REWRITES: String = "rewr"
 
         private const val NANOS_PER_MILLI = 1_000_000L
     }
@@ -85,24 +117,44 @@ internal class EditorKeystrokeDiagnostics(
  */
 internal class FrameMeter {
 
-    data class Stats(val count: Int, val totalNanos: Long, val maxNanos: Long)
+    data class Stats(
+        val count: Int,
+        val totalNanos: Long,
+        val maxNanos: Long,
+        val inputNanos: Long = 0L,
+        val animationNanos: Long = 0L,
+        val layoutNanos: Long = 0L,
+        val drawNanos: Long = 0L,
+    )
 
     private var count = 0
     private var totalNanos = 0L
     private var maxNanos = 0L
+    private var inputNanos = 0L
+    private var animationNanos = 0L
+    private var layoutNanos = 0L
+    private var drawNanos = 0L
 
-    fun add(totalDurationNanos: Long) {
+    fun add(totalNanos: Long, inputNanos: Long, animationNanos: Long, layoutNanos: Long, drawNanos: Long) {
         count++
-        this.totalNanos += totalDurationNanos
-        if (totalDurationNanos > maxNanos) maxNanos = totalDurationNanos
+        this.totalNanos += totalNanos
+        if (totalNanos > maxNanos) maxNanos = totalNanos
+        this.inputNanos += inputNanos
+        this.animationNanos += animationNanos
+        this.layoutNanos += layoutNanos
+        this.drawNanos += drawNanos
     }
 
     /** Everything counted so far; the meter starts over. */
     fun drain(): Stats {
-        val stats = Stats(count, totalNanos, maxNanos)
+        val stats = Stats(count, totalNanos, maxNanos, inputNanos, animationNanos, layoutNanos, drawNanos)
         count = 0
         totalNanos = 0L
         maxNanos = 0L
+        inputNanos = 0L
+        animationNanos = 0L
+        layoutNanos = 0L
+        drawNanos = 0L
         return stats
     }
 }

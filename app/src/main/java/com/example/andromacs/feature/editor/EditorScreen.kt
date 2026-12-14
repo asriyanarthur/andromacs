@@ -1484,7 +1484,13 @@ private fun EditorContent(
         val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
             // The first frame of a window says nothing about typing.
             if (metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 0L) {
-                keystrokeDiagnostics.onFrame(metrics.getMetric(FrameMetrics.TOTAL_DURATION))
+                keystrokeDiagnostics.onFrame(
+                    metrics.getMetric(FrameMetrics.TOTAL_DURATION),
+                    metrics.getMetric(FrameMetrics.INPUT_HANDLING_DURATION),
+                    metrics.getMetric(FrameMetrics.ANIMATION_DURATION),
+                    metrics.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION),
+                    metrics.getMetric(FrameMetrics.DRAW_DURATION),
+                )
             }
         }
         val window = editorActivity?.window
@@ -2738,6 +2744,29 @@ private fun EditorContent(
     // поиска (S-043 FR-5), C-g отменяет активную операцию.
     // ------------------------------------------------------------------
 
+    /**
+     * T-393, круг 3 (dogfood: «половина символов при быстрой печати
+     * пропадает»): клавиша печати аппаратной клавиатуры, которую экран
+     * отпускает в поле, — счётчик журнала (`keys` в `perf.editor.keystroke`).
+     * Вместе с числом команд поля он отличает символы, потерянные до поля
+     * (IME, система), от потерянных внутри редактора. Счётчик адаптера —
+     * `field.noteHardwareKey()`.
+     */
+    fun countTypingKey(native: android.view.KeyEvent) {
+        if (!editorFieldFocused) return
+        // С Ctrl/Alt/Meta клавиша — аккорд, поле её символ не вставляет.
+        if (native.isCtrlPressed || native.isAltPressed || native.isMetaPressed) return
+        if (native.keyCode != android.view.KeyEvent.KEYCODE_SPACE &&
+            native.keyCode != android.view.KeyEvent.KEYCODE_ENTER &&
+            native.keyCode != android.view.KeyEvent.KEYCODE_DEL &&
+            native.keyCode != android.view.KeyEvent.KEYCODE_FORWARD_DEL &&
+            native.unicodeChar == 0
+        ) {
+            return
+        }
+        field.noteHardwareKey()
+    }
+
     /** Высота viewport в строках для страничных команд (C-v/M-v). */
     fun viewportLines(): Int =
         if (lineHeightPx > 0f && scrollState.viewportSize > 0) {
@@ -3427,6 +3456,7 @@ private fun EditorContent(
                     } else if (!mods.any) {
                         // Голые клавиши — обычный ввод (BasicTextField, FR-7);
                         // в EDITOR-карте их нет.
+                        countTypingKey(native)
                         false
                     } else if (editorFieldFocused) {
                         // Поле редактора в фокусе: команды + взведение M-s.
@@ -3438,7 +3468,10 @@ private fun EditorContent(
                             mcLocalHint = "mc: поиск недоступен (C-s/C-r)"
                             true
                         } else {
-                            injectHardwareKey(event)
+                            val consumed = injectHardwareKey(event)
+                            // T-393, круг 3: Shift+буква, не ставшая командой, — ввод.
+                            if (!consumed) countTypingKey(native)
+                            consumed
                         }
                     } else if (findOpen && mods.ctrl) {
                         // Панель «Найти» владеет вводом (S-047 FR-3c,
