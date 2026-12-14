@@ -24,7 +24,7 @@
 | [T-390](tasks/T-390-clamped-caret-input-dropped.md) | **Баг:** ввод на клампнутый caret в окне отбрасывается (решение владельца 2026-12-13 — пока как есть) | S-029/S-066/ADR-0027 | todo |
 | [T-391](tasks/T-391-find-last-match-clamped-at-end.md) | **Баг:** последний матч поиска не поднимается на 10% от верха (S-043 FR-5, OQ-S066-3) | S-043/S-066 | todo |
 | [T-392](tasks/T-392-maestro-drawer-file-lookup.md) | **Harness:** детерминированный выбор файла drawer без сохранённого scroll/overscroll | S-020/S-022 | todo |
-| [T-393](tasks/T-393-large-file-typing-keystroke-path.md) | **Дефект dogfood:** печатание в большом файле — клавиша стоит O(строк файла); круг 2 реализован (216–254 → 94–101 мс/клавишу на эмуляторе), ревью круга 2 круг 1 FAIL 0/1/4 — исправление по команде владельца | S-029/ADR-0020 | in-progress |
+| [T-393](tasks/T-393-large-file-typing-keystroke-path.md) | **Дефект dogfood:** печатание в большом файле — клавиша стоила O(строк файла); круг 2 реализован, три круга ревью — итог PASS 0/0/1; цена клавиши и `C-y` от размера файла не зависят (sync буфера 120 → 6 мс на эмуляторе); деплой ждёт путь папки тестирования, m-4 (AC-10 ≤ 90 мс: остаток — поле окна) — решение владельца | S-029/ADR-0020 | in-progress |
 | [T-394](tasks/T-394-memory-guard-400k-pss-noise.md) | **Harness:** memory-guard 400k красный по paired median PSS на базовой сборке (testing-flaky п.50) — воспроизводимый вердикт | ADR-0027 | todo |
 
 > **P-012/S-066 `accepted` 2026-12-12:** [editor-only без Outline](proposals/P-012-unified-file-buffer.md).
