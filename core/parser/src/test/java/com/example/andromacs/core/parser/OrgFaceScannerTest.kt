@@ -542,8 +542,11 @@ class OrgFaceScannerTest {
     fun `fuzz 500 random lines keeps the invariants and stays fast`() {
         val random = Random(seed = 20261114)
         val started = System.nanoTime()
+        var slowest = 0L
+        var slowestIteration = -1
 
         repeat(500) { iteration ->
+            val lineStarted = System.nanoTime()
             val line = randomLine(random)
             val lines = listOf(line, line.reversed())
             val text = lines.joinToString("\n")
@@ -563,10 +566,20 @@ class OrgFaceScannerTest {
                 assertTrue(link.end <= line.length, "iteration $iteration: link out of bounds")
                 previousEnd = link.end
             }
+            val took = System.nanoTime() - lineStarted
+            if (took > slowest) {
+                slowest = took
+                slowestIteration = iteration
+            }
         }
 
+        // S-030 NFR-2: no line hangs. What is bounded is one line — the whole
+        // run depends on how loaded the machine is (24-30 ms alone, 122 ms
+        // under a parallel run of the suite; testing-flaky 53).
+        val slowestMs = slowest / 1_000_000.0
+        assertTrue(slowestMs < 100, "iteration $slowestIteration took ${"%.1f".format(slowestMs)} ms")
         val elapsedMs = (System.nanoTime() - started) / 1_000_000
-        assertTrue(elapsedMs < 100, "fuzz took $elapsedMs ms")
+        assertTrue(elapsedMs < 2_000, "fuzz took $elapsedMs ms")
     }
 
     @Test
