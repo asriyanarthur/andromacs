@@ -4,13 +4,16 @@
 > (до 2026-11-25 — по отчёту deployer'а). STATE.md, шапки спек и CHANGELOG
 > на реестр **ссылаются**, а не копируют коммиты/хеши/размеры.
 >
-> Папка тестирования: `/Users/asriyanarthur/all/projects/2021-01-01 progs/`
+> Папка тестирования: `/Users/asriyanarthur/all/small-proj/` (с 2026-12-14, решение
+> владельца; до этого — `~/all/projects/2021-01-01 progs/`, папка исчезла с диска
+> вечером 2026-12-13)
 > Имя файла фиксировано: `andromacs-app-debug-arm64-v8a.apk` (перезаписывается).
 > Выпускается только debug (release не подписан). sha256 — первые 16 символов
 > (полные — в task-файлах гейтов).
 
 | Дата | Milestone / задача | Коммит | Размер (Б) | sha256 | Примечание |
 |---|---|---|---|---|---|
+| 2026-12-14 | M87 / T-393 круг 2 — путь клавиши без O(строк файла): доступ к строкам packed-буфера без материализации, `replaceRanges` переносит нетронутые строки диапазонами, `effectiveTodoKeywords` без обхода строк; запись команд (`C-y`/`M-y`/query-replace/M-x `org-time-stamp`) — одна правка диапазона вместо пересборки файла; ревью круга 2 — три круга, итог PASS 0/0/1 | `b7983be5` (HEAD — `1cadfe20`, только docs) | 49 554 885 | `f7b6c190c23a3090…` | check.sh SUCCESS; core editor 666, app 1424; полный connected 710/710 на `aea99cb7` (после — одна строка ветки в core); проба на одном AVD 8/8: home-подобный файл 109 мс/клавишу (sync 6, буфер 3), мелкий 117–118, `C-y` 119 против 136 мс/команду. Первая сборка в новой папке тестирования. Dogfood круга 2 (7 пунктов, task-файл) ожидает владельца |
 | 2026-12-13 | M87 / T-393 круг 1 — диагностика набора текста: записи `perf.editor.keystroke`/`compose`/`frames` в журнале | `3f5a40f1` (код — `da8f6ad7`) | 49 983 233 | `8f2dd36014c8fa8d…` | check.sh SUCCESS; app JVM 1406 (+10); на одном AVD: editor instrumented 151/151, real-IME 41/41. Красное: `EditorStateProjectionMemoryTest` 400k paired PSS — тот же класс на baseline ([testing-flaky](../testing-flaky.md) п.50 → T-394). Полный connected и Maestro на этом коде не гонялись. Сборка диагностическая, ввод не меняется: Dogfood — чек-лист круга 1 в [T-393](../tasks/T-393-large-file-typing-keystroke-path.md) (журнал телефона) |
 | 2026-12-13 | M87 / T-387 State VisibleProjection в Editor: same-frame FIFO/live MC, canonical selection/copy/cut, absolute leak guard, Main-immediate highlight | `a54ce500` | 49 974 607 | `3118f4325499e3b1…` | check.sh SUCCESS; app JVM 1396 + core editor 652; connected 2×700/700; Maestro 34/34 уникальных (30a — R-RERUN п.43), check-90 PASS; visual editor light/dark; независимый круг 2 PASS 0/0/0. Dogfood — [T-387](../tasks/T-387-editor-state-projection-integration.md), **ожидается владелец; M87 не закрыт** |
 | 2026-12-12 | M87 / T-384 editor-only cutover: Outline удалён первым пакетом, все входы → Editor; folding/sparse/query — явный временный отказ без записи | `5e1974a` | 49 554 885 | `95b81415beaf8735…` | check.sh SUCCESS; app JVM 1346/1346; connected 303/303 + затронутые 78/78; 26 изменённых Maestro flows + check-90; visual light/dark; ревью круги 2/3 PASS 0/0/0. Dogfood — [T-384](../tasks/T-384-editor-only-cutover.md), **ожидается владелец; M87 не закрыт** |
