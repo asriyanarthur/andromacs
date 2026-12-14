@@ -149,6 +149,7 @@
     <string name="mx_desc_org_set_property">Свойства заголовка</string>
     <string name="mx_desc_org_narrow_to_subtree">Сузить до поддерева</string>
     <string name="mx_desc_org_cycle">Свернуть/развернуть поддерево</string>
+    <string name="mx_desc_org_global_cycle">Глобальный цикл свёрнутости</string>
     <!-- S-038 FR-P4 (T-210): org-schedule / org-deadline. -->
     <string name="mx_desc_org_schedule">Запланировать выполнение (SCHEDULED)</string>
     <string name="mx_desc_org_deadline">Установить срок (DEADLINE)</string>

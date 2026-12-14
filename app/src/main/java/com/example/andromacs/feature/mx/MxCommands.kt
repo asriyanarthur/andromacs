@@ -25,6 +25,7 @@ object MxCommands {
     const val ORG_SET_PROPERTY = "org-set-property"
     const val ORG_NARROW_TO_SUBTREE = "org-narrow-to-subtree"
     const val ORG_CYCLE = "org-cycle"
+    const val ORG_GLOBAL_CYCLE = "org-global-cycle"
     const val ORG_DEADLINE = "org-deadline"
     const val ORG_ID_GET_CREATE = "org-id-get-create"
     const val ORG_SCHEDULE = "org-schedule"
@@ -200,6 +201,15 @@ object MxCommands {
             kind = MxCommand.Kind.HEADING,
             descriptionRes = R.string.mx_desc_org_cycle,
             aliases = listOf("свернуть поддерево"),
+            modes = EDITOR_STRUCTURE,
+        ),
+        // T-388 (S-066 FR-3): Shift+Tab — глобальный цикл: всё свёрнуто →
+        // развернуть; иначе — свернуть каждый родитель текущего parse.
+        MxCommand(
+            id = ORG_GLOBAL_CYCLE,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_org_global_cycle,
+            aliases = listOf("глобальный цикл", "свернуть развернуть все"),
             modes = EDITOR_STRUCTURE,
         ),
         MxCommand(

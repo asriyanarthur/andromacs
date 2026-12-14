@@ -66,6 +66,11 @@ internal fun editorKeymap(occurAvailable: Boolean): Keymap =
             bind(chord, Binding.Command(motion.logName))
         }
         bind(Chord(KeyCode.L, ctrl = true), Binding.Command(EDITOR_CMD_RECENTER))
+        // T-388 (S-066 FR-3): Tab на заголовке — org-cycle; вне заголовка
+        // диспетчер экрана сохраняет табличный/обычный ввод. Shift+Tab —
+        // глобальный цикл (свернуть всё ↔ развернуть всё).
+        bind(Chord(KeyCode.TAB), Binding.Command(MxCommands.ORG_CYCLE))
+        bind(Chord(KeyCode.TAB, shift = true), Binding.Command(MxCommands.ORG_GLOBAL_CYCLE))
         // C-SPC: физическая Space и `2` (+Shift — US `@`), S-059 FR-2.
         bind(Chord(KeyCode.SPACE, ctrl = true), Binding.Command(MxCommands.SET_MARK_COMMAND))
         bind(Chord(KeyCode.DIGIT2, ctrl = true), Binding.Command(MxCommands.SET_MARK_COMMAND))

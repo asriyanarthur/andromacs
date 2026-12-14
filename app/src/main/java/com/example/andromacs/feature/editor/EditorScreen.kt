@@ -85,6 +85,7 @@ import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -313,7 +314,17 @@ fun EditorRoute(
      * запись в DataStore. Дефолт — no-op (прямые вызовы/тесты без AppRoot).
      */
     onToggleTruncateLines: () -> Unit = {},
+    /**
+     * Cross-session folding store (T-388, S-066 FR-8): `null` — folding
+     * stays in memory (direct calls/tests). The route passes the app-private
+     * `andromacs-folding.el` store.
+     */
+    foldingStore: EditorFoldingStore? = null,
 ) {
+    // T-388 (S-066 FR-8): the app-private `andromacs-folding.el` store of
+    // the process; one instance for every buffer of the session.
+    val appContext = LocalContext.current
+    val foldingStore = remember { FileEditorFoldingStore(appContext) }
     val viewModel: EditorViewModel = viewModel(
         key = "editor:$relativePath",
         factory = EditorViewModel.factory(
@@ -325,6 +336,7 @@ fun EditorRoute(
             initialFocus = initialFocus,
             bufferRegistry = bufferRegistry,
             killRing = killRing,
+            foldingStore = foldingStore,
         ),
     )
     // S-050 FR-5: the Emacs export flow is the same ViewModel/dialogs as the
@@ -359,6 +371,9 @@ fun EditorRoute(
     val narrowing by viewModel.narrowingState.collectAsState()
     val windowState by viewModel.windowState.collectAsState()
     val selectionRequest by viewModel.selectionRequest.collectAsState()
+    // T-388: folding changes only the visible projection (never the buffer) —
+    // the sync effect below re-reads the ranges when this version moves.
+    val foldingVersion by viewModel.foldingVersion.collectAsState()
     // S-044 FR-R1 (T-256): сессия query-replace живёт в VM (переживает
     // поворот); экран рисует диалог ввода/панель подтверждения и подсветку.
     val replaceSession by viewModel.replaceState.collectAsState()
@@ -544,6 +559,14 @@ fun EditorRoute(
             onExport = exportViewModel?.let { vm -> { vm.start() } },
             knownDirty = dirty,
             todoKeywords = todoKeywords,
+            // T-388 (S-066 FR-3): folding commands and Tab routing.
+            foldingVersion = foldingVersion,
+            onOrgCycle = viewModel::orgCycle,
+            onOrgGlobalCycle = viewModel::orgGlobalCycle,
+            onOrgShowSubAll = viewModel::orgShowSubAll,
+            onOrgHideSubAll = viewModel::orgHideSubAll,
+            onIsHeadlineLine = viewModel::isHeadlineLine,
+            onTableTab = viewModel::onTableTab,
             onOpenDrawer = onOpenDrawer,
             findPanelOpen = findPanelOpen,
             onOpenFindPanel = onOpenFindPanel,
@@ -836,6 +859,23 @@ fun EditorScreen(
     truncateLinesEnabled: Boolean = false,
     /** M-x `toggle-truncate-lines` (S-048 FR-1b, T-279). */
     onToggleTruncateLines: () -> Unit = {},
+    /**
+     * T-388 (S-066 FR-3): version of the folding projection — moves only
+     * when the visible ranges changed; the sync effect re-reads them.
+     */
+    foldingVersion: Long = 0L,
+    /** Tab/M-x `org-cycle` at the absolute point. */
+    onOrgCycle: (Int) -> Unit = {},
+    /** Shift+Tab/M-x global cycle (hide everything ↔ show everything). */
+    onOrgGlobalCycle: () -> Unit = {},
+    /** M-x `org-show-suball`. */
+    onOrgShowSubAll: () -> Unit = {},
+    /** M-x `outline-hide-suball`. */
+    onOrgHideSubAll: () -> Unit = {},
+    /** `true` when the point sits on an Org headline (Tab routing). */
+    onIsHeadlineLine: (Int) -> Boolean = { false },
+    /** Table Tab action (S-033 FR-B1); consumed before the Org routing. */
+    onTableTab: (Int) -> Boolean = { false },
     onSave: () -> Unit = {},
     onResolveConflict: (ConflictResolution) -> Unit = {},
     onSaveCopy: () -> Unit = {},
@@ -1049,6 +1089,14 @@ fun EditorScreen(
                     blockCursorEnabled = blockCursorEnabled,
                     truncateLinesEnabled = truncateLinesEnabled,
                     onToggleTruncateLines = onToggleTruncateLines,
+                    // T-388 (S-066 FR-3): folding commands and Tab routing.
+                    foldingVersion = foldingVersion,
+                    onOrgCycle = onOrgCycle,
+                    onOrgGlobalCycle = onOrgGlobalCycle,
+                    onOrgShowSubAll = onOrgShowSubAll,
+                    onOrgHideSubAll = onOrgHideSubAll,
+                    onIsHeadlineLine = onIsHeadlineLine,
+                    onTableTab = onTableTab,
                     onSave = onSave,
                     onUndo = onUndo,
                     onRedo = onRedo,
@@ -1243,6 +1291,20 @@ private fun EditorContent(
     truncateLinesEnabled: Boolean = false,
     /** M-x `toggle-truncate-lines` (S-048 FR-1b, T-279). */
     onToggleTruncateLines: () -> Unit = {},
+    /** T-388 (S-066 FR-3): folding projection version — see [EditorScreen]. */
+    foldingVersion: Long = 0L,
+    /** Tab/M-x `org-cycle` at the absolute point. */
+    onOrgCycle: (Int) -> Unit = {},
+    /** Shift+Tab/M-x global cycle. */
+    onOrgGlobalCycle: () -> Unit = {},
+    /** M-x `org-show-suball`. */
+    onOrgShowSubAll: () -> Unit = {},
+    /** M-x `outline-hide-suball`. */
+    onOrgHideSubAll: () -> Unit = {},
+    /** `true` when the point sits on an Org headline (Tab routing). */
+    onIsHeadlineLine: (Int) -> Boolean = { false },
+    /** Table Tab action (S-033 FR-B1); consumed before the Org routing. */
+    onTableTab: (Int) -> Boolean = { false },
     onSave: () -> Unit = {},
     onUndo: () -> Unit = {},
     onRedo: () -> Unit = {},
@@ -2201,6 +2263,67 @@ private fun EditorContent(
     }
 
     /**
+     * T-388 (S-066 FR-3/FR-14): команды видимости редактора — `org-cycle`,
+     * глобальный цикл, show/hide suball. Обязательный порядок перед сменой
+     * видимости: завершить composing, выйти из MC, только потом менять
+     * проекцию (скрытых активных MC-целей не остаётся). Обычные биндинги
+     * Tab сохраняются: таблица выравнивается как раньше, строка вне
+     * заголовка получает таб; в mc-режиме Tab остаётся обычным вводом
+     * (fan-out), как до появления биндинга.
+     */
+    fun runOrgVisibilityCommand(id: String): Boolean {
+        when (id) {
+            MxCommands.ORG_CYCLE,
+            MxCommands.ORG_GLOBAL_CYCLE,
+            MxCommands.ORG_SHOW_SUBALL,
+            MxCommands.OUTLINE_HIDE_SUBALL,
+            -> Unit
+
+            else -> return false
+        }
+        field.finishComposition()
+        when (id) {
+            MxCommands.ORG_CYCLE -> {
+                if (mcActiveNow()) {
+                    // MC: an ordinary input character, exactly the pre-binding
+                    // behaviour — the session fans it out at every cursor.
+                    val sel = field.selection
+                    field.state.edit { replace(sel.min, sel.max, "\t") }
+                    field.sync()
+                    return true
+                }
+                val point = absoluteCursorOffset()
+                if (onTableTab(point)) return true
+                if (!onIsHeadlineLine(point)) {
+                    // Outside a headline the tab is ordinary input: the field
+                    // classifies it like an IME commit.
+                    val sel = field.selection
+                    field.state.edit { replace(sel.min, sel.max, "\t") }
+                    field.sync()
+                    return true
+                }
+                onOrgCycle(point)
+            }
+
+            MxCommands.ORG_GLOBAL_CYCLE -> {
+                if (mcActiveNow()) mc?.toggleMode()
+                onOrgGlobalCycle()
+            }
+
+            MxCommands.ORG_SHOW_SUBALL -> {
+                if (mcActiveNow()) mc?.toggleMode()
+                onOrgShowSubAll()
+            }
+
+            MxCommands.OUTLINE_HIDE_SUBALL -> {
+                if (mcActiveNow()) mc?.toggleMode()
+                onOrgHideSubAll()
+            }
+        }
+        return true
+    }
+
+    /**
      * Диспетчер M-x редактора (S-038 FR-E3/E4, T-235): FILE-команды буфера
      * выполняются сразу, строчные применяются к заголовку под курсором
      * (pending-режима «тапни строку» нет — FR-E6). Правки идут через VM одним
@@ -2260,13 +2383,17 @@ private fun EditorContent(
             MxCommands.ORG_CLOCKTABLE -> onClocktable?.invoke()
             // FR-E4: нет сужения → no-op в VM, команда видна.
             MxCommands.WIDEN -> onShowWholeFile()
-            // S-066 cutover: explicit temporary refusal, never a hidden write or
-            // a fallback to another file UI. T-385+ replace this with projection.
+            // T-388 (S-066 FR-3): cycle/global cycle/show/hide работают
+            // как visibility проекции; буфер, dirty и undo не меняются.
             MxCommands.ORG_CYCLE,
-            MxCommands.ORG_MATCH_SPARSE_TREE,
-            MxCommands.ORG_QUERY,
+            MxCommands.ORG_GLOBAL_CYCLE,
             MxCommands.ORG_SHOW_SUBALL,
             MxCommands.OUTLINE_HIDE_SUBALL,
+            -> runOrgVisibilityCommand(command.id)
+            // S-066 cutover: явный временный отказ оставшимся командам
+            // (sparse — следующий круг T-388), без file-backed fallback.
+            MxCommands.ORG_MATCH_SPARSE_TREE,
+            MxCommands.ORG_QUERY,
             -> mxMessageRes = R.string.editor_mx_not_ready
             // S-048 FR-1b (T-279): режим обрезки длинных строк — флип
             // настройки (запись в DataStore делает AppRoot); текст не меняется.
@@ -2476,6 +2603,7 @@ private fun EditorContent(
         windowState,
         narrowing,
         selectionRequest,
+        foldingVersion,
         lineHeightPx,
         fieldComposing,
     ) {
@@ -3097,6 +3225,13 @@ private fun EditorContent(
             // top bar и M-x save-buffer (взаимозаменяемы). В mc — run-once
             // (S-064 FR-7): режим переживает сохранение.
             MxCommands.SAVE_BUFFER -> onSave()
+            // T-388 (S-066 FR-3): Tab/Shift+Tab из keymap — тот же путь,
+            // что M-x (единый порядок composing→MC→visibility).
+            MxCommands.ORG_CYCLE,
+            MxCommands.ORG_GLOBAL_CYCLE,
+            MxCommands.ORG_SHOW_SUBALL,
+            MxCommands.OUTLINE_HIDE_SUBALL,
+            -> runOrgVisibilityCommand(name)
             else -> return false
         }
         AppLog.event(

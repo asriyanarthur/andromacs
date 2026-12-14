@@ -24,14 +24,15 @@ class MxCommandsTest {
         // S-062 (T-355/T-356): +org-agenda-schedule/deadline/open (39 → 42).
         // S-064 (T-363/T-364): +8 multiple-cursors (42 → 50).
         // S-065 (T-368): +4 occur-edit (50 → 54).
-        assertEquals(54, MxCommands.REGISTRY.size)
+        // T-388 (S-066 FR-3): +org-global-cycle (54 → 55).
+        assertEquals(55, MxCommands.REGISTRY.size)
         assertEquals(
             MxCommands.REGISTRY.size,
             MxCommands.REGISTRY.map { command -> command.id }.distinct().size,
         )
         assertTrue(MxCommands.REGISTRY.all { command -> command.modes.isNotEmpty() })
         // S-066: Outline mode removed; its five visibility/query commands join Editor.
-        assertEquals(46, MxCommands.forMode(MxMode.EDITOR).size)
+        assertEquals(47, MxCommands.forMode(MxMode.EDITOR).size)
         // S-058 FR-5 (T-312): +isearch-forward в палитре повестки (7 → 8).
         // S-062 (T-356): +org-agenda-open (RET, всегда) (8 → 9).
         assertEquals(9, MxCommands.forAgenda(true, true, true, true, true, true).size)
@@ -55,7 +56,7 @@ class MxCommandsTest {
     }
 
     @Test
-    fun `the editor registry has forty-six commands, all ids unique`() {
+    fun `the editor registry has forty-seven commands, all ids unique`() {
         // T-096: org-export joined the FILE group (16 → 17).
         // T-236: org-id-get-create joined the HEADING group (17 → 18).
         // T-240 (S-041 FR-M1): occur/list-buffers/switch-to-buffer/kill-buffer
@@ -70,9 +71,9 @@ class MxCommandsTest {
         // EDITOR_FILE to the FILE group (27 → 29) — вход из outline.
         // T-281 (S-048 ред.): toggle-truncate-lines moved from EDITOR_FILE to
         // the FILE group (29 → 30) — режим нужен и в outline.
-        assertEquals(46, MxCommands.forEditor().size)
+        assertEquals(47, MxCommands.forEditor().size)
         assertEquals(9, MxCommands.forEditor().filter { it.kind == MxCommand.Kind.HEADING }.size)
-        assertEquals(37, MxCommands.forEditor().filter { it.kind == MxCommand.Kind.FILE }.size)
+        assertEquals(38, MxCommands.forEditor().filter { it.kind == MxCommand.Kind.FILE }.size)
         assertEquals(
             MxCommands.forEditor().size,
             MxCommands.forEditor().map { command -> command.id }.distinct().size,
@@ -152,7 +153,7 @@ class MxCommandsTest {
             command.id != MxCommands.ORG_AGENDA_LIST && command.id != MxCommands.ORG_CAPTURE
         }
 
-        assertEquals(44, withoutNavigation.size)
+        assertEquals(45, withoutNavigation.size)
         assertTrue(MxCommands.filter(withoutNavigation, "повестка").isEmpty())
         assertEquals(
             listOf(MxCommands.ORG_CAPTURE),
@@ -500,7 +501,8 @@ class MxCommandsTest {
         // S-050: forEditor=29 (editor-паритет), ALL/forAgenda не изменились.
         // S-059 (T-314): forEditor=33 (+mark/kill-ring, только EDITOR).
         // S-064 (T-363/T-364): forEditor=41 (+multiple-cursors, только EDITOR).
-        assertEquals(46, MxCommands.forEditor().size)
+        // T-388 (S-066 FR-3): +org-global-cycle (46 → 47).
+        assertEquals(47, MxCommands.forEditor().size)
         assertEquals(6, MxCommands.forAgenda(true, true, true).size)
         assertEquals(4, MxCommands.QUICK_OCCUR.size)
         // Буферное ядро + глобальные команды forOccur — подмножество ALL;
@@ -559,7 +561,7 @@ class MxCommandsTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `forEditor is the forty-six S-066 commands in stable order`() {
+    fun `forEditor is the forty-seven S-066 commands in stable order`() {
         val commands = MxCommands.forEditor()
 
         // Ред. M54 (T-240): +occur/list-buffers/switch-to-buffer/kill-buffer;
@@ -601,6 +603,7 @@ class MxCommandsTest {
                 MxCommands.ORG_CLOCK_OUT,
                 MxCommands.ORG_CLOCKTABLE,
                 MxCommands.ORG_EXPORT,
+                MxCommands.ORG_GLOBAL_CYCLE,
                 MxCommands.ORG_MATCH_SPARSE_TREE,
                 MxCommands.ORG_QUERY,
                 MxCommands.ORG_SHOW_SUBALL,
@@ -623,8 +626,9 @@ class MxCommandsTest {
             ),
             commands.map { it.id },
         )
-        // S-059 (T-314): +4 mark/kill-ring (29 → 33); S-064: +8 mc (33 → 41).
-        assertEquals(46, commands.size)
+        // S-059 (T-314): +4 mark/kill-ring (29 → 33); S-064: +8 mc (33 → 41);
+        // T-388 (S-066 FR-3): +org-global-cycle (46 → 47).
+        assertEquals(47, commands.size)
         // Строчные — из реестра outline (те же объекты), файловые editor-only
         // и widen — kind FILE.
         assertEquals(
@@ -642,8 +646,8 @@ class MxCommandsTest {
         // org-time-stamp — editor-only запись EDITOR_FILE (S-043 FR-12).
         // S-059: kill-ring-save вставился в FILE-группу (сдвиг индексов на 1);
         // S-064: +8 mc-записей перед occur (сдвиг ещё на 8).
-        assertEquals(MxCommands.ORG_TIME_STAMP, commands[30].id)
-        assertTrue(commands[30] in editorOnlyCommands())
+        assertEquals(MxCommands.ORG_TIME_STAMP, commands[31].id)
+        assertTrue(commands[31] in editorOnlyCommands())
         // org-clocktable — общая запись реестра (S-045 FR-C2.1).
         assertEquals(MxCommands.byId(MxCommands.ORG_CLOCKTABLE), commands[25])
     }
@@ -707,8 +711,9 @@ class MxCommandsTest {
         )
         assertTrue(MxCommands.forSearch().none { it.id in forbidden })
         assertTrue(MxCommands.forVersion().none { it.id in forbidden })
-        // S-066: единая файловая палитра включает пять structural/query команд.
-        assertEquals(46, MxCommands.forEditor().size)
+        // S-066: единая файловая палитра включает structural/query команды
+        // (T-388: +org-global-cycle — шесть).
+        assertEquals(47, MxCommands.forEditor().size)
         // S-065 (T-368): *Occur* + квартет occur-edit (10 → 14).
         assertEquals(14, MxCommands.forOccur().size)
         assertEquals(10, MxCommands.forClocktable().size)
@@ -1012,6 +1017,8 @@ class MxCommandsTest {
         MxCommands.MC_MARK_PREVIOUS_LINES,
         // S-066 cutover: explicit no-write temporary refusal in EditorScreen.
         MxCommands.ORG_CYCLE,
+        // T-388 (S-066 FR-3): visibility commands of the editor.
+        MxCommands.ORG_GLOBAL_CYCLE,
         MxCommands.ORG_MATCH_SPARSE_TREE,
         MxCommands.ORG_QUERY,
         MxCommands.ORG_SHOW_SUBALL,
