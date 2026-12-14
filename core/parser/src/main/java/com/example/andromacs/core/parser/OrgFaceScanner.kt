@@ -259,7 +259,9 @@ object OrgFaceScanner {
             return LineScan(spans, DrawerState.closed)
         }
 
-        if (!inline) return LineScan(emptyList(), DrawerState.closed)
+        // No marker of inline markup: the line is not even copied (T-395: the
+        // scan runs inside the layout of the field).
+        if (!inline || !mayHoldInlineMarkup(line)) return LineScan(emptyList(), DrawerState.closed)
         return LineScan(shift(scanInline(line.toString()), 0), DrawerState.closed)
     }
 
@@ -402,8 +404,9 @@ object OrgFaceScanner {
      * and the three passes of [scanInline] are skipped for it (T-395: the
      * scan runs on the UI thread, and most lines are plain).
      */
-    private fun mayHoldInlineMarkup(text: String): Boolean {
-        for (index in text.indices) {
+    private fun mayHoldInlineMarkup(text: CharSequence): Boolean {
+        val length = text.length
+        for (index in 0 until length) {
             when (text[index]) {
                 '[', '<', '*', '/', '_', '+', '~', '=', 'h', 'H' -> return true
             }
@@ -604,6 +607,11 @@ object OrgFaceScanner {
         // linear). An emphasis found here lies behind the scan and can
         // never cover it.
         val reserved = spans.sortedBy { it.start }
+        // Every position that may close an emphasis, per marker, found in one
+        // pass: a marker left open then costs a search among the candidates,
+        // not a walk over the next 2,000 characters (NFR-2: a line of
+        // unclosed markers stays linear — T-395, review round 2, n-1).
+        val closes = closeCandidates(text)
         var cursor = 0
         var index = 0
         while (index < text.length) {
@@ -615,7 +623,7 @@ object OrgFaceScanner {
             }
             val face = emphasisFace(text[index])
             if (face != null && isOpenBoundary(text, index)) {
-                val close = findClosingMarker(text, index, reserved, cursor)
+                val close = findClosingMarker(text, index, reserved, cursor, closes)
                 if (close > 0) {
                     spans += OrgFaceSpan(index + 1, close, face)
                     index = close + 1
@@ -649,6 +657,36 @@ object OrgFaceScanner {
         return char.isWhitespace() || char in POST_BOUNDARY
     }
 
+    private const val MARKERS = "*/_+~="
+
+    /** No candidate to close anything: for a text without a single one. */
+    private val NO_CLOSES: Array<MutableList<Int>?> = arrayOfNulls(MARKERS.length)
+
+    private fun markerOrdinal(marker: Char): Int = MARKERS.indexOf(marker)
+
+    /**
+     * For every emphasis marker, the positions of the text that may close an
+     * emphasis opened before them — the marker itself, not after whitespace
+     * or the same marker, on a closing boundary — in text order, and only up
+     * to the first line break. One pass over the text.
+     */
+    private fun closeCandidates(text: String): Array<MutableList<Int>?> {
+        var closes: Array<MutableList<Int>?>? = null
+        for (index in 1 until text.length) {
+            val marker = text[index]
+            if (marker == '\n') break
+            val ordinal = markerOrdinal(marker)
+            if (ordinal < 0) continue
+            val before = text[index - 1]
+            if (before.isWhitespace() || before == marker) continue
+            if (!isCloseBoundary(text, index)) continue
+            if (closes == null) closes = arrayOfNulls(MARKERS.length)
+            val list = closes[ordinal] ?: ArrayList<Int>(4).also { closes[ordinal] = it }
+            list += index
+        }
+        return closes ?: NO_CLOSES
+    }
+
     /**
      * Index of the marker closing an emphasis opened at [open], or `-1`.
      *
@@ -658,32 +696,38 @@ object OrgFaceScanner {
      *
      * [reserved] holds the links and timestamps in text order; [cursor] is
      * the index of the first one that ends after [open] — the only one an
-     * emphasis opened here could cross.
+     * emphasis opened here could cross. [closes] are the positions that may
+     * close an emphasis ([closeCandidates]): the first one after the body's
+     * first character that neither crosses a link nor lies beyond the limit
+     * closes it.
      */
     private fun findClosingMarker(
         text: String,
         open: Int,
         reserved: List<OrgFaceSpan>,
         cursor: Int,
+        closes: Array<MutableList<Int>?>,
     ): Int {
         val marker = text[open]
         val bodyStart = open + 1
         if (bodyStart >= text.length) return -1
         if (text[bodyStart].isWhitespace() || text[bodyStart] == marker) return -1
 
+        val candidates = closes[markerOrdinal(marker)] ?: return -1
         val limit = minOf(text.length, open + MAX_EMPHASIS_BODY)
-        var index = bodyStart + 1
         val crossing = reserved.getOrNull(cursor)?.takeIf { it.start < open + MAX_EMPHASIS_BODY }
-        while (index < limit) {
-            val char = text[index]
-            if (char == '\n') return -1
-            if (char == marker && !text[index - 1].isWhitespace() && text[index - 1] != marker) {
-                val crosses = crossing != null && crossing.start < index + 1 && open < crossing.end
-                if (isCloseBoundary(text, index) && !crosses) {
-                    return index
-                }
-            }
-            index++
+        // Binary search: the first candidate after the body's first character.
+        var low = 0
+        var high = candidates.size
+        while (low < high) {
+            val middle = (low + high) / 2
+            if (candidates[middle] <= bodyStart) low = middle + 1 else high = middle
+        }
+        for (position in low until candidates.size) {
+            val index = candidates[position]
+            if (index >= limit) break
+            val crosses = crossing != null && crossing.start < index + 1 && open < crossing.end
+            if (!crosses) return index
         }
         return -1
     }

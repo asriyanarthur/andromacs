@@ -2,6 +2,7 @@ package com.example.andromacs.feature.editor
 
 import com.example.andromacs.core.logging.EventLog
 import com.example.andromacs.core.logging.LogRecord
+import com.example.andromacs.core.parser.OrgFace
 import com.example.andromacs.core.parser.OrgFaceScanner
 import com.example.andromacs.core.parser.TodoKeywordSet
 import androidx.compose.runtime.mutableStateOf
@@ -407,46 +408,73 @@ class EditorHighlightBandTest {
         assertTrue(BandFaceScanner(IntRange.EMPTY, keywords).spans(text).isEmpty())
     }
 
+    /** An entry of nine lines, every class of a line that cuts a part of it off (planning, bullet, drawer). */
+    private fun entry(index: Int): List<String> = listOf(
+        "* TODO Задача %04d :tag: [[id:x][ссылка]]".format(index),
+        "SCHEDULED: <2026-12-01 Mon 09:00>",
+        ":PROPERTIES:",
+        ":ID: band-%04d".format(index),
+        ":END:",
+        "- пункт списка с *жирным* и /курсивом/",
+        "1) нумерованный пункт =verbatim= и ~код~",
+        "Строка текста со ссылкой https://a.co/x и <2026-12-02 Tue>, за которой идёт ещё текст — " +
+            "до длины, на которой копия каждой строки над полосой видна по числу чтений буфера.",
+        "",
+    )
+
     @Test
     fun `the scanner reads the field text as it is, without strings`() {
         // The field buffer gives a `CharSequence`, not a string (review m-3: no
-        // copy of the window): the lines above the band are views of it.
-        val lines = List(120) {
-            when (it % 4) {
-                0 -> "#+BEGIN_SRC"
-                1 -> "code $it"
-                2 -> "#+END_SRC"
-                else -> "* TODO Задача $it :tag:"
-            }
-        } + "the end"
+        // copy of the window): the lines above the band are views of it, and
+        // the buffer is never asked for a copy of a part of itself.
+        val lines = (0 until 15).flatMap(::entry) + "the end"
         val text = lines.joinToString("\n")
-        var copied = 0
         val buffer = object : CharSequence {
             private val chars = text.toCharArray()
             override val length: Int get() = chars.size
             override fun get(index: Int): Char = chars[index]
-            override fun subSequence(startIndex: Int, endIndex: Int): CharSequence {
-                copied += endIndex - startIndex
-                return String(chars, startIndex, endIndex - startIndex)
-            }
+            override fun subSequence(startIndex: Int, endIndex: Int): CharSequence = throw UnsupportedOperationException("a copy")
         }
         val keywords = TodoKeywordSet.DEFAULT
-        for (band in listOf(0..2, 5..61, 100..120, 119..200)) {
+        // Inside the band every class of a line is cut and scanned: the parts cut off
+        // go through the view of the line (`subSequence`), and the result is the
+        // block scan's.
+        for (band in listOf(0..2, 5..61, 8..30, 100..120, 119..200, 6..14, 13..27)) {
             assertEquals("band $band", blockFiltered(lines, band, keywords), BandFaceScanner(band, keywords).spans(buffer))
         }
-        // A band past the end of the text paints what there is.
-        assertEquals(blockFiltered(lines, 118..400, keywords), BandFaceScanner(118..400, keywords).spans(buffer))
+        assertTrue(blockFiltered(lines, 6..14, keywords).let { spans -> spans.any { it.face == OrgFace.BOLD } && spans.any { it.face == OrgFace.LINK } && spans.any { it.face == OrgFace.TIMESTAMP } })
+    }
 
-        // The lines above the band are not copied: with the band at the very
-        // end of the text nothing is copied at all.
-        copied = 0
-        BandFaceScanner(119..200, keywords).spans(buffer)
-        assertEquals(0, copied)
-        // A band in the middle copies its own lines only, not the 100 lines above it.
-        copied = 0
-        BandFaceScanner(100..120, keywords).spans(buffer)
-        assertTrue("$copied characters copied", copied <= 21 * 24)
-        assertTrue(text.length > 1_500)
+    @Test
+    fun `the lines above the band are looked at, not read`() {
+        // Review round 2, n-2: the counter of copied characters was always zero
+        // (a view reads the buffer character by character). What is guarded is
+        // how much of a line above the band is read at all: a few characters
+        // for its state — never the whole line, as a copy or a scan would.
+        val lines = (0 until 15).flatMap(::entry) + "the end"
+        val text = lines.joinToString("\n")
+        var reads = 0
+        val buffer = object : CharSequence {
+            private val chars = text.toCharArray()
+            override val length: Int get() = chars.size
+            override fun get(index: Int): Char {
+                reads++
+                return chars[index]
+            }
+
+            override fun subSequence(startIndex: Int, endIndex: Int): CharSequence = throw UnsupportedOperationException("a copy")
+        }
+        val keywords = TodoKeywordSet.DEFAULT
+        val band = (lines.size - 2)..(lines.size + 40)
+        assertEquals(blockFiltered(lines, band, keywords), BandFaceScanner(band, keywords).spans(buffer))
+        val above = band.first
+        val bandStart = lines.take(above).sumOf { it.length + 1 }
+        // Cutting the text into lines reads every character once (3,800 reads here);
+        // the state of a line above costs about a dozen characters (some 1,700 for
+        // 134 lines): 1.4 reads per character above the band. A copy of every line
+        // above reads them all once more and spares the state pass the buffer:
+        // twice per character. A scan inside them: several times more.
+        assertTrue("$reads reads for $bandStart characters above the band ($above lines)", reads <= bandStart * 165 / 100)
     }
 
     @Test

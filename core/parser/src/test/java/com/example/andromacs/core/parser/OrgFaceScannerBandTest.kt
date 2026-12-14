@@ -260,10 +260,69 @@ class OrgFaceScannerBandTest {
             repeat(20) { block() }
             return (System.nanoTime() - started) / 20 / 1_000_000.0
         }
-        // The plain lines of a band the size of the dense one: a fraction of its price.
+        // The plain lines of a band the size of the dense one: a fraction of its price —
+        // and several times cheaper than the same lines once each holds a marker (the
+        // marker sends the line through all three passes). Measured against each other,
+        // so that a loaded machine does not decide the outcome (review round 2, n-4).
         val plainBand = List(160) { "line %04d filler %s".format(it, "x".repeat(9_970)) }
         val plainMs = millis { OrgFaceScanner.scanBand(plainBand, 20, 180) }
         assertTrue(plainMs < 40, "band of plain long lines: $plainMs ms")
+        val markedBand = List(160) { "line %04d filler %s h".format(it, "x".repeat(9_968)) }
+        val markedMs = millis { OrgFaceScanner.scanBand(markedBand, 20, 180) }
+        assertTrue(plainMs * 2.5 < markedMs, "plain $plainMs ms against marked $markedMs ms")
+    }
+
+    @Test
+    fun `a line of unclosed emphasis markers stays linear`() {
+        // Review round 2, n-1: every marker left open used to look up to 2,000
+        // characters ahead — markers × 2,000 steps per line, on the UI thread.
+        val line = "*a ".repeat(OrgFaceScanner.MAX_INLINE_LINE / 3) + "*"
+        assertEquals(OrgFaceScanner.MAX_INLINE_LINE, line.length)
+        assertEquals(emptyList<OrgFaceSpan>(), OrgFaceScanner.scanBlock(listOf(line)))
+        // The same with every marker.
+        for (marker in "*/_+~=") {
+            val unclosed = "$marker a ".repeat(OrgFaceScanner.MAX_INLINE_LINE / 4)
+            assertEquals(emptyList<OrgFaceSpan>(), OrgFaceScanner.scanInline(unclosed.trim()), "$marker")
+        }
+
+        fun millis(block: () -> Unit): Double {
+            repeat(5) { block() }
+            val started = System.nanoTime()
+            repeat(20) { block() }
+            return (System.nanoTime() - started) / 20 / 1_000_000.0
+        }
+        val oneLine = millis { OrgFaceScanner.scanBlock(listOf(line)) }
+        assertTrue(oneLine < 20, "one line of unclosed markers: $oneLine ms")
+        val band = millis { OrgFaceScanner.scanBand(List(160) { line }, 20, 180) }
+        assertTrue(band < 80, "band of unclosed markers: $band ms")
+    }
+
+    @Test
+    fun `emphasis closes on the first candidate that crosses nothing`() {
+        // The candidates of a line are collected once (n-1); the rules did not change.
+        fun bold(text: String) = OrgFaceScanner.scanInline(text).filter { it.face == OrgFace.BOLD }
+        fun italic(text: String) = OrgFaceScanner.scanInline(text).filter { it.face == OrgFace.ITALIC }
+
+        // The first star is closed by the last one: the star after a space is no close.
+        assertEquals(listOf(OrgFaceSpan(1, 5, OrgFace.BOLD)), bold("*a *b*"))
+        // A star left open does not stop the emphasis after it.
+        assertEquals(listOf(OrgFaceSpan(7, 13, OrgFace.ITALIC)), italic("*open /italic/ still"))
+        // A marker on a line of its own kind: `**` is not a close of `*`...
+        assertTrue(bold("**").isEmpty())
+        // ...and closes only on a boundary.
+        assertTrue(bold("*a*b").isEmpty())
+        assertEquals(listOf(OrgFaceSpan(1, 2, OrgFace.BOLD)), bold("*a*, b"))
+        // A link wins over an emphasis that would cross it.
+        assertTrue(bold("*a <https://x.co> b*").isEmpty())
+        assertEquals(listOf(OrgFaceSpan(1, 3, OrgFace.BOLD)), bold("*ab* <https://x.co>"))
+        // Beyond the body limit there is no close; right inside it there is.
+        val limit = OrgFaceScanner.MAX_EMPHASIS_BODY
+        assertTrue(bold("*a" + "b".repeat(limit) + "*").isEmpty())
+        assertTrue(bold("*a" + "b".repeat(limit - 2) + "*").isEmpty())
+        val near = "*a" + "b".repeat(limit - 3) + "*"
+        assertEquals(listOf(OrgFaceSpan(1, near.length - 1, OrgFace.BOLD)), bold(near))
+        // Nothing after a line break is a candidate.
+        assertTrue(bold("*a\nb*").isEmpty())
     }
 
     @Test
