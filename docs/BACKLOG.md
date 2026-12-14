@@ -32,6 +32,11 @@
 |---|---|---|---|
 | [T-396](tasks/T-396-ci-gate-process-mechanization.md) | CI — второй независимый гейт (concurrency, cargo-кэш, docs-lint в check.sh); commit-msg: Conventional Commits + task-guard (`No-Task:`); ветки `task/T-xxx` для M/L; `task-close.sh`; START-HERE; minor после PASS — дефолт без круга | ADR-0028 | in-progress |
 
+> **T-397 закрыта 2026-12-14** (решение владельца «лицензию берём
+> предложенную»): лицензия проекта — **GPL-3.0-or-later**, `LICENSE` —
+> канонический GPLv3, ADR-0029/DECISIONS/README/CHANGELOG обновлены;
+> [T-397](tasks/T-397-license-gpl3-or-later.md).
+
 > **P-012/S-066 `accepted` 2026-12-12:** [editor-only без Outline](proposals/P-012-unified-file-buffer.md).
 > Один редактируемый Org-буфер; folding, narrowing и структурные команды — прямо
 > в редакторе. **Outline удаляется первым implementation-этапом, без fallback;

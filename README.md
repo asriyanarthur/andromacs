@@ -112,7 +112,11 @@ test-fixtures/org/   — golden-файлы .org для тестов
 
 ## Лицензия
 
-[Apache License 2.0](LICENSE).
+**GPL-3.0-or-later** ([LICENSE](LICENSE)); решение и обоснование —
+[ADR-0029](docs/adr/0029-license-gpl3-or-later.md). Приложение
+распространяется вместе с GNU Emacs (GPL-3.0-or-later); сторонние
+компоненты сохраняют свои лицензии (Roboto Mono — Apache-2.0,
+[`third_party/RobotoMono-LICENSE.txt`](third_party/RobotoMono-LICENSE.txt)).
 
 ## Сторонние компоненты
 
