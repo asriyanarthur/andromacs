@@ -3,7 +3,9 @@
 # Task-close helper (T-396, ADR-0028): mechanizes the SAFE part of the
 # document contour required by docs/15 (p.7 / R-HANDOFF / R-DEPLOY):
 #
-#   1. update the status cell of a task row in docs/BACKLOG.md;
+#   1. update the status cell of a task row in docs/BACKLOG.md
+#      (for done: REMOVE the row — done rows are forbidden in tables,
+#      docs/15 p.7a; archiving the task is a manual narrative step);
 #   2. check the STATE.md 80-line budget before you edit it manually;
 #   3. with --apk <path>: print a ready-to-paste row for
 #      docs/history/deployments.md (date, HEAD, size, sha256 first 16 chars);
@@ -15,6 +17,8 @@
 # Usage:
 #   scripts/task-close.sh <T-XXX> <new-status> [--apk <path>]
 #   statuses: todo | in-progress | blocked | done
+#   done = the BACKLOG row is removed; the task file is the full report,
+#   and the closed task is mentioned in BACKLOG/archive narrative manually.
 #
 # The script fails closed on unknown inputs; no bypass needed.
 
@@ -56,10 +60,13 @@ if ! ls "docs/tasks/${TASK_ID}"-*.md >/dev/null 2>&1; then
     exit 1
 fi
 
-# --- 2. Update the BACKLOG status cell ---------------------------------------
+# --- 2. Update the BACKLOG row ------------------------------------------------
+# Anchor on the table-link form "[T-396]": a bare ID would also match as a
+# substring of another ID or a mention in prose/description cells.
 BACKLOG="docs/BACKLOG.md"
-ROW_COUNT="$(awk -F'|' -v id="$TASK_ID" '
-    /^\|/ && $0 ~ id {
+ANCHOR="[$TASK_ID]"
+ROW_COUNT="$(awk -F'|' -v id="$ANCHOR" '
+    /^\|/ && index($0, id) > 0 {
         s=$(NF-1); gsub(/^[ \t]+|[ \t]+$/, "", s);
         if (s ~ /^(todo|in-progress|blocked|done)/) n++
     } END { print n + 0 }' "$BACKLOG")"
@@ -73,15 +80,29 @@ if [ "$ROW_COUNT" -gt 1 ]; then
 fi
 
 TMP="$(mktemp)"
-awk -F'|' -v id="$TASK_ID" -v st="$NEW_STATUS" '{
-    if ($0 ~ /^\|/ && $0 ~ id) {
-        s=$(NF-1); gsub(/^[ \t]+|[ \t]+$/, "", s);
-        if (s ~ /^(todo|in-progress|blocked|done)/) $(NF-1)=" " st " ";
-    }
-    print
-}' OFS='|' "$BACKLOG" > "$TMP"
-mv "$TMP" "$BACKLOG"
-echo "[ OK ] BACKLOG: $TASK_ID -> $NEW_STATUS"
+if [ "$NEW_STATUS" = "done" ]; then
+    # docs-lint forbids done rows in BACKLOG tables (docs/15 p.7a, T-296):
+    # remove the row; the closed task goes to the milestone archive or the
+    # narrative — the task file remains the only full report.
+    awk -F'|' -v id="$ANCHOR" '
+        /^\|/ && index($0, id) > 0 {
+            s=$(NF-1); gsub(/^[ \t]+|[ \t]+$/, "", s);
+            if (s ~ /^(todo|in-progress|blocked|done)/) next;
+        }
+        { print }' "$BACKLOG" > "$TMP"
+    mv "$TMP" "$BACKLOG"
+    echo "[ OK ] BACKLOG: row $TASK_ID removed (done rows are forbidden in tables; archive per docs/15 p.7a)"
+else
+    awk -F'|' -v id="$ANCHOR" -v st="$NEW_STATUS" '{
+        if ($0 ~ /^\|/ && index($0, id) > 0) {
+            s=$(NF-1); gsub(/^[ \t]+|[ \t]+$/, "", s);
+            if (s ~ /^(todo|in-progress|blocked|done)/) $(NF-1)=" " st " ";
+        }
+        print
+    }' OFS='|' "$BACKLOG" > "$TMP"
+    mv "$TMP" "$BACKLOG"
+    echo "[ OK ] BACKLOG: $TASK_ID -> $NEW_STATUS"
+fi
 
 # --- 3. STATE.md budget check -------------------------------------------------
 STATE_LINES="$(wc -l < docs/STATE.md | tr -d ' ')"
@@ -122,4 +143,5 @@ echo "  3. docs/HANDOFF.md — resume point; one line per closed task."
 echo "  4. CHANGELOG.md — only if the change is user-visible (<=3 lines)."
 echo "  5. docs/lessons.md — only if the task produced a lesson beyond itself."
 echo "  6. docs/reviews/ — R-REVIEW-IND report link (required for M/L before done)."
-echo "  7. For done: move the BACKLOG row to the milestone archive (done rows are forbidden in tables)."
+echo "  7. For done: the BACKLOG row is already removed — add the closed task to the"
+echo "     milestone archive (or a narrative line in BACKLOG) and keep the task file as the full report."
