@@ -1,8 +1,9 @@
 # T-396: CI — второй гейт, механизация правил процесса, START-HERE
 
 - **ID:** T-396
-- **Статус:** `in-progress` (код и документы внесены; R-REVIEW-IND — по команде
-  владельца)
+- **Статус:** `done` (ревью: круг 1 FAIL 0/3/2 → круг 2 PASS 0/0/0;
+  [отчёт круга 1](../reviews/T-396-review.md),
+  [круг 2](../reviews/T-396-review-round2.md))
 - **Milestone:** сопровождение (процесс/инфраструктура)
 - **Связь со спецификацией:** не применимо (процессная задача; решение —
   ADR-0028)
@@ -122,3 +123,4 @@ S/M (реализовано одним кругом; ревью — отдель
 | 2026-12-14 | Создано по команде владельца «примени все рекомендации»; круг 1: ADR-0028, CI (concurrency+кэш), docs-lint в check.sh, commit-msg (Conventional+task-guard), START-HERE, task-close.sh, docs/15, STATE/BACKLOG/HANDOFF. Самопроверка AC: `bash -n` — OK; пробы commit-msg — 5/5 по ожиданию (bad→REJECT, Merge→PASS, T-396→PASS, T-999→REJECT, No-Task→PASS); task-close — отказ T-999, обновление T-396; docs-lint SUCCESS (STATE 79/80); workflow YAML валиден (ruby); полный `check.sh` SUCCESS (docs-lint, JVM, lint, assembleDebug, cargo). Ревью — по команде |
 | 2026-12-14 | Предревью-фикс (самопроверка): task-close.sh — (1) статус `done` теперь УДАЛЯЕТ строку BACKLOG, а не пишет done-ячейку (done-строки в таблицах запрещены docs-lint, T-296 — прежний путь ломал собственный гейт); (2) матчинг строки задачи привязан к `[$TASK_ID]`, а не подстроке (T-3960 больше не ложноположителен); awk-проверка на тестовых строках — 1 матч, T-3960 сохранена |
 | 2026-12-14 | **Ревью круг 1 — FAIL 0/3/2** ([отчёт](../reviews/T-396-review.md)), все находки закрыты кругом 2; репродьюсеры RED→GREEN в одноразовом worktree. D-1 (major): служебные subject'ы (Merge/Revert/fixup!/squash!) освобождены только от формата — task-guard и fixture-guard больше не обходятся (поддельный «Merge bypass» + seed-фикстура: RED exit 0 → GREEN exit 1; честный merge subject + Fixture-Check → PASS). D-2 (major): `--diff-filter=ACDMR` — удаление кода/фикстуры попадает под guard (RED 0 → GREEN 1; с T-396 → PASS). D-3 (major): классификатор кода дополнен `^\.githooks/`, `gradlew(.bat)`, `.bat`, `.properties` — правка самого guard'а требует задачу (RED 0 → GREEN 1; с T-396 → PASS). D-4 (minor): описания docs-lint.sh/install-hooks.sh приведены к фактическому гейту. D-5 (minor): `--apk` валидируется и хешируется ДО правки BACKLOG (несуществующий APK — отказ без мутации; валидный — строка удалена, деплой-строка напечатана). Сверх отчёта, при GREEN-проверке D-5 найден и закрыт латентный баг: `\`$APK_SHA…\`` без скобок — bash трактует `…` как часть имени переменной (`set -u` → unbound); фикс — `\`${APK_SHA}…\`` |
+| 2026-12-14 | **Ревью круг 2 (дельта) — PASS 0/0/0** ([отчёт](../reviews/T-396-review-round2.md)): D-1–D-5 закрыты, новых находок нет; задача закрыта. Круги: 2; primary (модель основной сессии) |
