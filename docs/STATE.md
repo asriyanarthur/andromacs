@@ -7,7 +7,7 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-14 (M87/P-012/S-066: T-383…T-386 done, ADR-0027 accepted; T-387 done — connected 2×700/700, Maestro 34/34, ревью PASS и debug deploy в реестре; Dogfood подтверждён 2026-12-14 («t-387 ок»); dogfood T-387 2026-12-13: дефект — набор в большом файле O(строк); [T-393](tasks/T-393-large-file-typing-keystroke-path.md) done — dogfood T-395 принят: задержки нет, потери символов внутри редактора нет; [T-394](tasks/T-394-memory-guard-400k-pss-noise.md) todo — memory-guard 400k, метод согласован; [T-395](tasks/T-395-editor-window-field-keystroke-markup.md) done — поле окна: полоса подсветки вокруг вьюпорта с гистерезисом; эмулятор 115 → 35 мс/клавишу (A/B одной сессии), телефон 78 → 23–44 мс на команду; ревью PASS (2 круга), гейт и деплой в реестре, dogfood принят; OQ-S066-5 открыт; следующая T-388.)
+> Дата последнего обновления: 2026-12-14 (M87/P-012/S-066: T-383…T-386 done, ADR-0027 accepted; T-387 done — connected 2×700/700, Maestro 34/34, ревью PASS и debug deploy в реестре; Dogfood подтверждён 2026-12-14 («t-387 ок»); dogfood T-387 2026-12-13: дефект — набор в большом файле O(строк); [T-393](tasks/T-393-large-file-typing-keystroke-path.md) done — dogfood T-395 принят: задержки нет, потери символов внутри редактора нет; [T-394](tasks/T-394-memory-guard-400k-pss-noise.md) todo — memory-guard 400k, метод согласован; [T-395](tasks/T-395-editor-window-field-keystroke-markup.md) done — поле окна: полоса подсветки вокруг вьюпорта с гистерезисом; эмулятор 115 → 35 мс/клавишу (A/B одной сессии), телефон 78 → 23–44 мс на команду; ревью PASS (2 круга), гейт и деплой в реестре, dogfood принят; OQ-S066-5 открыт; [T-396](tasks/T-396-ci-gate-process-mechanization.md) in-progress — CI-гейт/хуки/ADR-0028, ревью по команде; следующая T-388.)
 
 ## Сейчас
 
@@ -25,8 +25,7 @@
   гейт/деплой `52e633f` (T-349) — [архив](history/milestones/M82.md); спека [S-063](specs/S-063-emacs-always-on.md), [ADR-0024](adr/0024-emacs-mandatory-and-always-on.md).
 - **Процесс (T-296, T-318…T-320):** быстрый режим убран (T-320) — тесты
   задачи обязательны, полный гейт — на пакет и по запросу; R-REVIEW-IND;
-  субагенты разрешены; маршрутизация — R-DELEG/R-ESC/R-VARIANT/R-CTX/
-  R-PRE-REV/R-ARCH (модели — `.opencode/`). Долг (R-DEBT): 0.
+  субагенты разрешены; маршрутизация — R-DELEG/R-ESC/R-VARIANT/R-CTX/R-PRE-REV/R-ARCH (модели — `.opencode/`). Долг (R-DEBT): 0.
 - **P-007 закрыт 2026-12-09:** JVM 26 с, connected ~5 мин, Maestro 43/43 ~19 мин
   (шардинг ×2); ревью 0/2/12 — M-1/M-2 закрыты ([отчёт](reviews/P-007-test-speedup-review.md));
   T-343: Robolectric — канон (79 JVM, connected 2 IME-теста; 506 → 427).
@@ -56,8 +55,8 @@
   умолчанию; субагенты разрешены (2026-12-04), независимое ревью R-REVIEW-IND;
   машинное (пути, RAM, ntfy) — `~/.config/opencode/AGENTS.md` (не коммитится).
 - **Гейты и проверки:** docs/15 § «Инфраструктура проверок»; эмулятор —
-  `scripts/avd.sh` (headless, T-337). Хуки pre-commit (docs-lint) +
-  commit-msg (fixture-guard) + pre-push (`check.sh`) активны (T-296).
+  `scripts/avd.sh` (headless, T-337). Хуки: pre-commit (docs-lint), commit-msg
+  (Conventional+task-guard+fixture-guard), pre-push (check.sh+docs-lint); CI — второй гейт (T-296/T-396, ADR-0028).
 - **Окружение:** `scripts/env.sh` — автодетект JDK/SDK/adb; visual sanity —
   `scripts/visual-sanity.sh` (артефакты light/dark + hierarchy).
 - **Перф-базы:** канон — эмулятор (OQ-018 закрыт); цифры —
@@ -69,7 +68,7 @@
 
 - **GPLv3:** юридический разбор Emacs-дистрибутива — до публичного релиза (поправка ADR-0018).
 - **Release-сборка не подписана** — выпускается только debug.
-- **Бэкап/CI:** remote GitHub есть (SSH, 2026-12-06); CI — «пока не надо» (владелец, 2026-12-09). Пуш 2026-12-14 (по команде владельца): 252 коммита до `61c4c133` включительно отправлены, pre-push `check.sh` SUCCESS без skip.
+- **Бэкап/CI:** remote GitHub есть (SSH, 2026-12-06); CI **включён** как второй гейт (ADR-0028/T-396 — отмена «пока не надо» от 2026-12-09). Пуш 2026-12-14 (по команде владельца): 252 коммита до `61c4c133` включительно отправлены, pre-push `check.sh` SUCCESS без skip.
 - Полный список: [docs/OPEN-QUESTIONS.md](OPEN-QUESTIONS.md).
 
 ## Текущие решения, которые можно отменить позже (temporary)

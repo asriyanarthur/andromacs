@@ -26,6 +26,12 @@
 | [T-392](tasks/T-392-maestro-drawer-file-lookup.md) | **Harness:** детерминированный выбор файла drawer без сохранённого scroll/overscroll | S-020/S-022 | todo |
 | [T-394](tasks/T-394-memory-guard-400k-pss-noise.md) | **Harness:** memory-guard 400k красный по paired median PSS на базовой сборке (testing-flaky п.50) — воспроизводимый вердикт; метод согласован с владельцем 2026-12-14 (пробы PSS на стадию + 9 циклов), старт — по команде; блокирует AC-11 T-393 и гейт T-389 | ADR-0027 | todo |
 
+### Сопровождение процесса
+
+| Задача | Суть | Решение | Статус |
+|---|---|---|---|
+| [T-396](tasks/T-396-ci-gate-process-mechanization.md) | CI — второй независимый гейт (concurrency, cargo-кэш, docs-lint в check.sh); commit-msg: Conventional Commits + task-guard (`No-Task:`); ветки `task/T-xxx` для M/L; `task-close.sh`; START-HERE; minor после PASS — дефолт без круга | ADR-0028 | in-progress |
+
 > **P-012/S-066 `accepted` 2026-12-12:** [editor-only без Outline](proposals/P-012-unified-file-buffer.md).
 > Один редактируемый Org-буфер; folding, narrowing и структурные команды — прямо
 > в редакторе. **Outline удаляется первым implementation-этапом, без fallback;

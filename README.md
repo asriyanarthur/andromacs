@@ -44,6 +44,7 @@ Emacs sidecar (всегда включён, ADR-0024)
 1. Сначала спецификация → 2. декомпозиция на задачи → 3. реализация → 4. тесты и обновление документации.
 5. **Крупная функциональность без спецификации не реализуется.**
 
+Точка входа для новой сессии/контрибьютора: [docs/START-HERE.md](docs/START-HERE.md).
 Обязательное чтение для агентов: [docs/15-agent-workflow.md](docs/15-agent-workflow.md).
 
 Индекс документации:
@@ -82,8 +83,11 @@ JAVA_HOME=/path/to/jdk17 ./gradlew :core:io:test :core:parser:test \
 Текущие JVM-наборы: `:core:io` 243, `:core:parser` 218, `:core:editor` 142,
 `:core:emacs` 99, `:core:logging` 26, `:app` 572 (286 × 2 варианта сборки) —
 итого **1300** тестов, 0 failures (2026-11-14); Rust — 19 cargo-тестов.
-Локальные гейты: `scripts/install-hooks.sh` ставит pre-push хук с
-`scripts/check.sh` (T-141).
+Локальные гейты: `scripts/install-hooks.sh` ставит три хука — pre-commit
+(docs-lint), commit-msg (Conventional Commits + task-guard + fixture-guard),
+pre-push (`scripts/check.sh`, включает docs-lint; T-141/T-396). CI
+(GitHub Actions) — второй независимый гейт: тот же `scripts/check.sh`
+на каждый push/PR (ADR-0028).
 
 > В текущем окружении Android SDK 36 установлен: `scripts/check.sh` (test + lint +
 > assembleDebug) — SUCCESS; instrumented-тесты (`androidTest`) по-прежнему требуют
