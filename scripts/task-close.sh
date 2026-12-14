@@ -60,7 +60,26 @@ if ! ls "docs/tasks/${TASK_ID}"-*.md >/dev/null 2>&1; then
     exit 1
 fi
 
-# --- 2. Update the BACKLOG row ------------------------------------------------
+# --- 2. --apk validation BEFORE any BACKLOG mutation (D-5: atomic failure) ----
+APK_SIZE=""
+APK_SHA=""
+if [ -n "$APK_PATH" ]; then
+    if [ ! -f "$APK_PATH" ]; then
+        echo "task-close: APK not found: $APK_PATH" >&2
+        exit 1
+    fi
+    APK_SIZE="$(stat -f %z "$APK_PATH" 2>/dev/null || stat -c %s "$APK_PATH")"
+    if command -v sha256sum >/dev/null 2>&1; then
+        APK_SHA="$(sha256sum "$APK_PATH" | cut -c1-16)"
+    elif command -v shasum >/dev/null 2>&1; then
+        APK_SHA="$(shasum -a 256 "$APK_PATH" | cut -c1-16)"
+    else
+        echo "task-close: no sha256sum/shasum — compute the hash manually" >&2
+        exit 1
+    fi
+fi
+
+# --- 3. Update the BACKLOG row ------------------------------------------------
 # Anchor on the table-link form "[T-396]": a bare ID would also match as a
 # substring of another ID or a mention in prose/description cells.
 BACKLOG="docs/BACKLOG.md"
@@ -104,7 +123,7 @@ else
     echo "[ OK ] BACKLOG: $TASK_ID -> $NEW_STATUS"
 fi
 
-# --- 3. STATE.md budget check -------------------------------------------------
+# --- 4. STATE.md budget check -------------------------------------------------
 STATE_LINES="$(wc -l < docs/STATE.md | tr -d ' ')"
 if [ "$STATE_LINES" -ge 78 ]; then
     echo "[WARN] STATE.md is already $STATE_LINES lines (limit 80): compact it before adding a line" >&2
@@ -112,29 +131,16 @@ else
     echo "[ OK ] STATE.md: $STATE_LINES/80 lines (date line is updated manually)"
 fi
 
-# --- 4. Deployment registry row (R-DEPLOY) -----------------------------------
+# --- 5. Deployment registry row (R-DEPLOY) -----------------------------------
 if [ -n "$APK_PATH" ]; then
-    if [ ! -f "$APK_PATH" ]; then
-        echo "task-close: APK not found: $APK_PATH" >&2
-        exit 1
-    fi
-    SIZE="$(stat -f %z "$APK_PATH" 2>/dev/null || stat -c %s "$APK_PATH")"
-    if command -v sha256sum >/dev/null 2>&1; then
-        SHA="$(sha256sum "$APK_PATH" | cut -c1-16)"
-    elif command -v shasum >/dev/null 2>&1; then
-        SHA="$(shasum -a 256 "$APK_PATH" | cut -c1-16)"
-    else
-        echo "task-close: no sha256sum/shasum — compute the hash manually" >&2
-        exit 1
-    fi
     HEAD_SHORT="$(git rev-parse --short HEAD)"
     TODAY="$(date +%F)"
     echo
     echo "Ready deployment registry row (paste as the FIRST table row in docs/history/deployments.md):"
-    echo "| $TODAY | $TASK_ID — <build summary> | \`$HEAD_SHORT\` | $SIZE | \`$SHA…\` | <gate evidence: check.sh, connected, Maestro, review, dogfood> |"
+    echo "| $TODAY | $TASK_ID — <build summary> | \`$HEAD_SHORT\` | $APK_SIZE | \`${APK_SHA}…\` | <gate evidence: check.sh, connected, Maestro, review, dogfood> |"
 fi
 
-# --- 5. Manual checklist ------------------------------------------------------
+# --- 6. Manual checklist ------------------------------------------------------
 echo
 echo "Remaining manual steps (narrative — the script never writes these):"
 echo "  1. docs/tasks/${TASK_ID}-*.md — status, history, circles, evidence (the only full report)."

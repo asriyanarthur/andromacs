@@ -6,7 +6,8 @@
 #   1. points git at the tracked hook directory: git config core.hooksPath .githooks
 #   2. makes every hook in .githooks/ executable (chmod +x)
 #   3. verifies pre-push (check.sh), pre-commit (docs-lint) and commit-msg
-#      (fixture-guard) are present and executable
+#      (Conventional Commits + task-guard + fixture-guard, T-396) are
+#      present and executable
 #
 # It is idempotent: running it again changes nothing and succeeds.
 #
@@ -50,4 +51,4 @@ done
 
 echo "install-hooks: core.hooksPath=$(git config --get core.hooksPath)"
 echo "install-hooks: hooks are executable in $HOOKS_DIR/"
-echo "install-hooks: done (pre-push → check.sh; pre-commit → docs-lint; commit-msg → fixture-guard; bypass: --no-verify)"
+echo "install-hooks: done (pre-push → check.sh; pre-commit → docs-lint; commit-msg → Conventional Commits + task-guard + fixture-guard; bypass: --no-verify)"
