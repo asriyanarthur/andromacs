@@ -7,14 +7,15 @@
 
 ## Статус
 
-- **T-396 (процесс, [ADR-0028](adr/0028-ci-second-gate-and-task-branches.md))
-  in-progress:** CI включён как второй гейт (concurrency, cargo-кэш,
-  docs-lint в `check.sh`); commit-msg валидирует Conventional Commits +
-  task-guard (`No-Task:`); ветки `task/T-xxx` для M/L; `task-close.sh`;
-  [START-HERE.md](START-HERE.md); minor после PASS — дефолт без круга.
-  Код и документы закоммичены; **независимое ревью — по команде владельца**
-  (после него статус `done`). Лицензия (GPLv3 vs Apache-2.0) — на обсуждении,
-  задача не заведена до решения.
+- **T-396 закрыта** ([ADR-0028](adr/0028-ci-second-gate-and-task-branches.md)):
+  CI — второй гейт (concurrency, cargo-кэш, docs-lint в `check.sh`);
+  commit-msg — Conventional Commits + task-guard + fixture-guard (ревью
+  закрыло три обхода: служебные subject'ы, deletions, `.githooks/`);
+  ветки `task/T-xxx` для M/L; `task-close.sh`; [START-HERE.md](START-HERE.md);
+  minor после PASS — дефолт без круга. Ревью: круг 1 FAIL 0/3/2
+  ([отчёт](reviews/T-396-review.md)) → круг правок (репродьюсеры RED→GREEN,
+  латентный `${APK_SHA}…` unbound закрыт) → круг 2 PASS 0/0/0
+  ([отчёт](reviews/T-396-review-round2.md)). Полный `check.sh` SUCCESS.
 - **T-397 закрыта:** лицензия проекта — **GPL-3.0-or-later**
   ([ADR-0029](adr/0029-license-gpl3-or-later.md), решение владельца
   2026-12-14 «лицензию берём предложенную»); `LICENSE` — канонический GPLv3,
@@ -50,11 +51,10 @@
 - **T-387 закрыта** — dogfood из 7 пунктов подтверждён владельцем 2026-12-14
   («t-387 ок»); OQ-S066-1…4 и T-390/T-391 — без изменений;
   [T-387](tasks/T-387-editor-state-projection-integration.md).
-- Фоновых субагентов нет. Дерево чистое после коммитов T-396
-  (`aa67fdce`…`07cfb0ab`; полный `check.sh` SUCCESS); при расхождении сначала
-  проверить `git status`, ничего не откатывать без разбора. Последний пуш —
-  2026-12-14 до `61c4c133`; три коммита T-396 не запушены — push по команде
-  владельца (pre-push `check.sh` + CI ADR-0028).
+- Фоновых субагентов нет. Дерево чистое; при расхождении сначала проверить
+  `git status`, ничего не откатывать без разбора. Последний пуш — 2026-12-14
+  до `61c4c133`; локальные коммиты T-396/T-397/OQ-059 (`aa67fdce` и новее)
+  не запушены — push по команде владельца (pre-push `check.sh` + CI ADR-0028).
 
 ## Проверки (что зелёное)
 
@@ -86,8 +86,7 @@
 
 1. **Ждать команду владельца:** старт T-388 (folding/sparse/structural parity),
    затем T-389 (полный гейт M87 + dogfood); T-394 — по команде (блокирует
-   гейт T-389). Для T-396 — команда «запусти ревью» (или «закрой без
-   ревью» как S-задача); push — по команде.
+   гейт T-389). Push — по команде.
 2. Если владелец захочет остатки поля окна — завести задачу (кандидаты в
    «Статусе»); для кадра 132 мс — сначала журнал с `perf.editor.frames` и
    `perf.editor.window` серии быстрых `C-v`.

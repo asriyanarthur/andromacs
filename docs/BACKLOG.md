@@ -28,9 +28,12 @@
 
 ### Сопровождение процесса
 
-| Задача | Суть | Решение | Статус |
-|---|---|---|---|
-| [T-396](tasks/T-396-ci-gate-process-mechanization.md) | CI — второй независимый гейт (concurrency, cargo-кэш, docs-lint в check.sh); commit-msg: Conventional Commits + task-guard (`No-Task:`); ветки `task/T-xxx` для M/L; `task-close.sh`; START-HERE; minor после PASS — дефолт без круга | ADR-0028 | in-progress |
+> **T-396 закрыта 2026-12-14** (ревью: круг 1 FAIL 0/3/2 → круг правок →
+> круг 2 PASS 0/0/0): CI — второй гейт (concurrency, cargo-кэш, docs-lint
+> в `check.sh`); commit-msg — Conventional Commits + task-guard +
+> fixture-guard; ветки `task/T-xxx` для M/L; `task-close.sh`; START-HERE;
+> minor после PASS — дефолт без круга; [ADR-0028](adr/0028-ci-second-gate-and-task-branches.md),
+> [T-396](tasks/T-396-ci-gate-process-mechanization.md).
 
 > **T-397 закрыта 2026-12-14** (решение владельца «лицензию берём
 > предложенную»): лицензия проекта — **GPL-3.0-or-later**, `LICENSE` —
