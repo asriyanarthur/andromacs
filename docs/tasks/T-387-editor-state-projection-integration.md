@@ -1,7 +1,7 @@
 # T-387: State VisibleProjection в существующем Editor
 
 - **ID:** T-387
-- **Статус:** `done` (2026-12-13, итерация 4 — независимый PASS + debug deploy; Dogfood ожидает владельца)
+- **Статус:** `done` 2026-12-13 (Dogfood подтверждён владельцем 2026-12-14: «t-387 ок»)
 - **Milestone:** M87 (S-066, этап 4a)
 - **Спека/ADR:** [S-066](../specs/S-066-editor-only-org-buffer.md),
   [ADR-0027](../adr/0027-editor-only-visible-projection.md)
@@ -415,7 +415,8 @@ R-RERUN `00,30a` 2/2), `check-90` PASS, visual State-редактора light/da
 **T-387 закрыт.** Debug deploy на чистом HEAD `a54ce500`: APK 49 974 607 байт,
 SHA-256 `3118f4325499e3b1f124ae3381e02dc8174b01c84396e6e3785c6343f4ed6f97`;
 источник и копия совпадают, [реестр](../history/deployments.md). Dogfood из 7
-пунктов ожидает владельца; M87 продолжается T-388/T-389. Открыты
+пунктов подтверждён владельцем 2026-12-14 («t-387 ок»); M87 не закрыт,
+продолжается T-388/T-389. Открыты
 [OQ-S066-1], [OQ-S066-2], [OQ-S066-3], [OQ-S066-4]. Решения владельца по
 T-390/T-391 не менять; Outline/B/C не восстанавливать.
 
@@ -441,3 +442,4 @@ T-390/T-391 не менять; Outline/B/C не восстанавливать.
 | 2026-12-13 | Гейт после R-ESC (read-only architect, затем primary): off-main `readyHighlight` после Default-scanner доказан temporary Looper-check на обоих narrowed; production effect теперь публикует через `Dispatchers.Main.immediate`, scanner остаётся Default. Negative control RED и narrowed 2/2 + fling 1/1 GREEN сохранены (`build/T-387-review2-highlight-{thread-negative-control,main-green,main-fling-green}.log`). Временные isolation/polling откачены. `check.sh` SUCCESS + connected **700/700** без дополнительных фаз (`build/T-387-review2-{check-main-fix,connected-main-fix}.log`). Полный Maestro на этом коде: 18/18 + 16/17 (30a — известный drawer п.43), `00,30a` 2/2 PASS, итого все 34 уникальных; check-90 FAIL=0. Повторяющийся drawer-класс вынесен в [T-392](T-392-maestro-drawer-file-lookup.md). Visual editor Main-fix light/dark PASS. Деплой ждёт R-REVIEW-IND |
 | 2026-12-13 | [Независимый круг 2](../reviews/T-387-state-projection-review-round2.md) — **PASS 0 blocker / 0 major / 0 minor**; отчёт закоммичен `5db54130`, код/тесты — `d637fea2`. Stability-повтор полного connected — **700/700** (`build/T-387-review2-connected-main-fix-stability.log`, `build/connected-shard/20261213-195553/`). Кругов ревью: 2; причина второго — дефект. Следующий шаг — debug APK на чистом HEAD и Dogfood |
 | 2026-12-13 | Debug deploy выполнен на чистом HEAD `a54ce500`: `andromacs-app-debug-arm64-v8a.apk`, 49 974 607 байт, SHA-256 `3118f4325499e3b1f124ae3381e02dc8174b01c84396e6e3785c6343f4ed6f97`; sha источника/копии совпадает, `BuildConfig.GIT_COMMIT=a54ce500`. Запись в [реестре](../history/deployments.md). T-387 done; Dogfood ожидает владельца, M87 не закрыт |
+| 2026-12-14 | Владелец подтвердил Dogfood T-387 («t-387 ок», чек-лист из 7 пунктов); сборку владелец не уточнял — в папке тестирования на момент подтверждения была верхняя строка реестра (`039438c9`, T-395 круг 2; код T-387 входит). OQ-S066-1…4 и решения по T-390/T-391 («пока как есть») без изменений; R-DEBT = 0; следующая — T-388, старт по команде |
