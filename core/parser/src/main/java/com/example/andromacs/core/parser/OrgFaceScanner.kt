@@ -45,6 +45,16 @@ object OrgFaceScanner {
     /** Longest emphasis body the inline pass will look for (DoS guard). */
     const val MAX_EMPHASIS_BODY: Int = 2000
 
+    /**
+     * Longest line of a fragment that still gets its inline faces (S-030
+     * FR-C4): a longer one keeps its face as a whole — heading, comment,
+     * meta line, bullet — without links, timestamps and emphasis. A line
+     * like that fills the viewport of the editor, and the band of faces has
+     * to include it; its inline scan is skipped so that the layout of the
+     * field never waits on it.
+     */
+    const val MAX_INLINE_LINE: Int = 10_000
+
     private const val MAX_TIMESTAMP_LENGTH = 80
 
     private val PLANNING_KEYS = listOf("SCHEDULED:", "DEADLINE:", "CLOSED:")
@@ -96,13 +106,15 @@ object OrgFaceScanner {
      * The result equals [scanBlock] with the spans of the other lines removed:
      * spans never cross a line boundary (S-030 FR-A5). [firstLine] and
      * [lastLineExclusive] are clamped to the list; an empty band yields an
-     * empty list.
+     * empty list. The lines above the band are read for their first
+     * characters and their length only, so they may be cheap views of a text
+     * ([CharSequence]) instead of strings.
      *
      * @param todoKeywords the TODO keyword set used to recognise the
      *   `TODO_KEYWORD` / `DONE_KEYWORD` faces (S-021)
      */
     fun scanBand(
-        lines: List<String>,
+        lines: List<CharSequence>,
         firstLine: Int,
         lastLineExclusive: Int,
         todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
@@ -114,7 +126,7 @@ object OrgFaceScanner {
     }
 
     private fun scanLines(
-        lines: List<String>,
+        lines: List<CharSequence>,
         first: Int,
         last: Int,
         todoKeywords: TodoKeywordSet,
@@ -191,12 +203,16 @@ object OrgFaceScanner {
     private data class LineScan(val spans: List<OrgFaceSpan>, val drawer: DrawerState)
 
     /** Classifies one line of the fragment when no block/drawer is open. */
-    private fun scanNormalLine(line: String, todoKeywords: TodoKeywordSet): LineScan {
+    private fun scanNormalLine(line: CharSequence, todoKeywords: TodoKeywordSet): LineScan {
         if (line.isBlank()) return LineScan(emptyList(), DrawerState.closed)
+        // S-030 FR-C4: a line above MAX_INLINE_LINE keeps its block faces and
+        // gets none inside — no links, timestamps or emphasis are looked for.
+        val inline = line.length <= MAX_INLINE_LINE
 
         // Fast path 1: a heading starts with `*` at column 0 (Org `^\*+`).
         if (line[0] == '*') {
-            val heading = scanHeading(line, todoKeywords)
+            // Only a line of the band gets here: its string is made once.
+            val heading = scanHeading(line.toString(), todoKeywords, inline)
             if (heading != null) return LineScan(heading, DrawerState.closed)
         }
 
@@ -216,7 +232,7 @@ object OrgFaceScanner {
                 val spans = ArrayList<OrgFaceSpan>(4)
                 spans += OrgFaceSpan(first, first + key.length, OrgFace.SPECIAL_KEYWORD)
                 val rest = first + key.length
-                spans += shift(scanInline(line.substring(rest)), rest)
+                if (inline) spans += shift(scanInline(line.substring(rest)), rest)
                 return LineScan(spans, DrawerState.closed)
             }
         }
@@ -239,11 +255,12 @@ object OrgFaceScanner {
             val spans = ArrayList<OrgFaceSpan>(4)
             spans += OrgFaceSpan(bullet.first, bullet.last + 1, OrgFace.LIST_BULLET)
             val rest = bullet.last + 1
-            spans += shift(scanInline(line.substring(rest)), rest)
+            if (inline) spans += shift(scanInline(line.substring(rest)), rest)
             return LineScan(spans, DrawerState.closed)
         }
 
-        return LineScan(shift(scanInline(line), 0), DrawerState.closed)
+        if (!inline) return LineScan(emptyList(), DrawerState.closed)
+        return LineScan(shift(scanInline(line.toString()), 0), DrawerState.closed)
     }
 
     /**
@@ -252,7 +269,7 @@ object OrgFaceScanner {
      * every other line leaves it closed — the same state [scanNormalLine]
      * returns.
      */
-    private fun drawerAfterNormalLine(line: String): DrawerState {
+    private fun drawerAfterNormalLine(line: CharSequence): DrawerState {
         val delimiter = drawerDelimiter(line) ?: return DrawerState.closed
         val name = line.substring(delimiter.first + 1, delimiter.last)
         if (name.equals("END", ignoreCase = true)) return DrawerState.closed
@@ -260,7 +277,7 @@ object OrgFaceScanner {
     }
 
     /** Classifies one line while a drawer is open; the body of a drawer is plain. */
-    private fun scanDrawerLine(line: String, inProperties: Boolean): LineScan {
+    private fun scanDrawerLine(line: CharSequence, inProperties: Boolean): LineScan {
         val delimiter = drawerDelimiter(line)
         if (delimiter != null) {
             val name = line.substring(delimiter.first + 1, delimiter.last)
@@ -283,8 +300,12 @@ object OrgFaceScanner {
         return LineScan(emptyList(), DrawerState(open = true, properties = inProperties))
     }
 
-    /** Heading spans of [line], or `null` when the line is not a heading. */
-    private fun scanHeading(line: String, todoKeywords: TodoKeywordSet): List<OrgFaceSpan>? {
+    /**
+     * Heading spans of [line], or `null` when the line is not a heading.
+     * [inline] is `false` for a line above [MAX_INLINE_LINE]: the title is
+     * then one HEADING face (FR-C4).
+     */
+    private fun scanHeading(line: String, todoKeywords: TodoKeywordSet, inline: Boolean): List<OrgFaceSpan>? {
         var stars = 0
         while (stars < line.length && line[stars] == '*') stars++
         // Org requires a space/tab/end-of-line after the stars (`^\\*+ `).
@@ -330,9 +351,9 @@ object OrgFaceScanner {
         while (trimmedEnd > titleStart && line[trimmedEnd - 1].isWhitespace()) trimmedEnd--
 
         if (titleStart < trimmedEnd) {
-            val inline = scanInline(line.substring(titleStart, trimmedEnd))
+            val inside = if (inline) scanInline(line.substring(titleStart, trimmedEnd)) else emptyList()
             var cursor = titleStart
-            for (span in inline) {
+            for (span in inside) {
                 val start = span.start + titleStart
                 val end = span.end + titleStart
                 if (start > cursor) spans += OrgFaceSpan(cursor, start, OrgFace.HEADING, level)
@@ -363,7 +384,7 @@ object OrgFaceScanner {
      * leftmost accepted emphasis wins over anything inside it.
      */
     fun scanInline(text: String): List<OrgFaceSpan> {
-        if (text.isEmpty()) return emptyList()
+        if (text.isEmpty() || !mayHoldInlineMarkup(text)) return emptyList()
         val spans = ArrayList<OrgFaceSpan>(8)
         for (link in collectLinks(text)) {
             spans += OrgFaceSpan(link.start, link.end, OrgFace.LINK)
@@ -372,6 +393,22 @@ object OrgFaceScanner {
         collectEmphasis(text, spans)
         spans.sortBy { it.start }
         return spans
+    }
+
+    /**
+     * `true` when [text] holds a character an inline face can start with:
+     * `[` or `<` of a link or a timestamp, `h`/`H` of a bare `http(s)://`,
+     * an emphasis marker. A line without any of them has no inline faces,
+     * and the three passes of [scanInline] are skipped for it (T-395: the
+     * scan runs on the UI thread, and most lines are plain).
+     */
+    private fun mayHoldInlineMarkup(text: String): Boolean {
+        for (index in text.indices) {
+            when (text[index]) {
+                '[', '<', '*', '/', '_', '+', '~', '=', 'h', 'H' -> return true
+            }
+        }
+        return false
     }
 
     /**
@@ -387,12 +424,22 @@ object OrgFaceScanner {
 
     private fun collectLinks(text: String): List<OrgInlineLink> {
         val links = ArrayList<OrgInlineLink>(4)
+        // Index of a `]]` that is still ahead of the text to scan, `-2` when
+        // none was looked for yet, `-1` once a search found none: no later
+        // `[[` closes then, and the rest of the line is not searched again
+        // for each of them (NFR-2: a line of `[[` stays linear).
+        var knownClose = -2
         var index = 0
         while (index < text.length) {
             val char = text[index]
             if (char == '[') {
                 if (index + 1 < text.length && text[index + 1] == '[') {
-                    val link = bracketLink(text, index)
+                    val close = when {
+                        knownClose == -1 -> -1
+                        knownClose >= index + 2 -> knownClose
+                        else -> text.indexOf("]]", index + 2).also { knownClose = it }
+                    }
+                    val link = if (close < 0) null else bracketLink(text, index, close)
                     if (link != null) {
                         links += link
                         index = link.end
@@ -427,10 +474,11 @@ object OrgFaceScanner {
         return links
     }
 
-    /** `[[target][label]]` / `[[target]]` starting at [open]; the span is the whole construct. */
-    private fun bracketLink(text: String, open: Int): OrgInlineLink? {
-        val close = text.indexOf("]]", open + 2)
-        if (close < 0) return null
+    /**
+     * `[[target][label]]` / `[[target]]` starting at [open] and closing at
+     * [close], the `]]` the caller found; the span is the whole construct.
+     */
+    private fun bracketLink(text: String, open: Int, close: Int): OrgInlineLink? {
         val body = text.substring(open + 2, close)
         if ('\n' in body) return null
         val separator = body.indexOf("][")
@@ -484,11 +532,18 @@ object OrgFaceScanner {
     // Timestamps
     // ------------------------------------------------------------------
 
-    /** `<…>` / `[…]` timestamps; [reserved] (already found links) always wins. */
+    /**
+     * `<…>` / `[…]` timestamps; [reserved] (the links already found, in text
+     * order and never overlapping) always wins. The scan moves forward only,
+     * so a cursor walks the links once (NFR-2: linear in the length of the
+     * text, whatever the number of links).
+     */
     private fun timestampSpans(text: String, reserved: List<OrgFaceSpan>): List<OrgFaceSpan> {
         val spans = ArrayList<OrgFaceSpan>(2)
+        var cursor = 0
         var index = 0
         while (index < text.length) {
+            while (cursor < reserved.size && reserved[cursor].end <= index) cursor++
             val char = text[index]
             if ((char == '<' || char == '[') && isDateAt(text, index + 1)) {
                 val closeChar = if (char == '<') '>' else ']'
@@ -504,7 +559,10 @@ object OrgFaceScanner {
                     }
                     end++
                 }
-                if (found >= 0 && !intersects(reserved, index, found + 1)) {
+                // The first link that ends after `index` is the only one the
+                // timestamp could meet.
+                val meets = reserved.getOrNull(cursor)?.let { it.start < found + 1 } ?: false
+                if (found >= 0 && !meets) {
                     spans += OrgFaceSpan(index, found + 1, OrgFace.TIMESTAMP)
                     index = found + 1
                     continue
@@ -540,16 +598,24 @@ object OrgFaceScanner {
      * timestamps (the outer span wins, S-030 §8).
      */
     private fun collectEmphasis(text: String, spans: MutableList<OrgFaceSpan>) {
+        // The links and timestamps found so far do not overlap; sorted by
+        // start, a cursor walks them once instead of searching the whole
+        // list for every character (NFR-2: a line dense with links stays
+        // linear). An emphasis found here lies behind the scan and can
+        // never cover it.
+        val reserved = spans.sortedBy { it.start }
+        var cursor = 0
         var index = 0
         while (index < text.length) {
-            val covering = coveringSpan(spans, index)
+            while (cursor < reserved.size && reserved[cursor].end <= index) cursor++
+            val covering = reserved.getOrNull(cursor)?.takeIf { it.start <= index }
             if (covering != null) {
                 index = covering.end
                 continue
             }
             val face = emphasisFace(text[index])
             if (face != null && isOpenBoundary(text, index)) {
-                val close = findClosingMarker(text, index, spans)
+                val close = findClosingMarker(text, index, reserved, cursor)
                 if (close > 0) {
                     spans += OrgFaceSpan(index + 1, close, face)
                     index = close + 1
@@ -589,11 +655,16 @@ object OrgFaceScanner {
      * The body must be non-empty, must not start or end with whitespace or
      * with the marker itself (Org border rules), must stay on one line, must
      * not cross a link/timestamp and must not exceed [MAX_EMPHASIS_BODY].
+     *
+     * [reserved] holds the links and timestamps in text order; [cursor] is
+     * the index of the first one that ends after [open] — the only one an
+     * emphasis opened here could cross.
      */
     private fun findClosingMarker(
         text: String,
         open: Int,
         reserved: List<OrgFaceSpan>,
+        cursor: Int,
     ): Int {
         val marker = text[open]
         val bodyStart = open + 1
@@ -602,11 +673,13 @@ object OrgFaceScanner {
 
         val limit = minOf(text.length, open + MAX_EMPHASIS_BODY)
         var index = bodyStart + 1
+        val crossing = reserved.getOrNull(cursor)?.takeIf { it.start < open + MAX_EMPHASIS_BODY }
         while (index < limit) {
             val char = text[index]
             if (char == '\n') return -1
             if (char == marker && !text[index - 1].isWhitespace() && text[index - 1] != marker) {
-                if (isCloseBoundary(text, index) && !intersects(reserved, open, index + 1)) {
+                val crosses = crossing != null && crossing.start < index + 1 && open < crossing.end
+                if (isCloseBoundary(text, index) && !crosses) {
                     return index
                 }
             }
@@ -619,7 +692,7 @@ object OrgFaceScanner {
     // Line helpers
     // ------------------------------------------------------------------
 
-    private fun firstNonSpace(line: String): Int {
+    private fun firstNonSpace(line: CharSequence): Int {
         var index = 0
         while (index < line.length && (line[index] == ' ' || line[index] == '\t')) index++
         return index
@@ -634,14 +707,14 @@ object OrgFaceScanner {
     }
 
     /** `true` when the line is `#+BEGIN_…` or `#+END_…` (any case, any indent). */
-    private fun isBlockDelimiter(line: String): Boolean = isBlockBegin(line) || isBlockEnd(line)
+    private fun isBlockDelimiter(line: CharSequence): Boolean = isBlockBegin(line) || isBlockEnd(line)
 
-    private fun isBlockBegin(line: String): Boolean {
+    private fun isBlockBegin(line: CharSequence): Boolean {
         val start = firstNonSpace(line)
         return line.startsWith("#+begin_", start, ignoreCase = true)
     }
 
-    private fun isBlockEnd(line: String): Boolean {
+    private fun isBlockEnd(line: CharSequence): Boolean {
         val start = firstNonSpace(line)
         return line.startsWith("#+end_", start, ignoreCase = true)
     }
@@ -652,13 +725,13 @@ object OrgFaceScanner {
      * for the face). Called only in the "plain line" state: blocks and drawers
      * win over it.
      */
-    private fun isTableRow(line: String): Boolean {
+    private fun isTableRow(line: CharSequence): Boolean {
         val start = firstNonSpace(line)
         return start < line.length && line[start] == '|'
     }
 
     /** `:NAME:` spanning the whole (trimmed) line, or `null`. */
-    private fun drawerDelimiter(line: String): IntRange? {
+    private fun drawerDelimiter(line: CharSequence): IntRange? {
         val start = firstNonSpace(line)
         if (start >= line.length || line[start] != ':') return null
         var end = start + 1
@@ -672,7 +745,7 @@ object OrgFaceScanner {
     }
 
     /** The `:KEY:` part of a `:KEY: value` property line, or `null`. */
-    private fun propertyKey(line: String): IntRange? {
+    private fun propertyKey(line: CharSequence): IntRange? {
         val start = firstNonSpace(line)
         if (start >= line.length || line[start] != ':') return null
         var end = start + 1
@@ -683,7 +756,7 @@ object OrgFaceScanner {
     }
 
     /** The list bullet (`-`, `+`, `1.`, `1)`) at the start of the line, or `null`. */
-    private fun listBullet(line: String): IntRange? {
+    private fun listBullet(line: CharSequence): IntRange? {
         val start = firstNonSpace(line)
         if (start >= line.length) return null
         val char = line[start]
@@ -744,13 +817,6 @@ object OrgFaceScanner {
         if (offset == 0 || spans.isEmpty()) return spans
         return spans.map { span -> span.copy(start = span.start + offset, end = span.end + offset) }
     }
-
-    private fun intersects(spans: List<OrgFaceSpan>, start: Int, end: Int): Boolean =
-        spans.any { span -> span.start < end && start < span.end }
-
-    /** The span covering [index] (`start <= index < end`), if any. */
-    private fun coveringSpan(spans: List<OrgFaceSpan>, index: Int): OrgFaceSpan? =
-        spans.firstOrNull { span -> index >= span.start && index < span.end }
 
     private const val HTTP_SCHEME = "http://"
 }

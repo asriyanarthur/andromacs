@@ -1,5 +1,7 @@
 package com.example.andromacs.feature.editor
 
+import androidx.compose.runtime.State
+import androidx.compose.ui.text.TextLayoutResult
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventLog
 import com.example.andromacs.core.parser.OrgFaceScanner
@@ -13,10 +15,14 @@ import kotlin.math.abs
  * The field of the windowed editor draws every line of its window on every
  * frame, styled or not, and a styled line costs several plain ones. So only
  * a band of lines is styled: the lines the viewport shows plus
- * [MARGIN_LINES] on both sides. The band follows the viewport with
- * hysteresis ([HighlightBandState]): it moves only when the viewport with
- * its margin leaves it, so a keystroke inside the band does not rebuild the
- * transformation.
+ * [MARGIN_LINES] on both sides.
+ *
+ * A change of the band is a new transformation and a new layout of the whole
+ * window. So the band follows the viewport with hysteresis
+ * ([HighlightBandState]): it is kept while the viewport stays well inside
+ * it. Neither a keystroke nor a scroll of up to [MARGIN_LINES] −
+ * [KEEP_LINES] lines rebuilds it, and a fling rebuilds it every 45 lines or
+ * so, not on every frame.
  *
  * The viewport is measured in the lines of the text layout — a wrapped line
  * is several of them — and the band is named in the lines of the text, the
@@ -24,31 +30,31 @@ import kotlin.math.abs
  * shows, and the band is the lines holding them. Lines, not characters, so
  * that a keystroke inside the band leaves it as it is.
  *
- * Pure logic, tested on the JVM; the screen supplies the line boxes and the
- * line offsets of the text layout.
+ * Pure logic, tested on the JVM; the screen supplies the text of the field,
+ * its scroll and the layout, and the text is read through [CharSequence]:
+ * nothing here copies the window.
  */
 internal object EditorHighlightBand {
 
     /** Lines styled on each side of the viewport (about one screen of a phone). */
     const val MARGIN_LINES: Int = 60
 
+    /**
+     * How close (in lines) the viewport may come to an edge of the band
+     * before the band is rebuilt around it. It absorbs what the estimates
+     * of a single frame may be off by: a line break that comes and goes, a
+     * wrapped line.
+     */
+    const val KEEP_LINES: Int = 15
+
     /** Lines a viewport shows while no layout exists yet. */
     const val ASSUMED_VISIBLE_LINES: Int = 45
 
     /**
-     * The lines to style around the [visible] ones of a text of [lineCount]
-     * lines: [margin] on both sides, inside the text.
-     */
-    fun withMargin(visible: IntRange, lineCount: Int, margin: Int = MARGIN_LINES): IntRange {
-        if (lineCount <= 0 || visible.isEmpty()) return IntRange.EMPTY
-        return (visible.first - margin).coerceAtLeast(0)..(visible.last + margin).coerceAtMost(lineCount - 1)
-    }
-
-    /**
      * The characters of the lines [lines] of a layout: from the start of the
-     * first to the end of the last, its line break included — half-open, as
-     * `[first, last + 1)`. [lineStart] and [lineEnd] answer for a line of the
-     * layout, [lineEnd] with its line break.
+     * first to the end of the last — half-open, `[first, last + 1)`.
+     * [lineStart] answers for a line of the layout; [lineEnd] for the end of
+     * its visible characters, without its line break.
      */
     fun characters(lines: IntRange, lineStart: (Int) -> Int, lineEnd: (Int) -> Int): IntRange {
         if (lines.isEmpty()) return IntRange.EMPTY
@@ -61,15 +67,28 @@ internal object EditorHighlightBand {
      * The lines of [text] — separated by line breaks — that hold the
      * characters `[start, end)`. A line that starts before [start] and
      * continues after it (the second visual line of a wrapped line of the
-     * layout begins in the middle of it) is included.
+     * layout begins in the middle of it) is included; so is a line that ends
+     * with the line break the range ends on. An empty range of characters is
+     * no line. One pass over the text, and only up to [end].
      */
     fun logicalLines(text: CharSequence, start: Int, end: Int): IntRange {
-        if (end <= start) return IntRange.EMPTY
-        val from = start.coerceIn(0, text.length)
-        val to = end.coerceIn(from, text.length)
+        val length = text.length
+        val from = start.coerceIn(0, length)
+        val to = end.coerceIn(from, length)
         if (to <= from) return IntRange.EMPTY
-        return lineBreaks(text, 0, from)..lineBreaks(text, 0, to - 1)
+        var breaks = 0
+        var first = 0
+        for (index in 0 until to) {
+            if (index == from) first = breaks
+            if (text[index] == '\n') breaks++
+        }
+        // The character the range ends on belongs to the line it ends.
+        val last = if (text[to - 1] == '\n') breaks - 1 else breaks
+        return first..last
     }
+
+    /** How many lines the [text] has: its line breaks plus one. */
+    fun lineCount(text: CharSequence): Int = lineBreaks(text, 0, text.length) + 1
 
     /**
      * The lines whose box meets the viewport `[scrollPx, scrollPx + viewportPx)`.
@@ -125,8 +144,7 @@ internal object EditorHighlightBand {
      *
      * Texts of equal length are taken as the same lines: replacing a line
      * break by a character without changing the length is not an edit an
-     * editor makes. The answer is clipped by [withMargin] afterwards, so it
-     * may name lines the new text does not have.
+     * editor makes. The answer may name lines the new text does not have.
      */
     fun throughEdit(visible: IntRange, oldText: CharSequence, newText: CharSequence): IntRange {
         if (visible.isEmpty() || oldText.length == newText.length) return visible
@@ -156,33 +174,192 @@ internal object EditorHighlightBand {
         }
         return count
     }
+
+    // ------------------------------------------------------------------
+    // What the viewport shows: from the layout to the lines of the text
+    // ------------------------------------------------------------------
+
+    /**
+     * What is read from the layout of the field. A `TextLayoutResult`
+     * ([asFieldLayout]), or its stand-in in a JVM test.
+     */
+    interface FieldLayout {
+        /** Lines of the layout: a wrapped line of the text is several. */
+        val lineCount: Int
+
+        /** The text that was laid out. */
+        val text: CharSequence
+
+        fun lineTop(line: Int): Float
+
+        fun lineBottom(line: Int): Float
+
+        /** Offset of the first character of the line. */
+        fun lineStart(line: Int): Int
+
+        /** End of the visible characters of the line, without its line break. */
+        fun lineEnd(line: Int): Int
+    }
+
+    /**
+     * What the viewport shows: the lines of the text, and how many the text
+     * has. [assumed] is `true` while not even the line height is known — the
+     * first frames of a screen: the count of the lines is a guess then.
+     */
+    data class Viewport(val lines: IntRange, val lineCount: Int, val assumed: Boolean = false)
+
+    /**
+     * The lines of the field [text] that the viewport
+     * `[scrollPx, scrollPx + viewportPx)` shows.
+     *
+     * - With no layout of this window yet — none exists, or [layout] speaks
+     *   for another window ([layoutOrigin] ≠ [windowOrigin]: the frame of a
+     *   shift, S-029/T-162): from the scroll and [lineHeightPx] alone, every
+     *   line one row high. A wrapped line above the viewport makes the true
+     *   number smaller — the margin of the band covers that until the layout
+     *   arrives.
+     * - With a layout of [text]: exactly, through the characters the
+     *   viewport shows.
+     * - With a layout of an older text (the frame between an edit and the
+     *   layout of the new text): the lines of the old text, moved by the
+     *   edit ([throughEdit]).
+     *
+     * [lineCount] is the number of lines of the [text] ([lineCount]); the
+     * caller keeps it per version of the text, so that a scroll frame does
+     * not walk the whole window.
+     */
+    fun shown(
+        text: CharSequence,
+        scrollPx: Int,
+        viewportPx: Int,
+        lineHeightPx: Float,
+        layout: FieldLayout?,
+        layoutOrigin: Int,
+        windowOrigin: Int,
+        lineCount: Int,
+    ): Viewport {
+        // The layout speaks for the lines of the window the field shows now,
+        // or for none.
+        if (layout == null || layoutOrigin != windowOrigin) {
+            val first = estimatedFirstLine(scrollPx, lineHeightPx)
+            val known = lineHeightPx > 0f
+            val rows = if (known) (viewportPx / lineHeightPx).toInt() else ASSUMED_VISIBLE_LINES
+            return Viewport(first..(first + rows), lineCount, assumed = !known)
+        }
+        val visual = visibleLines(layout.lineCount, scrollPx, viewportPx, layout::lineTop, layout::lineBottom)
+        val chars = characters(visual, layout::lineStart, layout::lineEnd)
+        val laidOut = layout.text
+        if (laidOut.length == text.length) {
+            // The layout is of the text the field holds.
+            return Viewport(logicalLines(text, chars.first, chars.last + 1), lineCount)
+        }
+        // The text changed since this layout: the lines of the old text, moved by the edit.
+        val lines = throughEdit(logicalLines(laidOut, chars.first, chars.last + 1), laidOut, text)
+        return Viewport(lines, lineCount)
+    }
+
+    /**
+     * The band to style on this update of the screen.
+     *
+     * While the highlight is off nothing else is computed: the switch of the
+     * on-device A/B changes the faces and nothing else (AC-7 of T-395) — no
+     * walk over the window on a scroll frame, no recomposition of the screen
+     * when the viewport moves.
+     *
+     * [enabled] is a [State] on purpose: this runs inside a `derivedStateOf`
+     * whose lambda is created once, and the lambda of one composition must
+     * see every later value of the switch — a `Boolean` captured there would
+     * stay the first one.
+     */
+    fun bandFor(state: HighlightBandState, enabled: State<Boolean>, viewport: () -> Viewport): IntRange =
+        if (enabled.value) state.bandFor(viewport()) else IntRange.EMPTY
 }
 
+/** The layout of the field as [EditorHighlightBand.FieldLayout]. */
+internal fun TextLayoutResult.asFieldLayout(): EditorHighlightBand.FieldLayout =
+    object : EditorHighlightBand.FieldLayout {
+        override val lineCount: Int get() = this@asFieldLayout.lineCount
+        override val text: CharSequence get() = this@asFieldLayout.layoutInput.text.text
+
+        override fun lineTop(line: Int): Float = this@asFieldLayout.getLineTop(line)
+
+        override fun lineBottom(line: Int): Float = this@asFieldLayout.getLineBottom(line)
+
+        override fun lineStart(line: Int): Int = this@asFieldLayout.getLineStart(line)
+
+        override fun lineEnd(line: Int): Int = this@asFieldLayout.getLineEnd(line, visibleEnd = true)
+    }
+
 /**
- * The band in use. It is kept while it covers what the viewport needs and
- * replaced only when it does not (T-395): the transformation is not rebuilt
- * by a keystroke typed inside the band.
+ * The band in use, kept from one update of the screen to the next (T-395).
+ *
+ * A change of the band costs a layout of the whole window, so the band is
+ * rebuilt only when it no longer serves the viewport:
+ *
+ * - the viewport left the band, or came within [EditorHighlightBand.KEEP_LINES]
+ *   of an edge that has text beyond it;
+ * - the band grew wider than the viewport plus [EditorHighlightBand.MARGIN_LINES]
+ *   on each side twice over (an edit that put many lines inside the viewport
+ *   estimates them generously for one frame).
+ *
+ * Otherwise the band stays as it is: a keystroke inside it, and a scroll of
+ * up to [EditorHighlightBand.MARGIN_LINES] − [EditorHighlightBand.KEEP_LINES]
+ * lines, do not rebuild it. The band is clipped at the first line of the text
+ * and may run past its last one: lines typed at the very end find room in it.
+ *
+ * A band built on an [EditorHighlightBand.Viewport.assumed] viewport — before
+ * the first layout of a screen — is replaced by the first better one.
  */
 internal class HighlightBandState {
     var band: IntRange? = null
         private set
 
-    /** The band to use for [needed]: the current one while it covers it, else [needed]. */
-    fun bandFor(needed: IntRange): IntRange {
+    /** The band in use was built on an [EditorHighlightBand.Viewport.assumed] viewport. */
+    private var assumed = false
+
+    /** The band to use for the [viewport]; see the class description. */
+    fun bandFor(viewport: EditorHighlightBand.Viewport): IntRange {
         val current = band
-        if (current != null && !needed.isEmpty() && current.first <= needed.first && current.last >= needed.last) {
-            return current
-        }
-        band = needed
-        return needed
+        val next = if (current != null && isKept(current, viewport)) current else rebuild(viewport)
+        band = next
+        return next
+    }
+
+    private fun rebuild(viewport: EditorHighlightBand.Viewport): IntRange {
+        val visible = viewport.lines
+        assumed = viewport.assumed
+        if (visible.isEmpty() || viewport.lineCount <= 0) return IntRange.EMPTY
+        // Not clipped at the end of the text: a line typed at the very end of
+        // the text finds room in the band instead of rebuilding it on every
+        // Enter. The scanner reads no further than the text goes.
+        val margin = EditorHighlightBand.MARGIN_LINES
+        return (visible.first - margin).coerceAtLeast(0)..(visible.last + margin)
+    }
+
+    private fun isKept(band: IntRange, viewport: EditorHighlightBand.Viewport): Boolean {
+        val visible = viewport.lines
+        if (visible.isEmpty()) return false
+        // Built on a guess of the viewport: replaced by a better one as soon as it comes.
+        if (assumed && !viewport.assumed) return false
+        val above = visible.first - band.first
+        val below = band.last - visible.last
+        if (above < 0 || below < 0) return false
+        val keep = EditorHighlightBand.KEEP_LINES
+        val limit = 2 * EditorHighlightBand.MARGIN_LINES
+        val textAbove = band.first > 0
+        val textBelow = band.last < viewport.lineCount - 1
+        return above <= limit && below <= limit &&
+            (!textAbove || above >= keep) &&
+            (!textBelow || below >= keep)
     }
 }
 
 /**
  * Faces of the band's lines for whatever text the field holds (T-395): the
- * text is split into its first lines up to the band, and
+ * text is cut into its first lines up to the end of the band, and
  * [OrgFaceScanner.scanBand] walks them — the lines above the band only to
- * carry the block and drawer state.
+ * carry the block and drawer state. The lines are views of the text
+ * ([CharSequence]): nothing is copied for the lines above the band.
  */
 internal class BandFaceScanner(
     private val band: IntRange,
@@ -192,33 +369,50 @@ internal class BandFaceScanner(
     override fun spans(text: CharSequence): List<OrgFaceSpan> {
         if (band.isEmpty()) return emptyList()
         val wanted = band.last + 1
-        val lines = ArrayList<String>(wanted)
         val length = text.length
+        val lines = ArrayList<CharSequence>(wanted.coerceIn(0, 512))
         var start = 0
         while (lines.size < wanted && start <= length) {
             var end = start
             while (end < length && text[end] != '\n') end++
-            lines += text.subSequence(start, end).toString()
+            lines += Slice(text, start, end)
             start = end + 1
         }
-        val first = band.first.coerceAtMost(lines.size)
+        val first = band.first.coerceIn(0, lines.size)
         val last = wanted.coerceAtMost(lines.size)
         return OrgFaceScanner.scanBand(lines, first, last, keywords)
     }
 }
 
+/** `[start, end)` of a text as a character sequence: no character is copied. */
+private class Slice(private val text: CharSequence, private val start: Int, private val end: Int) : CharSequence {
+    override val length: Int get() = end - start
+
+    override fun get(index: Int): Char = text[start + index]
+
+    override fun subSequence(startIndex: Int, endIndex: Int): CharSequence = Slice(text, start + startIndex, start + endIndex)
+
+    /** Only the lines of the band are ever read as strings. */
+    override fun toString(): String {
+        val chars = CharArray(length)
+        for (index in chars.indices) chars[index] = text[start + index]
+        return String(chars)
+    }
+}
+
 /**
  * What the journal gets from the band scans (T-395; S-013 FR-3/FR-8): one
- * `perf.editor.highlight` record per [every] scans — the scan now runs on
- * the UI thread, inside the layout of the field — and at most one
- * `ui.faces.scanner_error` per [errorWindowMillis]: a failing scan must not
- * flood the journal on every frame.
+ * `perf.editor.highlight` record per [every] scans — the scan now runs on the
+ * UI thread, inside the layout of the field — and at most one
+ * `ui.faces.scanner_error` per [errorWindowNanos]: a failing scan must not
+ * flood the journal on every frame. The window is measured on a monotonic
+ * clock ([now]): a wall clock that jumps back must not silence the errors.
  */
 internal class HighlightDiagnostics(
     private val log: EventLog = AppLog.log,
     private val every: Int = MEASURE_EVERY,
-    private val errorWindowMillis: Long = 5_000L,
-    private val now: () -> Long = System::currentTimeMillis,
+    private val errorWindowNanos: Long = 5_000_000_000L,
+    private val now: () -> Long = System::nanoTime,
 ) {
     private var scans = 0
     private var lastErrorAt: Long? = null
@@ -241,7 +435,7 @@ internal class HighlightDiagnostics(
         return result.getOrElse { error ->
             val time = now()
             val last = lastErrorAt
-            if (last == null || time - last >= errorWindowMillis) {
+            if (last == null || time - last >= errorWindowNanos) {
                 lastErrorAt = time
                 log.event(
                     SCANNER_ERROR,

@@ -24,6 +24,7 @@ import com.example.andromacs.core.logging.LogRecord
 import com.example.andromacs.ui.theme.AndromacsTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.FixMethodOrder
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -158,7 +159,13 @@ class EditorTypingPerfProbeTest : EditorScreenTestBase() {
         commit: (Int) -> Unit = { type(('a' + it % 26)) },
         expected: String = "abcdefghijklmnopqrstuvwxyz".take(typed.coerceAtMost(26)),
         unit: String = "key",
+        highlight: Boolean = true,
+        warmUp: Int = 60,
     ) {
+        EditorHighlightSwitch.set(highlight)
+        // Журнал — тот же экземпляр, что держит экран (AppLog.reset() его подменил бы);
+        // записи прежних вариантов и классов не должны попасть в строку highlight.
+        AppLog.log.clearRecent()
         composeRule.setContent {
             AndromacsTheme {
                 EditorRoute(
@@ -177,7 +184,7 @@ class EditorTypingPerfProbeTest : EditorScreenTestBase() {
         emacsFocusAndHome()
         // Разогрев: JIT, кэши, первые раскладки. Числа не должны зависеть от того,
         // каким по счёту в процессе идёт вариант.
-        repeat(60) { type('w') }
+        repeat(warmUp) { type('w') }
         repeat(warm) { commit(it) }
         composeRule.waitForIdle()
 
@@ -206,6 +213,17 @@ class EditorTypingPerfProbeTest : EditorScreenTestBase() {
         val window = (composeRule as AndroidComposeTestRule<*, *>).activity.window
         window.addOnFrameMetricsAvailableListener(listener, handler)
 
+        // T-395: время полосного скана на этом устройстве — записи этого варианта
+        // от старта (одна запись на 20 сканов: мс / строк полосы / спанов).
+        println(
+            "PROBE highlight [$label] " +
+                AppLog.log.recentRecords().filter { it.name == HighlightDiagnostics.PERF_HIGHLIGHT }
+                    .joinToString(",") { record ->
+                        val timing = record as LogRecord.Timing
+                        "${timing.durationMillis}ms/${timing.attributes[HighlightDiagnostics.ATTR_LINES]}lines/" +
+                            "${timing.attributes[HighlightDiagnostics.ATTR_SPANS]}spans"
+                    },
+        )
         // Тот же экземпляр журнала, что держит экран (AppLog.reset() его подменил бы).
         AppLog.log.clearRecent()
         AppLog.log.resetCounters()
@@ -285,35 +303,40 @@ class EditorTypingPerfProbeTest : EditorScreenTestBase() {
     @Test
     fun f_smallFileAgain() = probe("T2 small: 420 lines, after the typing variants", homeLike(60))
 
-    /** Что лежит в системном буфере для `C-y`: две строки, как убитые строки. */
-    private val yanked = "* TODO вставленная строка заметки :probe:\nтекст вставки,\n"
+    /** Строка, насыщенная ссылками, длины [length]: худший вход инлайн-скана (ревью круга 2, M-2). */
+    private fun denseLine(length: Int): String =
+        "<https://a.co> ".repeat(length / 15) + "x".repeat(length % 15)
 
     @Test
-    fun g_yankOnHomeLike() {
-        // Review M-1: `C-y` писал документ целиком; теперь — одна правка диапазона.
-        setClipboard(yanked)
-        probe(
-            "U-yank  home-like 10.8k lines, 14 x C-y",
-            homeLike(1_543),
-            warm = 14,
-            growth = yanked.length,
-            commit = { yankWithEmacsKeys() },
-            expected = yanked.repeat(28),
-            unit = "cmd",
-        )
+    fun i_denseLinesUnderTheInlineLimit() {
+        // Строки по 10 000 знаков, ровно под пределом FR-C4: инлайн-скан идёт по всем,
+        // и раскладка поля с тысячами спанов стоит секундЫ (T-395: известный остаток,
+        // не подсветка — то же было и до круга 2). Здесь важно время скана в записях
+        // `perf.editor.highlight`; поэтому мало клавиш.
+        val line = denseLine(10_000)
+        probe("P  10 x 10,000 B link-dense, the inline limit", (0 until 10).joinToString("\n") { line } + "\n", typed = 4, warmUp = 8)
     }
 
     @Test
-    fun h_yankOnSmallFile() {
-        setClipboard(yanked)
-        probe(
-            "T3 small: 420 lines, 14 x C-y",
-            homeLike(60),
-            warm = 14,
-            growth = yanked.length,
-            commit = { yankWithEmacsKeys() },
-            expected = yanked.repeat(28),
-            unit = "cmd",
-        )
+    fun j_denseLinesOverTheInlineLimit() {
+        // Строки по 62 000 знаков: выше предела FR-C4, инлайн-скан пропускается.
+        val line = denseLine(62_000)
+        probe("Q  5 x 62,000 B link-dense, over the inline limit", (0 until 5).joinToString("\n") { line } + "\n", typed = 4, warmUp = 8)
+    }
+
+    /** Эталон «поля без transformation» на устройстве: один кадр на клавишу. */
+    @Test
+    fun k_wideShortWithoutHighlight() {
+        probe("A-off  2300 x 177B, highlight off", wide(2_300), highlight = false)
+    }
+
+    @Test
+    fun l_homeLikeWithoutHighlight() {
+        probe("U-off  home-like 10.8k lines, highlight off", homeLike(1_543), highlight = false)
+    }
+
+    @After
+    fun highlightBackOn() {
+        EditorHighlightSwitch.set(true)
     }
 }

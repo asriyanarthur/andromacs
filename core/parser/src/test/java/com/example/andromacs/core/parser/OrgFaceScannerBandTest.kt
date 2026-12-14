@@ -144,6 +144,145 @@ class OrgFaceScannerBandTest {
         }
     }
 
+    // --- cost on the UI thread (T-395, review M-2: the band scan runs in the layout) ---
+
+    /** A line of [links] angle links and [tail] other characters. */
+    private fun linkLine(links: Int, tail: Int, head: String = ""): String =
+        head + "<https://a.co> ".repeat(links) + "x".repeat(tail)
+
+    @Test
+    fun `a line above the inline limit keeps its face as a whole and is not scanned inside`() {
+        val limit = OrgFaceScanner.MAX_INLINE_LINE
+        assertEquals(10_000, limit)
+
+        // A link-dense heading just above the limit: the stars and the title are one HEADING
+        // face, the links and the bold inside are not looked for.
+        val long = "* " + linkLine(660, 92) + " *bold*"
+        assertEquals(limit + 1, long.length)
+        assertEquals(
+            listOf(OrgFaceSpan(0, 1, OrgFace.HEADING, level = 1), OrgFaceSpan(2, long.length, OrgFace.HEADING, level = 1)),
+            OrgFaceScanner.scanBlock(listOf(long)),
+        )
+
+        // The same line one character shorter is scanned inside: the links and the bold are faces.
+        val short = "* " + linkLine(660, 91) + " *bold*"
+        assertEquals(limit, short.length)
+        val inside = OrgFaceScanner.scanBlock(listOf(short))
+        assertTrue(inside.count { it.face == OrgFace.LINK } == 660)
+        assertTrue(inside.any { it.face == OrgFace.BOLD })
+
+        // A bullet keeps its face on a long line; the body of the line gets none (the
+        // short one gets its links).
+        val bullet = "- " + linkLine(700, 0)
+        assertEquals(
+            listOf(OrgFaceSpan(0, 1, OrgFace.LIST_BULLET)),
+            OrgFaceScanner.scanBlock(listOf(bullet), TodoKeywordSet.DEFAULT),
+        )
+        val shortBullet = "- " + linkLine(660, 98)
+        assertEquals(limit, shortBullet.length)
+        assertEquals(
+            660,
+            OrgFaceScanner.scanBlock(listOf(shortBullet)).count { it.face == OrgFace.LINK },
+        )
+        // A long line inside a block is the block's face, as every line of the block.
+        val body = "x".repeat(10_500)
+        assertEquals(
+            listOf(OrgFaceSpan(12, 12 + body.length, OrgFace.BLOCK_BODY)),
+            OrgFaceScanner.scanBand(listOf("#+BEGIN_SRC", body), 1, 2),
+        )
+        // A long plain line: nothing at all (the paragraph face is the absence of a span).
+        assertEquals(emptyList<OrgFaceSpan>(), OrgFaceScanner.scanBlock(listOf(linkLine(700, 0))))
+    }
+
+    @Test
+    fun `the band scan of pathological lines stays linear`() {
+        // The thresholds are an order of magnitude over the expected time
+        // (a quadratic pass is 50-100x): the test guards the complexity, not
+        // a frame, and must hold under a loaded parallel run of the suite.
+        fun millis(block: () -> Unit): Double {
+            // Warm up, then the mean of 20 runs.
+            repeat(5) { block() }
+            val started = System.nanoTime()
+            repeat(20) { block() }
+            return (System.nanoTime() - started) / 20 / 1_000_000.0
+        }
+
+        // A link-dense line far above the inline limit: the inline pass is skipped.
+        val huge = linkLine(4_000, 10_000)
+        val hugeMs = millis { OrgFaceScanner.scanBand(listOf(huge), 0, 1) }
+        assertTrue(hugeMs < 20, "FR-C4: $hugeMs ms")
+
+        // A link-dense line right under the limit: linear in its length.
+        val dense = linkLine(660, 100)
+        assertEquals(OrgFaceScanner.MAX_INLINE_LINE, dense.length)
+        val denseMs = millis { OrgFaceScanner.scanBlock(listOf(dense)) }
+        assertTrue(denseMs < 20, "link-dense line: $denseMs ms")
+
+        // Unclosed brackets: linear too (the rest of the line was searched once per `[[`).
+        val open = "[[".repeat(OrgFaceScanner.MAX_INLINE_LINE / 2)
+        assertEquals(OrgFaceScanner.MAX_INLINE_LINE, open.length)
+        val openMs = millis { OrgFaceScanner.scanBlock(listOf(open)) }
+        assertTrue(openMs < 20, "unclosed brackets: $openMs ms")
+
+        // A band of 160 such lines (the viewport and its margins).
+        val bandMs = millis { OrgFaceScanner.scanBand(List(160) { dense }, 20, 180) }
+        assertTrue(bandMs < 80, "band of dense lines: $bandMs ms")
+    }
+
+    @Test
+    fun `a line without a single marker character is not scanned inside`() {
+        // T-395 (review M-2): the scan runs on the UI thread; a plain line must
+        // cost one look at its characters, not three passes with link lookups.
+        val plain = listOf(
+            "line 0001 filler xxxx",
+            "Просто текст, 123 — без разметки. (скобки) «кавычки» ;:!? etc.",
+            "SCHEDULED 2026-12-14 Mon",
+            "a b\tc",
+            "http x", "HTTP", "ttp", "h", "H",
+            "x".repeat(10_000),
+        )
+        for (line in plain) assertEquals(emptyList<OrgFaceSpan>(), OrgFaceScanner.scanInline(line), line.take(40))
+
+        // Every inline face starts with a character the quick look knows.
+        for (link in listOf("<https://a.co>", "[[x]]", "[[x][y]]", "https://a.co", "HTTPS://a.co")) {
+            assertEquals(listOf(OrgFaceSpan(0, link.length, OrgFace.LINK)), OrgFaceScanner.scanInline(link), link)
+        }
+        for (stamp in listOf("<2026-12-14 Mon>", "[2026-12-14]")) {
+            assertEquals(listOf(OrgFaceSpan(0, stamp.length, OrgFace.TIMESTAMP)), OrgFaceScanner.scanInline(stamp), stamp)
+        }
+        for ((text, face) in listOf("*b*" to OrgFace.BOLD, "/i/" to OrgFace.ITALIC, "_u_" to OrgFace.UNDERLINE, "+s+" to OrgFace.STRIKE, "~c~" to OrgFace.CODE, "=v=" to OrgFace.VERBATIM)) {
+            assertEquals(listOf(OrgFaceSpan(1, 2, face)), OrgFaceScanner.scanInline(text), text)
+        }
+
+        fun millis(block: () -> Unit): Double {
+            repeat(5) { block() }
+            val started = System.nanoTime()
+            repeat(20) { block() }
+            return (System.nanoTime() - started) / 20 / 1_000_000.0
+        }
+        // The plain lines of a band the size of the dense one: a fraction of its price.
+        val plainBand = List(160) { "line %04d filler %s".format(it, "x".repeat(9_970)) }
+        val plainMs = millis { OrgFaceScanner.scanBand(plainBand, 20, 180) }
+        assertTrue(plainMs < 40, "band of plain long lines: $plainMs ms")
+    }
+
+    @Test
+    fun `the lines above the band may be cheap views`() {
+        val text = "#+BEGIN_EXAMPLE\n* in the block\n#+END_EXAMPLE\n:PROPERTIES:\n:ID: x\n:END:\n* TODO real :tag:\nbody *bold*"
+        val lines = text.split('\n')
+        // A slice of the whole text per line: no string is made for the lines above the band.
+        val slices = mutableListOf<CharSequence>()
+        var start = 0
+        for (line in lines) {
+            slices += text.subSequence(start, start + line.length)
+            start += line.length + 1
+        }
+        val bandStart = lines.take(6).sumOf { it.length + 1 }
+        val expected = OrgFaceScanner.scanBlock(lines).filter { it.start >= bandStart }
+        assertTrue(expected.isNotEmpty())
+        assertEquals(expected, OrgFaceScanner.scanBand(slices, 6, 8))
+    }
+
     /** `scanBlock` with the spans of the lines outside `[first, last)` removed. */
     private fun blockFiltered(
         lines: List<String>,

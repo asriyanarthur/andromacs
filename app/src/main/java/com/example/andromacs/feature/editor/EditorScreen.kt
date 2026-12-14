@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -168,6 +169,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
@@ -1732,9 +1734,16 @@ private fun EditorContent(
     // per change of the text, and never a frame that shows the faces of an
     // older text. What costs is not the scan but painting a styled line, on
     // every frame of the field: so only a band of lines is styled, the lines
-    // of the viewport plus a margin ([EditorHighlightBand]). The band is a
-    // derived state — it is recalculated on every scroll frame, and the screen
-    // recomposes only when it moves.
+    // of the viewport plus a margin ([EditorHighlightBand]).
+    //
+    // The band is a derived state, recalculated on every scroll frame from
+    // the scroll and the layout; the text is read through the buffer, never
+    // copied. The screen recomposes — and the field is laid out again — only
+    // when the band moves, which the hysteresis of the band keeps rare
+    // ([HighlightBandState]). The lambda of the derived state is created
+    // once per window: everything it reads that may change is a state read
+    // inside it (the layout, its origin, the switch) — a value captured from
+    // the first composition would never be seen to change.
     //
     // Two guards survive from T-170: a window above `MAX_HIGHLIGHT_LINES` is
     // painted plain (FR-C4) and any scanner failure degrades to plain text and
@@ -1750,56 +1759,44 @@ private fun EditorContent(
     // it speaks of other lines until the new layout arrives.
     var layoutOrigin by remember { mutableStateOf<Int?>(null) }
     val bandState = remember(field.origin) { HighlightBandState() }
+    // T-395: the count is a derived state on the text of the field — read by
+    // the lambda of the band, which is created once and must not walk the
+    // whole window on every scroll frame to learn it.
+    val fieldLineCount: Int by remember { derivedStateOf { EditorHighlightBand.lineCount(field.charSequence) } }
+    // A state, like the layout it wraps: the lambda of the band is created
+    // once and must see every layout that comes, not the first composition's.
+    val fieldLayout: EditorHighlightBand.FieldLayout? by remember {
+        derivedStateOf { layout?.asFieldLayout() }
+    }
     val faceBand: IntRange by remember(field.origin) {
         derivedStateOf {
-            val textLength = field.textLength
-            val scroll = scrollState.value
-            val viewport = scrollState.viewportSize
-            val textLayout = layout?.takeIf { layoutOrigin == field.origin }
-            // In the lines of the text (a wrapped line is one), with the margin.
-            val visible: IntRange = when {
-                textLayout == null -> {
-                    // Before the first layout of a window: the viewport from the
-                    // line height alone. A wrapped line above the viewport makes the
-                    // true first line smaller — the margin covers that.
-                    val first = EditorHighlightBand.estimatedFirstLine(scroll, lineHeightPx)
-                    val shown = if (lineHeightPx > 0f) (viewport / lineHeightPx).toInt() else EditorHighlightBand.ASSUMED_VISIBLE_LINES
-                    val lines = field.text.count { it == '\n' } + 1
-                    EditorHighlightBand.withMargin(first..(first + shown), lines)
-                }
-
-                else -> {
-                    val lines = textLayout.lineCount
-                    val onScreen = EditorHighlightBand.withMargin(
-                        EditorHighlightBand.visibleLines(lines, scroll, viewport, textLayout::getLineTop, textLayout::getLineBottom),
-                        lines,
-                    )
-                    val chars = EditorHighlightBand.characters(onScreen, textLayout::getLineStart) { textLayout.getLineEnd(it, true) }
-                    val laidOut = textLayout.layoutInput.text.text
-                    val text = field.text
-                    if (laidOut.length == textLength) {
-                        // The layout is of the text the field holds.
-                        EditorHighlightBand.logicalLines(text, chars.first, chars.last + 1)
-                    } else {
-                        // The text changed since this layout: the lines of the old
-                        // text, moved by the edit.
-                        EditorHighlightBand.throughEdit(
-                            EditorHighlightBand.logicalLines(laidOut, chars.first, chars.last + 1),
-                            laidOut,
-                            text,
-                        )
-                    }
-                }
+            EditorHighlightBand.bandFor(bandState, EditorHighlightSwitch.enabled) {
+                EditorHighlightBand.shown(
+                    text = field.charSequence,
+                    scrollPx = scrollState.value,
+                    viewportPx = scrollState.viewportSize,
+                    lineHeightPx = lineHeightPx,
+                    layout = fieldLayout,
+                    layoutOrigin = layoutOrigin ?: -1,
+                    windowOrigin = field.origin,
+                    lineCount = fieldLineCount,
+                )
             }
-            bandState.bandFor(visible)
         }
     }
     // T-232 (S-021 FR-7): the faces use the effective set of the BUFFER — its
     // first `#+TODO:` directive, else the app fallback. An edit of the
-    // directive outside the visible window changes the set too; the lookup
-    // reads a few lines of the buffer (T-393).
-    val effectiveKeywords = remember(buffer, todoKeywords) { effectiveTodoKeywords(buffer, todoKeywords) }
-    val fieldLineCount = remember(fieldText) { fieldText.count { it == '\n' } + 1 }
+    // directive outside the visible window changes the set too. The lookup
+    // walks the text of the whole document (T-393: one pass, no materialized
+    // lines), so it stays off the keystroke path, on `Dispatchers.Default`, as
+    // it was in the highlight pass before T-395; the set is published only
+    // when it changes, and a keystroke gets no frame from it. (In composition
+    // it cost a pass over the document on every key: 17 ms/key for a 1.7 MB
+    // file on the emulator — the A/B of the circle of fixes.)
+    val effectiveKeywords by produceState(todoKeywords, buffer, todoKeywords) {
+        val found = withContext(Dispatchers.Default) { effectiveTodoKeywords(buffer, todoKeywords) }
+        if (value != found) value = found
+    }
     val orgFaces = LocalOrgFaces.current
     // S-047 FR-5 (T-269): курсор-блок — полупрозрачный primary ПОД текстом
     // (символ читается; точная Emacs-инверсия глифа — осознанное упрощение).
@@ -2130,7 +2127,8 @@ private fun EditorContent(
         val bandScanner: FieldFaceScanner? =
             if (highlightEnabled && EditorOutputTransformation.isHighlightable(fieldLineCount)) {
                 val scanner = BandFaceScanner(faceBand, effectiveKeywords)
-                val bandLines = faceBand.count()
+                // The band may run past the last line of the text; the journal counts the lines there are.
+                val bandLines = (faceBand.last.coerceAtMost(fieldLineCount - 1) - faceBand.first + 1).coerceAtLeast(0)
                 FieldFaceScanner { text -> highlightDiagnostics.scan(bandLines) { scanner.spans(text) } }
             } else {
                 null

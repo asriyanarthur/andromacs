@@ -241,6 +241,14 @@ class StateVisibleProjectionAdapter(
     /** Text the field shows. Materializes the field buffer: O(visible). */
     val text: String get() = state.text.toString()
 
+    /**
+     * The text the field shows as a sequence of characters (T-395): a view of
+     * the field buffer, nothing is copied — for the passes that only read
+     * (the band of the faces). It is the live buffer: it changes with the
+     * next edit of the field, so read it and let it go.
+     */
+    val charSequence: CharSequence get() = state.text
+
     val textLength: Int get() = state.text.length
 
     val selection: TextRange get() = state.selection

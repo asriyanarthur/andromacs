@@ -9,6 +9,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.LogRecord
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -67,6 +69,84 @@ class EditorHighlightBandTest : EditorScreenTestBase() {
     private fun scrollTop(): Float =
         composeRule.onNodeWithTag("editor-text").fetchSemanticsNode()
             .config[SemanticsProperties.VerticalScrollAxisRange].value()
+
+    private fun viewportHeight(): Float =
+        composeRule.onNodeWithTag("editor-text").fetchSemanticsNode().boundsInRoot.height
+
+    /** Logical line of the field text under the top of the viewport. */
+    private fun topLogicalLine(): Int {
+        val layout = fieldLayout()
+        val scroll = scrollTop()
+        var visual = 0
+        while (visual < layout.lineCount - 1 && layout.getLineBottom(visual) <= scroll) visual++
+        val offset = layout.getLineStart(visual)
+        val text = layout.layoutInput.text.text
+        var lines = 0
+        for (index in 0 until offset) {
+            if (text[index] == '\n') lines++
+        }
+        return lines
+    }
+
+    /**
+     * Headings of the viewport: how many start a visual line of it, and how
+     * many of those carry no span.
+     */
+    private class VisibleHeadings(val count: Int, val plain: Int)
+
+    private fun visibleHeadings(): VisibleHeadings {
+        val layout = fieldLayout()
+        val text = layout.layoutInput.text.text
+        val scroll = scrollTop()
+        val bottom = scroll + viewportHeight()
+        var count = 0
+        var plain = 0
+        for (line in 0 until layout.lineCount) {
+            if (layout.getLineBottom(line) <= scroll) continue
+            if (layout.getLineTop(line) >= bottom) break
+            val start = layout.getLineStart(line)
+            val heading = text.startsWith("* TODO", start) && (start == 0 || text[start - 1] == '\n')
+            if (heading) {
+                count++
+                if (spansOnLine(line) == 0) plain++
+            }
+        }
+        return VisibleHeadings(count, plain)
+    }
+
+    private fun noScannerError() {
+        assertTrue(
+            "a scan of the band failed",
+            AppLog.log.recentRecords().none { it.name == HighlightDiagnostics.SCANNER_ERROR },
+        )
+    }
+
+    /**
+     * Scrolls the viewport down line by line until the field is laid out
+     * again, and returns how many lines of the text the top of the viewport
+     * travelled by then (`-1` when it did not happen within [limit] lines).
+     * On every step the headings of the viewport are painted.
+     */
+    private fun scrollUntilRelayout(limit: Int): Int {
+        val before = fieldLayout()
+        val start = topLogicalLine()
+        var top = start
+        while (top - start < limit) {
+            assertTrue(scrollByPx(lineHeight()))
+            composeRule.waitForIdle()
+            val headings = visibleHeadings()
+            assertEquals("${headings.plain} headings of the viewport are plain at line $top", 0, headings.plain)
+            assertTrue("no heading to look at: the check is empty", headings.count > 0)
+            noScannerError()
+            top = topLogicalLine()
+            if (fieldLayout() !== before) {
+                assertNotSame("laid out again", before, fieldLayout())
+                return top - start
+            }
+            assertSame("a scroll of one line keeps the layout of the field", before, fieldLayout())
+        }
+        return -1
+    }
 
     @Test
     fun facesFollowTheViewport() {
@@ -137,6 +217,59 @@ class EditorHighlightBandTest : EditorScreenTestBase() {
         assertTrue(record.attributes.getValue(HighlightDiagnostics.ATTR_LINES).toInt() <= 45 + 2 * EditorHighlightBand.MARGIN_LINES + 10)
         assertTrue(record.attributes.getValue(HighlightDiagnostics.ATTR_SPANS).toInt() > 0)
         assertEquals(null, record.attributes["debounce_ms"])
+    }
+
+    @Test
+    fun aScrollOfALineDoesNotLayTheFieldOutAgain() {
+        setRouteContent(homeLike(1_543))
+        emacsFocusAndHome()
+        composeRule.waitForIdle()
+        composeRule.waitUntil(15_000) { spansOnLine(0) > 0 }
+
+        // Review of circle 2, M-1: a scroll of one line used to replace the band —
+        // a new transformation and a new layout of the whole window on every
+        // frame of a fling. Now the band is rebuilt once the viewport has
+        // travelled MARGIN - KEEP + 1 lines.
+        val step = EditorHighlightBand.MARGIN_LINES - EditorHighlightBand.KEEP_LINES + 1
+        // The first band was built while the soft keyboard was still opening (a
+        // taller viewport): it may last longer, never shorter.
+        val first = scrollUntilRelayout(limit = 3 * EditorHighlightBand.MARGIN_LINES)
+        assertTrue("laid out again after only $first lines", first >= step - 6)
+
+        // From there exactly the step, and the faces never left the viewport.
+        val second = scrollUntilRelayout(limit = 3 * EditorHighlightBand.MARGIN_LINES)
+        assertTrue("laid out again after $second lines", second in (step - 6)..(step + 4))
+    }
+
+    @Test
+    fun theBandSurvivesAShiftOfTheWindow() {
+        // Review of circle 2, m-5: the lines the layout names belong to one
+        // window; after a shift (S-029/T-162) the band is first estimated and
+        // then read from the layout of the new window.
+        setRouteContent(homeLike(1_543))
+        emacsFocusAndHome()
+        composeRule.waitForIdle()
+        composeRule.waitUntil(15_000) { spansOnLine(0) > 0 }
+        assertTrue(scrollByPx(-scrollTop()))
+
+        var shifts = 0
+        var text = fieldGeometry().text
+        var steps = 0
+        while (shifts < 3 && steps < 300) {
+            assertTrue(scrollByPx(1_500f))
+            composeRule.waitForIdle()
+            val shifted = fieldGeometry().text != text
+            if (shifted) shifts++
+            text = fieldGeometry().text
+            // At rest after every step the headings of the viewport are painted,
+            // whether the window shifted or not.
+            val headings = visibleHeadings()
+            assertEquals("after step $steps: ${headings.plain} headings are plain", 0, headings.plain)
+            assertTrue(headings.count > 0)
+            noScannerError()
+            steps++
+        }
+        assertTrue("the window shifted $shifts times in $steps steps", shifts >= 3)
     }
 
     @Test
