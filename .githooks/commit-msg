@@ -5,7 +5,8 @@
 # 1. Conventional Commits (docs/15 п.13): первая строка обязана быть
 #    <type>(<scope>): <subject>; типы — feat/fix/docs/test/refactor/chore/
 #    build/ci/perf. Служебные коммиты git'а (Merge/Revert/fixup!/squash!)
-#    не проверяются.
+#    освобождены ТОЛЬКО от формата; task-guard и fixture-guard работают
+#    для них так же, как для обычных коммитов (ревью T-396 D-1).
 #
 # 2. task-guard (R-TASK): коммит, меняющий код, обязан ссылаться на T-xxx
 #    (файл в docs/tasks/) или S-xxx (спека в docs/specs/), либо содержать
@@ -30,13 +31,15 @@ MSG_FILE="${1:?commit-msg: no message file argument}"
 
 SUBJECT="$(head -n 1 "$MSG_FILE")"
 
-# Служебные коммиты git'а (merge/rebase/autosquash) имеют свой формат.
+# Служебные коммиты git'а (merge/rebase/autosquash) имеют свой формат:
+# пропускаем только проверку формата, но не guard'ы (ревью D-1).
 case "$SUBJECT" in
-    Merge\ *|Revert\ *|fixup!\ *|squash!\ *) exit 0 ;;
+    Merge\ *|Revert\ *|fixup!\ *|squash!\ *) SKIP_FORMAT=1 ;;
+    *) SKIP_FORMAT=0 ;;
 esac
 
 # --- 1. Conventional Commits (T-396/ADR-0028) -------------------------------
-if ! printf '%s\n' "$SUBJECT" | grep -qE '^(feat|fix|docs|test|refactor|chore|build|ci|perf)(\([^)]+\))?!?: .{1,}'; then
+if [ "${SKIP_FORMAT:-0}" -eq 0 ] && ! printf '%s\n' "$SUBJECT" | grep -qE '^(feat|fix|docs|test|refactor|chore|build|ci|perf)(\([^)]+\))?!?: .{1,}'; then
     echo "commit-msg: первая строка не соответствует Conventional Commits (docs/15 п.13):" >&2
     echo "  $SUBJECT" >&2
     echo "Формат: <type>(<scope>): <subject>; типы: feat/fix/docs/test/refactor/chore/build/ci/perf." >&2
@@ -44,12 +47,15 @@ if ! printf '%s\n' "$SUBJECT" | grep -qE '^(feat|fix|docs|test|refactor|chore|bu
     exit 1
 fi
 
-STAGED="$(git diff --cached --name-only --diff-filter=ACMR)"
+# D (deleted) входит: удаление кода/фикстуры — такое же изменение (D-2).
+STAGED="$(git diff --cached --name-only --diff-filter=ACDMR)"
 
 # --- 2. task-guard (R-TASK; T-396/ADR-0028) -----------------------------------
 # «Код» — исходники, скрипты, сборка и E2E-флоу. Правки docs/CHANGELOG
 # проверку не требуют: их контур — docs-lint и сам процесс SDD.
-if printf '%s\n' "$STAGED" | grep -qE '\.(kt|kts|rs|java|py|sh|yaml|yml|toml|pro|gradle)$|^app/|^core/|^rust/|^scripts/|^\.maestro/|^\.github/'; then
+# .githooks/, gradlew и .properties — код/инфраструктура сборки без
+# «кодовых» расширений; правка самого guard'а обязана иметь задачу (D-3).
+if printf '%s\n' "$STAGED" | grep -qE '\.(kt|kts|rs|java|py|sh|yaml|yml|toml|pro|gradle|bat|properties)$|^\.githooks/|^app/|^core/|^rust/|^scripts/|^\.maestro/|^\.github/|(^|/)gradlew(\.bat)?$'; then
     TASK_ID="$(grep -oE '(T|S)-[0-9]{3,}' "$MSG_FILE" | head -n 1 || true)"
     if [ -n "$TASK_ID" ]; then
         if ls "docs/tasks/${TASK_ID}"-*.md >/dev/null 2>&1; then
