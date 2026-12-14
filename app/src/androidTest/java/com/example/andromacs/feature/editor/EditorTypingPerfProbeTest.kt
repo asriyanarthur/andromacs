@@ -310,7 +310,7 @@ class EditorTypingPerfProbeTest : EditorScreenTestBase() {
     @Test
     fun i_denseLinesUnderTheInlineLimit() {
         // Строки по 10 000 знаков, ровно под пределом FR-C4: инлайн-скан идёт по всем,
-        // и раскладка поля с тысячами спанов стоит секундЫ (T-395: известный остаток,
+        // и раскладка поля с тысячами спанов стоят секунды (T-395: известный остаток,
         // не подсветка — то же было и до круга 2). Здесь важно время скана в записях
         // `perf.editor.highlight`; поэтому мало клавиш.
         val line = denseLine(10_000)
@@ -322,6 +322,38 @@ class EditorTypingPerfProbeTest : EditorScreenTestBase() {
         // Строки по 62 000 знаков: выше предела FR-C4, инлайн-скан пропускается.
         val line = denseLine(62_000)
         probe("Q  5 x 62,000 B link-dense, over the inline limit", (0 until 5).joinToString("\n") { line } + "\n", typed = 4, warmUp = 8)
+    }
+
+    /** Что лежит в системном буфере для `C-y`: две строки, как убитые строки. */
+    private val yanked = "* TODO вставленная строка заметки :probe:\nтекст вставки,\n"
+
+    @Test
+    fun g_yankOnHomeLike() {
+        // Review M-1: `C-y` писал документ целиком; теперь — одна правка диапазона.
+        setClipboard(yanked)
+        probe(
+            "U-yank  home-like 10.8k lines, 14 x C-y",
+            homeLike(1_543),
+            warm = 14,
+            growth = yanked.length,
+            commit = { yankWithEmacsKeys() },
+            expected = yanked.repeat(28),
+            unit = "cmd",
+        )
+    }
+
+    @Test
+    fun h_yankOnSmallFile() {
+        setClipboard(yanked)
+        probe(
+            "T3 small: 420 lines, 14 x C-y",
+            homeLike(60),
+            warm = 14,
+            growth = yanked.length,
+            commit = { yankWithEmacsKeys() },
+            expected = yanked.repeat(28),
+            unit = "cmd",
+        )
     }
 
     /** Эталон «поля без transformation» на устройстве: один кадр на клавишу. */
