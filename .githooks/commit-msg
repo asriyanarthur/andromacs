@@ -1,18 +1,26 @@
 #!/usr/bin/env bash
 #
-# commit-msg hook (T-296) — fixture-guard (docs/15 R-RERUN).
+# commit-msg hook (T-296; расширен T-396/ADR-0028) — три дешёвых гейта:
 #
-# Правка seed-фикстур меняет count-ожидания Maestro-флоу (прецедент
-# testing-flaky п.21: M61 добавил фикстуру — флоу 104 упал на следующем
-# гейте). Поэтому коммит, затрагивающий seed-набор, обязан содержать в
-# сообщении трейлер:
+# 1. Conventional Commits (docs/15 п.13): первая строка обязана быть
+#    <type>(<scope>): <subject>; типы — feat/fix/docs/test/refactor/chore/
+#    build/ci/perf. Служебные коммиты git'а (Merge/Revert/fixup!/squash!)
+#    не проверяются.
 #
-#   Fixture-Check: <прогнанные флоу, напр. «--only 00,104 — 2/2 PASS»>
-#   Fixture-Check: не требуется — <обоснование>
+# 2. task-guard (R-TASK): коммит, меняющий код, обязан ссылаться на T-xxx
+#    (файл в docs/tasks/) или S-xxx (спека в docs/specs/), либо содержать
+#    осознанный обход — трейлер:
 #
-# Seed-набор: .maestro/fixtures/*, test-fixtures/org/id-*.org,
-# test-fixtures/org/large-400k.org, test-fixtures/perf/* (всё, что run.sh
-# кладёт в /sdcard/Documents/org-e2e).
+#      No-Task: <обоснование>
+#
+# 3. fixture-guard (docs/15 R-RERUN): правка seed-фикстур требует трейлера
+#
+#      Fixture-Check: <прогнанные флоу, напр. «--only 00,104 — 2/2 PASS»>
+#      Fixture-Check: не требуется — <обоснование>
+#
+#    Seed-набор: .maestro/fixtures/*, test-fixtures/org/id-*.org,
+#    test-fixtures/org/large-400k.org, test-fixtures/perf/* (всё, что run.sh
+#    кладёт в /sdcard/Documents/org-e2e).
 #
 # Активация: scripts/install-hooks.sh. Обход: git commit --no-verify.
 #
@@ -20,7 +28,52 @@ set -uo pipefail
 
 MSG_FILE="${1:?commit-msg: no message file argument}"
 
+SUBJECT="$(head -n 1 "$MSG_FILE")"
+
+# Служебные коммиты git'а (merge/rebase/autosquash) имеют свой формат.
+case "$SUBJECT" in
+    Merge\ *|Revert\ *|fixup!\ *|squash!\ *) exit 0 ;;
+esac
+
+# --- 1. Conventional Commits (T-396/ADR-0028) -------------------------------
+if ! printf '%s\n' "$SUBJECT" | grep -qE '^(feat|fix|docs|test|refactor|chore|build|ci|perf)(\([^)]+\))?!?: .{1,}'; then
+    echo "commit-msg: первая строка не соответствует Conventional Commits (docs/15 п.13):" >&2
+    echo "  $SUBJECT" >&2
+    echo "Формат: <type>(<scope>): <subject>; типы: feat/fix/docs/test/refactor/chore/build/ci/perf." >&2
+    echo "Обход (осознанный): git commit --no-verify" >&2
+    exit 1
+fi
+
 STAGED="$(git diff --cached --name-only --diff-filter=ACMR)"
+
+# --- 2. task-guard (R-TASK; T-396/ADR-0028) -----------------------------------
+# «Код» — исходники, скрипты, сборка и E2E-флоу. Правки docs/CHANGELOG
+# проверку не требуют: их контур — docs-lint и сам процесс SDD.
+if printf '%s\n' "$STAGED" | grep -qE '\.(kt|kts|rs|java|py|sh|yaml|yml|toml|pro|gradle)$|^app/|^core/|^rust/|^scripts/|^\.maestro/|^\.github/'; then
+    TASK_ID="$(grep -oE '(T|S)-[0-9]{3,}' "$MSG_FILE" | head -n 1 || true)"
+    if [ -n "$TASK_ID" ]; then
+        if ls "docs/tasks/${TASK_ID}"-*.md >/dev/null 2>&1; then
+            :
+        elif ls "docs/specs/${TASK_ID}"-*.md >/dev/null 2>&1; then
+            :
+        else
+            echo "commit-msg: коммит ссылается на ${TASK_ID}, но файл не найден:" >&2
+            echo "  docs/tasks/${TASK_ID}-*.md или docs/specs/${TASK_ID}-*.md" >&2
+            echo "Создай task-файл (R-TASK) или поправь ссылку; обход: git commit --no-verify." >&2
+            exit 1
+        fi
+    elif grep -qE '^No-Task:[[:space:]]*[^[:space:]]' "$MSG_FILE"; then
+        :
+    else
+        echo "commit-msg: код-коммит без ссылки на задачу (R-TASK, docs/15):" >&2
+        echo "  добавь (T-xxx|S-xxx) в сообщение — файл должен существовать в docs/tasks/ или docs/specs/;" >&2
+        echo "  для осознанного обхода добавь трейлер: No-Task: <обоснование>" >&2
+        echo "Обход хука целиком: git commit --no-verify" >&2
+        exit 1
+    fi
+fi
+
+# --- 3. fixture-guard (T-296, без изменений) ---------------------------------
 if ! printf '%s\n' "$STAGED" | grep -qE '^\.maestro/fixtures/|^test-fixtures/org/(id-[^/]*|large-400k)\.org$|^test-fixtures/perf/'; then
     exit 0  # seed-фикстуры не тронуты
 fi
