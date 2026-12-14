@@ -2625,16 +2625,18 @@ class EditorViewModel(
     /**
      * Replaces `[from, to)` of the whole LF text with [text] as ONE range
      * edit of [buffer] — the write of yank, yank-pop, query-replace and the
-     * palette insertion (T-393, review M-1). Each of them rebuilt the document
-     * from its whole text before (`withEditableText`): on a packed document
-     * that split the text into a line per line of the file and compared them
-     * with the buffer one by one — the walk over every line that the typed
-     * edit had just lost (5 000 lines for one `C-y` in the middle of a file).
+     * palette insertion of M-x `org-time-stamp` (T-393, review M-1). Each of
+     * them rebuilt the document from its whole text before
+     * (`withEditableText`): on a packed document that split the text into a
+     * line per line of the file and compared them with the buffer one by one
+     * — the walk over every line that the typed edit had just lost (5 000
+     * lines for one `C-y` in the middle of a file).
      *
      * What the whole-text write did to the bytes is kept, with one exception:
-     * the lines outside `[from, to)` are no longer rewritten. Their separators
-     * stay as they are (ADR-0025 §3, like a typed edit) — a command no longer
-     * turns a document with mixed line endings into one style.
+     * the lines outside `[from, to)` are no longer rewritten — not their
+     * separators, not a lone CR inside them (ADR-0025 §3, like a typed edit).
+     * The whole-text write turned a document with mixed line endings into one
+     * style; a command no longer does.
      *
      * The final newline follows the whole-text rule that the yank tests of
      * S-059 pin: an edit that reaches point-max decides it, and an insertion
@@ -2643,7 +2645,9 @@ class EditorViewModel(
      * can follow point-max. [EditorBuffer.replaceRanges] keeps the final
      * newline of an edit that does not cover it, so that one insertion is
      * written as the final newline replaced by itself followed by [text]:
-     * one edit all the same.
+     * one edit all the same. The document is asked what it SHOWS (T-386): a
+     * trailing empty line without an ending renders as a final newline too,
+     * and answers like the terminated form.
      *
      * An edit that writes what the range holds already changes nothing and
      * answers the same instance, as the whole-text write did: a replacement
@@ -2654,7 +2658,9 @@ class EditorViewModel(
     private fun replaceTextRange(buffer: EditorBuffer, from: Int, to: Int, text: String): EditorBuffer {
         val replacement = lfText(text)
         if (replacement.contentEquals(buffer.editableTextView().subSequence(from, to))) return buffer
-        val edit = if (from == to && to == buffer.editableLength && buffer.endsWithNewline &&
+        val showsFinalNewline = buffer.endsWithNewline ||
+            (buffer.lineCount > 1 && buffer.lineLength(buffer.lineCount - 1) == 0)
+        val edit = if (from == to && to == buffer.editableLength && showsFinalNewline &&
             !replacement.endsWith('\n')
         ) {
             EditorBuffer.RangeEdit(to - 1, to, "\n$text")

@@ -22,6 +22,7 @@ import com.example.andromacs.core.io.save.SaveSuccess
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.LogRecord
 import com.example.andromacs.ui.theme.AndromacsTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.FixMethodOrder
 import org.junit.Test
@@ -46,9 +47,10 @@ import org.junit.runners.MethodSorters
  * в JVM-тестах (`EditorBufferPackedKeystrokeTest`, `EditorViewModelPackedKeystrokeTest`).
  *
  * Порядок методов фиксирован по имени: вариант `T1` первым даёт цену мелкого
- * файла в холодном процессе, `T2` последним — в разогретом; с ним сравнивают
- * остальные варианты. `U-yank`/`T3` — то же для `C-y` (review круга 1, M-1):
- * запись yank на большом файле против мелкого.
+ * файла в холодном процессе, `T2` — в разогретом, после остальных вариантов
+ * набора; с ним сравнивают варианты набора. `U-yank`/`T3` — то же для `C-y`
+ * (review круга 1, M-1): запись yank на большом файле против мелкого; в окно
+ * измерения попадают только они — поле обязано вырасти ровно на 14 вставок.
  */
 @RunWith(AndroidJUnit4::class)
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
@@ -123,8 +125,12 @@ class EditorTypingPerfProbeTest : EditorScreenTestBase() {
      * Печатает цену команды на документе [text]: [typed] коммитов [commit]
      * после разогрева (60 букв, и ещё [warm] тех же коммитов впустую — для
      * команды, которая не печать) — числа не должны зависеть от того, каким
-     * по счёту в процессе идёт вариант. [expected] — что обязано оказаться в
-     * поле (корректность и только).
+     * по счёту в процессе идёт вариант.
+     *
+     * Корректность и только: [expected] обязано оказаться в поле, и поле
+     * обязано вырасти за измеряемые коммиты ровно на [typed] × [growth] знаков
+     * — так измеренные коммиты отличимы от разогревочных (ревью круга 2, N-1:
+     * ассерт по одному тексту подтверждал только разогрев).
      */
     private fun probe(
         label: String,
@@ -132,6 +138,7 @@ class EditorTypingPerfProbeTest : EditorScreenTestBase() {
         typed: Int = 14,
         saveAfter: Int? = null,
         warm: Int = 0,
+        growth: Int = 1,
         commit: (Int) -> Unit = { type(('a' + it % 26)) },
         expected: String = "abcdefghijklmnopqrstuvwxyz".take(typed.coerceAtMost(26)),
     ) {
@@ -181,7 +188,7 @@ class EditorTypingPerfProbeTest : EditorScreenTestBase() {
         val gc0 = stat("art.gc.gc-count")
         for (index in 0 until typed) {
             if (saveAfter == index) saveWithEmacsKeys()
-            type(('a' + index % 26))
+            commit(index)
         }
         composeRule.waitForIdle()
         Thread.sleep(400)
@@ -193,6 +200,12 @@ class EditorTypingPerfProbeTest : EditorScreenTestBase() {
 
         // Корректность и только: все считанные коммиты дошли до поля.
         composeRule.onNodeWithTag("editor-text").assertTextContains(expected, substring = true)
+        val grown = fieldGeometry().text.length - geometry.text.length
+        assertEquals(
+            "$label: the measured commits put $grown chars into the field",
+            typed * growth,
+            grown,
+        )
         val perKey = { nanos: Long -> nanos / 1e6 / typed }
         println(
             "PROBE typing [$label] doc=${text.length / 1024}KiB/${text.count { it == '\n' }} lines, " +
@@ -234,9 +247,9 @@ class EditorTypingPerfProbeTest : EditorScreenTestBase() {
     }
 
     @Test
-    fun f_smallFileAgain() = probe("T2 small: 360 lines, last in the warm process", homeLike(60))
+    fun f_smallFileAgain() = probe("T2 small: 360 lines, after the typing variants", homeLike(60))
 
-    /** Что лежит в системном буфере для `C-y`: строка с переводом, как убитые строки. */
+    /** Что лежит в системном буфере для `C-y`: две строки, как убитые строки. */
     private val yanked = "* TODO вставленная строка заметки :probe:\nтекст вставки,\n"
 
     @Test
@@ -247,8 +260,9 @@ class EditorTypingPerfProbeTest : EditorScreenTestBase() {
             "U-yank  home-like 10.8k lines, 14 x C-y",
             homeLike(1_800),
             warm = 14,
+            growth = yanked.length,
             commit = { yankWithEmacsKeys() },
-            expected = yanked.repeat(14),
+            expected = yanked.repeat(28),
         )
     }
 
@@ -259,8 +273,9 @@ class EditorTypingPerfProbeTest : EditorScreenTestBase() {
             "T3 small: 360 lines, 14 x C-y",
             homeLike(60),
             warm = 14,
+            growth = yanked.length,
             commit = { yankWithEmacsKeys() },
-            expected = yanked.repeat(14),
+            expected = yanked.repeat(28),
         )
     }
 }

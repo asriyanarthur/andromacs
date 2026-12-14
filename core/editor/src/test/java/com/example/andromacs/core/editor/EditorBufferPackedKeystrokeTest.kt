@@ -365,6 +365,15 @@ class EditorBufferPackedKeystrokeTest {
                     else -> "%05d\n".format(index)
                 }
             },
+            // Review round 2 (N-4): a prefix that starts with a letter.
+            (0 until 1_100).joinToString("") { index ->
+                when (index % 11) {
+                    3 -> "TODO first\n"
+                    5 -> "\ttodo: second\n"
+                    8 -> "x Todo not at the start\n"
+                    else -> "%05d\n".format(index)
+                }
+            },
         )
         val accepts = listOf<(Int, String) -> String?>(
             { _, line -> line },
@@ -374,7 +383,7 @@ class EditorBufferPackedKeystrokeTest {
         )
         for (text in shapes) {
             val buffer = EditorBuffer.fromText(text)
-            for (prefix in listOf("#+", "#+TODO:", "#+SEQ_TODO:", "#+TYP_TODO:", "#00000")) {
+            for (prefix in listOf("#+", "#+TODO:", "#+SEQ_TODO:", "#+TYP_TODO:", "#00000", "todo", "TODO:", "Todo", "tODO:")) {
                 for (accept in accepts) {
                     assertEquals(prefixedByWalk(buffer, prefix, accept), buffer.firstLinePrefixed(prefix, accept), prefix)
                 }
@@ -396,6 +405,22 @@ class EditorBufferPackedKeystrokeTest {
 
         assertEquals(directive, first(EditorBuffer.fromText(body)))
         assertEquals(directive, first(EditorBuffer.fromText(filler + body)))
+    }
+
+    @Test
+    fun `a prefix that starts with a letter is matched without case in a packed document too`() {
+        // Review round 2 (N-4): the first char of a candidate was looked up
+        // with `indexOf`, i.e. with its case — the plain path ignores it.
+        val line = "TODO: ONE | TWO"
+        val body = "* heading\n$line\nbody\n"
+        val filler = (0 until 1_100).joinToString("") { "filler %04d\n".format(it) }
+
+        for (prefix in listOf("todo", "TODO", "Todo", "tODO:")) {
+            fun first(buffer: EditorBuffer) = buffer.firstLinePrefixed(prefix) { _, text -> text }
+
+            assertEquals(line, first(EditorBuffer.fromText(body)), prefix)
+            assertEquals(line, first(EditorBuffer.fromText(filler + body)), prefix)
+        }
     }
 
     @Test

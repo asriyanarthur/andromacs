@@ -173,6 +173,12 @@ class EditorViewModelPackedKeystrokeTest {
             viewModel.setMark(point - 4)
             point = requireNotNull(viewModel.yank(point)).endExclusive
         }
+        // M-x org-time-stamp — the palette insertion (review round 2, N-3: the
+        // one form of the write class on a production path the scenario lacked).
+        command("M-x org-time-stamp") {
+            assertTrue(viewModel.mxInsertText(point, "<2026-12-14 Mon>"))
+            point += 16
+        }
 
         // Query-replace: one replacement (the write of `applyReplacement`).
         command("query-replace started") {

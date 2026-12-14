@@ -336,9 +336,14 @@ class EditorBuffer private constructor(
             return null
         }
         val content = packed.content
+        // The first char of a candidate is matched ignoring case like the rest
+        // of the prefix (review round 2, N-4): a char without a case (`#`) is
+        // looked up by `indexOf`, a letter — char by char.
+        val first = prefix[0]
+        val cased = first.lowercaseChar() != first.uppercaseChar()
         var from = 0
         while (true) {
-            val at = content.indexOf(prefix[0], from)
+            val at = if (cased) indexOfCaseInsensitive(content, first, from) else content.indexOf(first, from)
             if (at < 0) return null
             from = at + 1
             val line = packed.lineAt(at)
@@ -358,6 +363,16 @@ class EditorBuffer private constructor(
             if (!content.startsWith(prefix, at, ignoreCase = true)) continue
             accept(line, this[line])?.let { return it }
         }
+    }
+
+    /** First [index] ≥ [from] where [text] holds [target] ignoring case, −1 when none. */
+    private fun indexOfCaseInsensitive(text: String, target: Char, from: Int): Int {
+        var index = from
+        while (index < text.length) {
+            if (text[index].equals(target, ignoreCase = true)) return index
+            index++
+        }
+        return -1
     }
 
     /** Lazy LF offsets of the line starts of a plain (small) buffer. */
