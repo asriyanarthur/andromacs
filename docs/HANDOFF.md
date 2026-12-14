@@ -35,9 +35,8 @@
   [T-387](tasks/T-387-editor-state-projection-integration.md).
 - Фоновых субагентов нет. Дерево чистое после финального docs-коммита; при
   расхождении сначала проверить `git status`, ничего не откатывать без разбора.
-  `main` не запушен в `origin` с 2026-12-09 (локальный `origin/main` —
-  `4dba2dc8`, отставание ~250 коммитов; remote не проверен, пуш — по команде
-  владельца).
+  `main` запушен 2026-12-14 (252 коммита до `61c4c133` включительно, pre-push
+  `check.sh` SUCCESS); пуш — по команде владельца.
 
 ## Проверки (что зелёное)
 
@@ -92,6 +91,10 @@
 - **AVD `andromacs_test`:** `hw.keyboard=no`, Gboard — English (US) активная,
   языки English + 한국어; раскладку/языки не менять
   ([testing-flaky](testing-flaky.md) п.51).
+- Пуш: ключ задан в `core.sshCommand` клона (`git config`, не коммитится),
+  работает штатно. Не задавать `GIT_SSH_COMMAND` без `-i`: override без ключа
+  даёт ложный `Permission denied (publickey)`. Хук pre-push гоняет полный
+  `check.sh` (`. scripts/env.sh` перед `git push`).
 - Эмуляторы, adb и демоны Gradle остановлены в конце рабочего блока по AGENTS.md.
   Syncthing — приложение `/Applications/Syncthing.app` по команде владельца.
 - ntfy-пуш — строго последний tool-call хода (`~/.config/opencode/ntfy-attn.sh`).
