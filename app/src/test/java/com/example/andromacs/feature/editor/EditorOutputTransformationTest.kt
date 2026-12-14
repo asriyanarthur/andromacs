@@ -11,6 +11,7 @@ import com.example.andromacs.ui.theme.LightOrgFaces
 import com.example.andromacs.ui.theme.spanStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -31,24 +32,29 @@ class EditorOutputTransformationTest {
     private val findStyle = SpanStyle(background = androidx.compose.ui.graphics.Color.Red)
     private val currentStyle = SpanStyle(background = androidx.compose.ui.graphics.Color.Blue)
 
+    /** The styles of [text] with the faces the block scan finds in it. */
     private fun styles(
         text: String,
         todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
-        length: Int = text.length,
-    ) = transformation(OrgFaceScanner.scanBlock(text.lines(), todoKeywords)).stylesFor(length)
+        shown: CharSequence = text,
+    ) = transformation(blockScanner(todoKeywords)).stylesFor(shown)
+
+    /** Faces of whatever text it is asked about, as the field's scanner does. */
+    private fun blockScanner(todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT) =
+        FieldFaceScanner { OrgFaceScanner.scanBlock(it.toString().lines(), todoKeywords) }
 
     private fun transformation(
-        spans: List<OrgFaceSpan>,
+        faceScanner: FieldFaceScanner?,
         findRanges: List<IntRange> = emptyList(),
         currentRange: IntRange? = null,
         replaceRange: IntRange? = null,
-    ) = EditorOutputTransformation(spans, faces, findStyle, currentStyle, findRanges, currentRange, replaceRange)
+    ) = EditorOutputTransformation(faces, faceScanner, findStyle, currentStyle, findRanges, currentRange, replaceRange)
 
     @Test
     fun `heading and todo keyword carry palette styles`() {
         val text = "* TODO Task"
         val spans = OrgFaceScanner.scanBlock(text.lines(), TodoKeywordSet.DEFAULT)
-        val styled = transformation(spans).stylesFor(text.length)
+        val styled = transformation(blockScanner()).stylesFor(text)
 
         val heading = spans.first { it.face == OrgFace.HEADING }
         val todo = spans.first { it.face == OrgFace.TODO_KEYWORD }
@@ -94,55 +100,62 @@ class EditorOutputTransformationTest {
     }
 
     @Test
-    fun `empty spans leave the text untouched`() {
-        assertTrue(transformation(emptyList()).stylesFor(37).isEmpty())
+    fun `without a scanner the text gets no faces`() {
+        assertTrue(transformation(null).stylesFor("* TODO Task".repeat(3)).isEmpty())
+        assertTrue(transformation(FieldFaceScanner { emptyList() }).stylesFor("* TODO Task").isEmpty())
     }
 
     @Test
     fun `empty text yields no styles`() {
-        val text = "* TODO Task"
-        assertTrue(styles(text, length = 0).isEmpty())
+        assertTrue(styles("").isEmpty())
+        assertTrue(transformation(blockScanner()).stylesFor("").isEmpty())
     }
 
     @Test
-    fun `stale spans outside the text are clipped`() {
+    fun `the scanner is asked about the text being laid out, not about an older one`() {
+        // T-395: a keystroke changes the text; the faces follow in the same layout.
+        var asked: CharSequence? = null
+        val scanner = FieldFaceScanner { text ->
+            asked = text
+            OrgFaceScanner.scanBlock(text.toString().lines(), TodoKeywordSet.DEFAULT)
+        }
+        val styled = transformation(scanner).stylesFor("* TODO Taskx")
+
+        assertEquals("* TODO Taskx", asked.toString())
+        assertEquals(OrgFaceScanner.scanBlock(listOf("* TODO Taskx"), TodoKeywordSet.DEFAULT).size, styled.size)
+        assertTrue(styled.any { it.style == faces.spanStyle(OrgFace.TODO_KEYWORD) })
+    }
+
+    @Test
+    fun `spans outside the text are clipped, never thrown`() {
+        // The ranges of a scanner are keys of the text it was asked about; a
+        // span past the end of a shorter text is cut, one past its start dropped.
         val text = "* TODO Task"
-        val stale = listOf(
-            OrgFaceSpan(0, 1, OrgFace.HEADING, 1),
-            OrgFaceSpan(text.length - 1, text.length + 50, OrgFace.BOLD),
-        )
-        val styled = transformation(stale).stylesFor(text.length)
+        val off = FieldFaceScanner {
+            listOf(
+                OrgFaceSpan(0, 1, OrgFace.HEADING, 1),
+                OrgFaceSpan(text.length - 1, text.length + 50, OrgFace.BOLD),
+                OrgFaceSpan(text.length + 60, text.length + 70, OrgFace.BOLD),
+            )
+        }
         assertEquals(
             listOf(
                 HighlightStyle(faces.spanStyle(OrgFace.HEADING, 1), 0, 1),
                 HighlightStyle(faces.spanStyle(OrgFace.BOLD), text.length - 1, text.length),
             ),
-            styled,
+            transformation(off).stylesFor(text),
         )
-    }
-
-    @Test
-    fun `spans of a previous longer window are clipped away, never thrown`() {
-        // T-179: a window shift swaps the field text while the *previous* span
-        // list may still be painted for one debounce. All its ranges are keys
-        // of another window, so they must be dropped by the clipping.
-        val stale = (1..50).map { "* TODO Task $it :work:" }.let { lines ->
-            OrgFaceScanner.scanBlock(lines, TodoKeywordSet.DEFAULT)
-        }
-        val text = "* TODO"
-        val styled = transformation(stale).stylesFor(text.length)
-        assertTrue(styled.all { it.start in 0..text.length })
-        assertTrue(styled.all { it.end in 0..text.length })
+        assertTrue(transformation(off).stylesFor("").isEmpty())
     }
 
     @Test
     fun `find matches are painted over the faces, the current one last`() {
         val text = "* TODO Task"
         val styled = transformation(
-            spans = emptyList(),
+            faceScanner = null,
             findRanges = listOf(2..3, 5..6),
             currentRange = 5..6,
-        ).stylesFor(text.length)
+        ).stylesFor(text)
 
         assertEquals(
             listOf(
@@ -158,10 +171,10 @@ class EditorOutputTransformationTest {
     fun `the replace match is painted with the style of the current match`() {
         val text = "abcdef"
         val styled = transformation(
-            spans = emptyList(),
+            faceScanner = null,
             findRanges = listOf(0..1),
             replaceRange = 2..4,
-        ).stylesFor(text.length)
+        ).stylesFor(text)
         assertEquals(
             listOf(HighlightStyle(findStyle, 0, 2), HighlightStyle(currentStyle, 2, 5)),
             styled,
@@ -171,10 +184,20 @@ class EditorOutputTransformationTest {
     @Test
     fun `a match outside the text is dropped and one crossing the end is clipped`() {
         val styled = transformation(
-            spans = emptyList(),
+            faceScanner = null,
             findRanges = listOf(10..12, 2..9),
-        ).stylesFor(5)
+        ).stylesFor("abcde")
         assertEquals(listOf(HighlightStyle(findStyle, 2, 5)), styled)
+    }
+
+    @Test
+    fun `nothing to paint is recognised for a plain field with find and replace closed`() {
+        val none = FieldFaceScanner { emptyList() }
+        assertTrue(EditorOutputTransformation.paintsNothing(null, emptyList(), null, null))
+        assertFalse(EditorOutputTransformation.paintsNothing(none, emptyList(), null, null))
+        assertFalse(EditorOutputTransformation.paintsNothing(null, listOf(1..2), null, null))
+        assertFalse(EditorOutputTransformation.paintsNothing(null, emptyList(), 1..2, null))
+        assertFalse(EditorOutputTransformation.paintsNothing(null, emptyList(), null, 1..2))
     }
 
     @Test
@@ -186,12 +209,28 @@ class EditorOutputTransformationTest {
     }
 
     @Test
-    fun `transformation is stable for an unchanged span list`() {
-        val text = "* TODO Task"
-        val spans = OrgFaceScanner.scanBlock(text.lines(), TodoKeywordSet.DEFAULT)
-        val first = transformation(spans)
-        val second = transformation(spans.toList())
+    fun `transformation is stable for the same scanner`() {
+        val scanner = blockScanner()
+        val first = transformation(scanner)
+        val second = transformation(scanner)
         assertEquals(first, second)
         assertEquals(first.hashCode(), second.hashCode())
+    }
+
+    @Test
+    fun `one band scanner styles the text before and after a keystroke`() {
+        // T-395 (AC-6): the scanner does not depend on the text, so the
+        // transformation is not rebuilt by a keystroke — the same instance
+        // paints the text before it and after it, each with its own faces.
+        val band = 0..4
+        val scanner = BandFaceScanner(band, TodoKeywordSet.DEFAULT)
+        val transformation = transformation(scanner)
+        val before = "* TODO Task"
+        val after = "* TODO Tasks"
+        assertEquals(OrgFaceScanner.scanBlock(listOf(before)).size, transformation.stylesFor(before).size)
+        assertEquals(OrgFaceScanner.scanBlock(listOf(after)).size, transformation.stylesFor(after).size)
+        assertEquals(transformation, transformation(scanner))
+        assertEquals(transformation.hashCode(), transformation(scanner).hashCode())
+        assertFalse(EditorOutputTransformation.paintsNothing(scanner, emptyList(), null, null))
     }
 }

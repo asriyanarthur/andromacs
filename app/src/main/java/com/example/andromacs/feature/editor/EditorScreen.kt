@@ -46,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -126,8 +127,6 @@ import com.example.andromacs.core.keys.ModifierMachine
 import com.example.andromacs.core.keys.Mods
 import com.example.andromacs.core.keys.Resolution
 import com.example.andromacs.core.logging.AppLog
-import com.example.andromacs.core.parser.OrgFaceScanner
-import com.example.andromacs.core.parser.OrgFaceSpan
 import com.example.andromacs.core.parser.OrgTodoKeywords
 import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.core.parser.TextFind
@@ -164,7 +163,6 @@ import com.example.andromacs.ui.navigation.ScreenBackGuard
 import com.example.andromacs.ui.theme.AppMono
 import com.example.andromacs.ui.theme.AndromacsTheme
 import com.example.andromacs.ui.theme.LocalOrgFaces
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -174,7 +172,6 @@ import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 
 /**
@@ -1729,101 +1726,80 @@ private fun EditorContent(
         }
     }
 
-    // S-030 FR-C2 (revision 2026-11-15, T-179): the org faces of the window
-    // text are computed **off** the keystroke path. The `LaunchedEffect` keyed
-    // by the field text doubles as the debounce: every keystroke cancels the
-    // previous wait, so only a pause of `HIGHLIGHT_DEBOUNCE_MS` reaches the
-    // scanner, which then runs on `Dispatchers.Default`. Meanwhile the field
-    // keeps painting the last *ready* spans — stale-safe, because the
-    // output transformation clips the ranges of an older (longer) text; only
-    // the colour lags, like font-lock in Emacs.
-    //
-    // A shifted window (S-029/T-162) is a different document range, so its
-    // spans live in other coordinates: `readyHighlight` is keyed by the window
-    // identity and starts empty on a shift — a frame of plain text, never the
-    // colours of the previous window.
+    // S-030 FR-C2 (revision 2026-12-14, T-395): the org faces are computed for
+    // the text being laid out, on the UI thread, inside the output
+    // transformation of the field ([EditorOutputTransformation]) — one layout
+    // per change of the text, and never a frame that shows the faces of an
+    // older text. What costs is not the scan but painting a styled line, on
+    // every frame of the field: so only a band of lines is styled, the lines
+    // of the viewport plus a margin ([EditorHighlightBand]). The band is a
+    // derived state — it is recalculated on every scroll frame, and the screen
+    // recomposes only when it moves.
     //
     // Two guards survive from T-170: a window above `MAX_HIGHLIGHT_LINES` is
     // painted plain (FR-C4) and any scanner failure degrades to plain text and
     // is journalled (NFR-3: highlighting must never break editing).
-    // `perf.editor.highlight` measures the background pass (plus `debounce_ms`),
-    // throttled to one record per `HIGHLIGHT_MEASURE_EVERY` recomputations.
-    val highlightTicks = remember { AtomicInteger(0) }
-    // Last *ready* highlight: the text the spans were scanned from (to reject a
-    // raced pass) and the spans themselves.
-    var readyHighlight: Pair<String, List<OrgFaceSpan>>? by remember(field.origin) {
-        mutableStateOf(null)
-    }
-    // T-232 (S-021 FR-7): `buffer` is a key too — an edit outside the visible
-    // window (e.g. of the `#+TODO:` directive) changes the effective keyword
-    // set even when the window text stays the same.
+    // `perf.editor.highlight` measures the band scan ([HighlightDiagnostics]).
+    val highlightDiagnostics = remember { HighlightDiagnostics() }
+    // T-395: the on-device A/B of the highlight (EditorHighlightSwitch).
+    val highlightEnabled = EditorHighlightSwitch.enabled.value
     // The text the field shows, read once per composition: the key of every
     // effect that works on it.
     val fieldText = field.text
-    // T-395: the on-device A/B of the highlight (EditorHighlightSwitch).
-    val highlightEnabled = EditorHighlightSwitch.enabled.value
-    LaunchedEffect(fieldText, buffer, todoKeywords, highlightEnabled) {
-        if (!highlightEnabled) {
-            readyHighlight = null
-            return@LaunchedEffect
-        }
-        // Compose's unconfined test dispatcher may resume the continuation on
-        // the scanner thread. Snapshot publication and the next test frame must
-        // stay on Main even though the scanner itself runs on Default.
-        withContext(Dispatchers.Main.immediate) {
-            val sourceText = fieldText
-            delay(HIGHLIGHT_DEBOUNCE_MS.toLong())
-            // Cheap guard first: counting newlines allocates nothing, while
-            // `lines()` for a pathological fragment would already build 20k strings.
-            val lineCount = sourceText.count { it == '\n' } + 1
-            if (!EditorOutputTransformation.isHighlightable(lineCount)) {
-                readyHighlight = null
-                return@withContext
-            }
-            // `runCatching` stays *inside* `withContext`: a cancelled effect (the
-            // next keystroke) then propagates as cancellation instead of being
-            // reported as a scanner failure.
-            val outcome = withContext(Dispatchers.Default) {
-                runCatching {
-                    // T-232: the faces use the effective set of the BUFFER — its
-                    // first `#+TODO:` directive, else the app fallback — resolved
-                    // here, off the keystroke path, together with the scan.
-                    val effectiveKeywords = effectiveTodoKeywords(buffer, todoKeywords)
-                    val lines = sourceText.lines()
-                    if (highlightTicks.incrementAndGet() % HIGHLIGHT_MEASURE_EVERY == 1) {
-                        // The attributes map is filled inside the block, before the
-                        // timing record is published, so `spans` is reported too.
-                        val attributes = mutableMapOf(
-                            "lines" to lineCount.toString(),
-                            "debounce_ms" to HIGHLIGHT_DEBOUNCE_MS.toString(),
-                        )
-                        AppLog.measure("perf.editor.highlight", attributes) {
-                            OrgFaceScanner.scanBlock(lines, effectiveKeywords)
-                                .also { scanned -> attributes["spans"] = scanned.size.toString() }
-                        }
+    // The layout describes the lines of one window: after a shift (S-029/T-162)
+    // it speaks of other lines until the new layout arrives.
+    var layoutOrigin by remember { mutableStateOf<Int?>(null) }
+    val bandState = remember(field.origin) { HighlightBandState() }
+    val faceBand: IntRange by remember(field.origin) {
+        derivedStateOf {
+            val textLength = field.textLength
+            val scroll = scrollState.value
+            val viewport = scrollState.viewportSize
+            val textLayout = layout?.takeIf { layoutOrigin == field.origin }
+            // In the lines of the text (a wrapped line is one), with the margin.
+            val visible: IntRange = when {
+                textLayout == null -> {
+                    // Before the first layout of a window: the viewport from the
+                    // line height alone. A wrapped line above the viewport makes the
+                    // true first line smaller — the margin covers that.
+                    val first = EditorHighlightBand.estimatedFirstLine(scroll, lineHeightPx)
+                    val shown = if (lineHeightPx > 0f) (viewport / lineHeightPx).toInt() else EditorHighlightBand.ASSUMED_VISIBLE_LINES
+                    val lines = field.text.count { it == '\n' } + 1
+                    EditorHighlightBand.withMargin(first..(first + shown), lines)
+                }
+
+                else -> {
+                    val lines = textLayout.lineCount
+                    val onScreen = EditorHighlightBand.withMargin(
+                        EditorHighlightBand.visibleLines(lines, scroll, viewport, textLayout::getLineTop, textLayout::getLineBottom),
+                        lines,
+                    )
+                    val chars = EditorHighlightBand.characters(onScreen, textLayout::getLineStart) { textLayout.getLineEnd(it, true) }
+                    val laidOut = textLayout.layoutInput.text.text
+                    val text = field.text
+                    if (laidOut.length == textLength) {
+                        // The layout is of the text the field holds.
+                        EditorHighlightBand.logicalLines(text, chars.first, chars.last + 1)
                     } else {
-                        OrgFaceScanner.scanBlock(lines, effectiveKeywords)
+                        // The text changed since this layout: the lines of the old
+                        // text, moved by the edit.
+                        EditorHighlightBand.throughEdit(
+                            EditorHighlightBand.logicalLines(laidOut, chars.first, chars.last + 1),
+                            laidOut,
+                            text,
+                        )
                     }
                 }
             }
-            outcome.fold(
-                onSuccess = { spans ->
-                    // Publish only if the field still shows the scanned text: a
-                    // keystroke that raced the background pass must never receive
-                    // the spans of an older document.
-                    if (field.text == sourceText) readyHighlight = sourceText to spans
-                },
-                onFailure = { error ->
-                    AppLog.event(
-                        "ui.faces.scanner_error",
-                        attributes = mapOf(
-                            "error" to (error.message ?: error.javaClass.simpleName),
-                        ),
-                    )
-                },
-            )
+            bandState.bandFor(visible)
         }
     }
+    // T-232 (S-021 FR-7): the faces use the effective set of the BUFFER — its
+    // first `#+TODO:` directive, else the app fallback. An edit of the
+    // directive outside the visible window changes the set too; the lookup
+    // reads a few lines of the buffer (T-393).
+    val effectiveKeywords = remember(buffer, todoKeywords) { effectiveTodoKeywords(buffer, todoKeywords) }
+    val fieldLineCount = remember(fieldText) { fieldText.count { it == '\n' } + 1 }
     val orgFaces = LocalOrgFaces.current
     // S-047 FR-5 (T-269): курсор-блок — полупрозрачный primary ПОД текстом
     // (символ читается; точная Emacs-инверсия глифа — осознанное упрощение).
@@ -1834,7 +1810,6 @@ private fun EditorContent(
     // S-030 FR-C1: faces only — the same characters, styled (T-387: the
     // State-based field has no `VisualTransformation`; the styles are added by
     // its output transformation, see [EditorOutputTransformation]).
-    val faceSpans = if (highlightEnabled) readyHighlight?.second ?: emptyList() else emptyList()
 
     /**
      * Absolute document offset of the field's first character (S-033 FR-B3):
@@ -2139,23 +2114,40 @@ private fun EditorContent(
     // подсветка find ПОВЕРХ faces, S-044 FR-R1: текущий матч replace — тем же
     // слоем, последним (T-387: `OutputTransformation` поля).
     val editorOutputTransformation = remember(
-        faceSpans,
+        faceBand,
         orgFaces,
+        effectiveKeywords,
+        highlightEnabled,
+        fieldLineCount,
         findFieldRanges,
         currentFieldRange,
         replaceFieldRange,
         findStyle,
         currentFindStyle,
     ) {
-        EditorOutputTransformation(
-            spans = faceSpans,
-            faces = orgFaces,
-            findStyle = findStyle,
-            currentStyle = currentFindStyle,
-            findRanges = findFieldRanges,
-            currentRange = currentFieldRange,
-            replaceRange = replaceFieldRange,
-        )
+        // T-395: faces only for the band, for the text being laid out; without
+        // anything to paint the field gets no transformation at all.
+        val bandScanner: FieldFaceScanner? =
+            if (highlightEnabled && EditorOutputTransformation.isHighlightable(fieldLineCount)) {
+                val scanner = BandFaceScanner(faceBand, effectiveKeywords)
+                val bandLines = faceBand.count()
+                FieldFaceScanner { text -> highlightDiagnostics.scan(bandLines) { scanner.spans(text) } }
+            } else {
+                null
+            }
+        if (EditorOutputTransformation.paintsNothing(bandScanner, findFieldRanges, currentFieldRange, replaceFieldRange)) {
+            null
+        } else {
+            EditorOutputTransformation(
+                faces = orgFaces,
+                faceScanner = bandScanner,
+                findStyle = findStyle,
+                currentStyle = currentFindStyle,
+                findRanges = findFieldRanges,
+                currentRange = currentFieldRange,
+                replaceRange = replaceFieldRange,
+            )
+        }
     }
 
     // Одноразовые баннеры «Заменено: N» (из VM) и «Совпадений не найдено»
@@ -3818,6 +3810,10 @@ private fun EditorContent(
                 onTextLayout = { result ->
                     val textLayout = result()
                     layout = textLayout
+                    // T-395: the layout speaks for the lines of the window the
+                    // field shows at this moment.
+                    layoutOrigin = field.origin
+
                     if (textLayout != null && textLayout.lineCount > 0) {
                         val height = textLayout.getLineBottom(0) - textLayout.getLineTop(0)
                         if (height > 0f) lineHeightPx = height
@@ -4006,12 +4002,6 @@ private fun EditorContent(
 }
 
 /**
- * One `perf.editor.highlight` record per this many span recomputations
- * (S-030 FR-C4, T-170): a typing session logs ~1 of 20 keystrokes, not all.
- */
-private const val HIGHLIGHT_MEASURE_EVERY: Int = 20
-
-/**
  * S-064 FR-8 (T-364): маркирующие команды пакета — потребляются ctrl-коммитом
  * ЙЦУКЕН и ВНЕ mc-режима (вход в режим, вердикт T-361 OQ-S064-1); прочие
  * ctrl-коммиты вне mc — прежний текстовый поток (AC-4).
@@ -4030,13 +4020,6 @@ private fun mcIsearchAbsorb(ch: Char): Boolean {
     val key = Layouts.keyFor(ch.lowercaseChar())
     return key == KeyCode.S || key == KeyCode.R
 }
-
-/**
- * Quiet period after the last keystroke before the background span scan runs
- * (S-030 FR-C2 rev., T-179): a burst of typing restarts the effect, so the
- * scanner sees one text per pause instead of one per keystroke.
- */
-private const val HIGHLIGHT_DEBOUNCE_MS: Int = 40
 
 /**
  * Confirmation before opening a document with a pathological line (T-154,

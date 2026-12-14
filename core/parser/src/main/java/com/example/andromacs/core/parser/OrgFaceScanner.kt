@@ -80,44 +80,97 @@ object OrgFaceScanner {
     fun scanBlock(
         lines: List<String>,
         todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
+    ): List<OrgFaceSpan> = scanLines(lines, 0, lines.size, todoKeywords)
+
+    /**
+     * Scans [lines] as the text `lines.joinToString("\n")` and returns the
+     * faces of the lines `[firstLine, lastLineExclusive)` only — a band of the
+     * editor window (T-395).
+     *
+     * The faces of a line depend on the lines above it: a block or a drawer
+     * opened above the band stays open (S-030 §8). The lines above the band
+     * are therefore walked too, but only to carry the block / drawer /
+     * properties state — their inline markup is not scanned. The lines below
+     * the band are not read.
+     *
+     * The result equals [scanBlock] with the spans of the other lines removed:
+     * spans never cross a line boundary (S-030 FR-A5). [firstLine] and
+     * [lastLineExclusive] are clamped to the list; an empty band yields an
+     * empty list.
+     *
+     * @param todoKeywords the TODO keyword set used to recognise the
+     *   `TODO_KEYWORD` / `DONE_KEYWORD` faces (S-021)
+     */
+    fun scanBand(
+        lines: List<String>,
+        firstLine: Int,
+        lastLineExclusive: Int,
+        todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
     ): List<OrgFaceSpan> {
         if (lines.isEmpty()) return emptyList()
+        val first = firstLine.coerceIn(0, lines.size)
+        val last = lastLineExclusive.coerceIn(first, lines.size)
+        return scanLines(lines, first, last, todoKeywords)
+    }
+
+    private fun scanLines(
+        lines: List<String>,
+        first: Int,
+        last: Int,
+        todoKeywords: TodoKeywordSet,
+    ): List<OrgFaceSpan> {
+        if (lines.isEmpty() || first >= last) return emptyList()
         val spans = ArrayList<OrgFaceSpan>()
         var blockDepth = 0
         var drawer = DrawerState.closed
         var lineStart = 0
 
-        for (line in lines) {
-            when {
-                blockDepth > 0 -> {
-                    if (isBlockDelimiter(line)) {
-                        add(spans, lineStart, 0, line.length, OrgFace.BLOCK_DELIM)
+        for (index in lines.indices) {
+            val line = lines[index]
+            if (index < first) {
+                // Above the band: carry the state, scan nothing.
+                when {
+                    blockDepth > 0 -> if (isBlockDelimiter(line)) {
                         blockDepth += if (isBlockBegin(line)) 1 else -1
-                    } else {
-                        add(spans, lineStart, 0, line.length, OrgFace.BLOCK_BODY)
                     }
-                }
 
-                drawer.open -> {
-                    val scan = scanDrawerLine(line, drawer.properties)
-                    spans.addAll(shift(scan.spans, lineStart))
-                    drawer = scan.drawer
+                    drawer.open -> drawer = scanDrawerLine(line, drawer.properties).drawer
+                    isBlockDelimiter(line) -> if (isBlockBegin(line)) blockDepth = 1
+                    else -> drawer = drawerAfterNormalLine(line)
                 }
+            } else {
+                if (index >= last) break
+                when {
+                    blockDepth > 0 -> {
+                        if (isBlockDelimiter(line)) {
+                            add(spans, lineStart, 0, line.length, OrgFace.BLOCK_DELIM)
+                            blockDepth += if (isBlockBegin(line)) 1 else -1
+                        } else {
+                            add(spans, lineStart, 0, line.length, OrgFace.BLOCK_BODY)
+                        }
+                    }
 
-                isBlockDelimiter(line) -> {
-                    add(spans, lineStart, 0, line.length, OrgFace.BLOCK_DELIM)
-                    if (isBlockBegin(line)) blockDepth = 1
-                }
-
-                else -> {
-                    // A table row (`| a | b |`) is one TABLE face over the whole
-                    // line; inline markup inside cells is not scanned (S-033 FR-C1).
-                    if (isTableRow(line)) {
-                        add(spans, lineStart, 0, line.length, OrgFace.TABLE)
-                    } else {
-                        val scan = scanNormalLine(line, todoKeywords)
+                    drawer.open -> {
+                        val scan = scanDrawerLine(line, drawer.properties)
                         spans.addAll(shift(scan.spans, lineStart))
                         drawer = scan.drawer
+                    }
+
+                    isBlockDelimiter(line) -> {
+                        add(spans, lineStart, 0, line.length, OrgFace.BLOCK_DELIM)
+                        if (isBlockBegin(line)) blockDepth = 1
+                    }
+
+                    else -> {
+                        // A table row (`| a | b |`) is one TABLE face over the whole
+                        // line; inline markup inside cells is not scanned (S-033 FR-C1).
+                        if (isTableRow(line)) {
+                            add(spans, lineStart, 0, line.length, OrgFace.TABLE)
+                        } else {
+                            val scan = scanNormalLine(line, todoKeywords)
+                            spans.addAll(shift(scan.spans, lineStart))
+                            drawer = scan.drawer
+                        }
                     }
                 }
             }
@@ -191,6 +244,19 @@ object OrgFaceScanner {
         }
 
         return LineScan(shift(scanInline(line), 0), DrawerState.closed)
+    }
+
+    /**
+     * The drawer state after a normal line (no block or drawer open), without
+     * scanning its markup: only a drawer delimiter opens or closes a drawer;
+     * every other line leaves it closed — the same state [scanNormalLine]
+     * returns.
+     */
+    private fun drawerAfterNormalLine(line: String): DrawerState {
+        val delimiter = drawerDelimiter(line) ?: return DrawerState.closed
+        val name = line.substring(delimiter.first + 1, delimiter.last)
+        if (name.equals("END", ignoreCase = true)) return DrawerState.closed
+        return DrawerState(open = true, properties = name.equals("PROPERTIES", ignoreCase = true))
     }
 
     /** Classifies one line while a drawer is open; the body of a drawer is plain. */
