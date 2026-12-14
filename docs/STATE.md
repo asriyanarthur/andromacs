@@ -7,7 +7,7 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-14 (M87/P-012/S-066: T-383…T-386 done, ADR-0027 accepted; T-387 done — connected 2×700/700, Maestro 34/34, ревью PASS и debug deploy в реестре; Dogfood ожидает владельца; dogfood T-387 2026-12-13: дефект — набор в большом файле O(строк); [T-393](tasks/T-393-large-file-typing-keystroke-path.md) in-progress — ревью PASS 0/0/1, connected 710/710, деплой в реестре, цена клавиши от размера файла не зависит; ждут dogfood телефона, T-394 и бюджет docs/11; [T-394](tasks/T-394-memory-guard-400k-pss-noise.md) todo — memory-guard 400k; [T-395](tasks/T-395-editor-window-field-keystroke-markup.md) todo — поле окна; следующая T-388.)
+> Дата последнего обновления: 2026-12-14 (M87/P-012/S-066: T-383…T-386 done, ADR-0027 accepted; T-387 done — connected 2×700/700, Maestro 34/34, ревью PASS и debug deploy в реестре; Dogfood ожидает владельца; dogfood T-387 2026-12-13: дефект — набор в большом файле O(строк); [T-393](tasks/T-393-large-file-typing-keystroke-path.md) in-progress — ревью PASS 0/0/1, connected 710/710, деплой в реестре, цена клавиши от размера файла не зависит; бюджет «набор текста» утверждён; ждут dogfood телефона и старт T-394; [T-394](tasks/T-394-memory-guard-400k-pss-noise.md) todo — memory-guard 400k, метод согласован; [T-395](tasks/T-395-editor-window-field-keystroke-markup.md) todo — поле окна; следующая T-388.)
 
 ## Сейчас
 

@@ -24,7 +24,7 @@
 | Поиск по тексту файлов (корпус ≤ 50 МБ) | ≤ 1 с на реальном устройстве | `perf.search.scan`, S-020 §10 |
 | Память на открытый документ | ≤ 3× размер файла, пик | профилирование |
 | Операция на main thread | ≤ 16 мс (один кадр) | NFR-08 |
-| Набор текста: sync клавиши на main thread | ≤ 16 мс на любом файле (та же NFR-08), не растёт с числом строк файла — **проект T-393, утверждает владелец** | `perf.editor.keystroke` (`duration`, `edit_ms`), стражи `EditorViewModelPackedKeystrokeTest` / `EditorBufferPackedKeystrokeTest`, зонд `EditorTypingPerfProbeTest` |
+| Набор текста: sync клавиши на main thread | ≤ 16 мс на любом файле (та же NFR-08), не растёт с числом строк файла. Утверждено владельцем 2026-12-14 (T-393). Полная цена клавиши на экране (поле окна) этим бюджетом не покрывается — она под NFR-08 и [T-395](tasks/T-395-editor-window-field-keystroke-markup.md) | `perf.editor.keystroke` (`duration`, `edit_ms`), стражи `EditorViewModelPackedKeystrokeTest` / `EditorBufferPackedKeystrokeTest`, зонд `EditorTypingPerfProbeTest` |
 
 > **Эталон — реальное устройство.** Эмулятор занижает скорость в десятки раз
 > (ART + эмуляция CPU): на реальном файле разбор занимает 12–31 мс на JVM и
