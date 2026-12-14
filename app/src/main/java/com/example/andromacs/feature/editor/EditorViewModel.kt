@@ -481,6 +481,9 @@ class EditorViewModel(
     /** Folding state of the open buffer; the parse below feeds it. */
     private val folding = EditorFoldingController()
 
+    /** Sparse-tree state of the same projection (T-388, S-066 FR-4). */
+    private val sparse = EditorSparseController()
+
     /**
      * Bumped whenever the folding state changed the visible projection: the
      * screen re-syncs the field from it (a visibility change, never a rebase).
@@ -490,11 +493,20 @@ class EditorViewModel(
     /** See [_foldingVersion]. */
     val foldingVersion: StateFlow<Long> = _foldingVersion.asStateFlow()
 
+    /** One-shot sparse-tree notice (AC-2): every application gets a new token. */
+    private val _sparseNotice = MutableStateFlow<EditorSparseNotice?>(null)
+
+    /** See [_sparseNotice]. */
+    val sparseNotice: StateFlow<EditorSparseNotice?> = _sparseNotice.asStateFlow()
+
     /** Parse of the buffer the anchors/folding describe; identity-cached. */
     private var orgParse: Pair<EditorBuffer, OrgDocument>? = null
 
     /** Debounced anchor refresh of the latest buffer (AC-4). */
     private var orgParseRefresh: Job? = null
+
+    /** Monotonic token of the last sparse notice. */
+    private var sparseNoticeToken = 0L
 
     private fun publishFolding() {
         _foldingVersion.value++
@@ -533,12 +545,13 @@ class EditorViewModel(
      * the first fold command parses on demand instead.
      */
     private fun scheduleOrgAnchorRefresh(buffer: EditorBuffer) {
-        if (folding.collapsed.isEmpty()) return
+        if (folding.collapsed.isEmpty() && !sparse.isActive) return
         orgParseRefresh?.cancel()
         orgParseRefresh = viewModelScope.launch {
             delay(ORG_ANCHOR_REFRESH_MS)
             val document = parsedOrgDocument(buffer) ?: return@launch
             folding.onParsed(document)
+            sparse.onParsed(document)
             publishFolding()
         }
     }
@@ -608,6 +621,7 @@ class EditorViewModel(
             val buffer = loaded.buffer
             val document = parsedOrgDocument(buffer) ?: return@launch
             folding.onParsed(document)
+            sparse.onParsed(document)
             val motion = motionDocument(buffer)
             val safePoint = point.coerceIn(0, motion.documentLength())
             val line = motion.lineOfOffset(safePoint)
@@ -637,6 +651,7 @@ class EditorViewModel(
             val loaded = _state.value as? EditorState.Loaded ?: return@launch
             val document = parsedOrgDocument(loaded.buffer) ?: return@launch
             folding.onParsed(document)
+            sparse.onParsed(document)
             val changed = if (folding.collapsed.isEmpty()) folding.hideAll() else folding.showAll()
             if (changed) {
                 publishFolding()
@@ -659,10 +674,40 @@ class EditorViewModel(
             val loaded = _state.value as? EditorState.Loaded ?: return@launch
             val document = parsedOrgDocument(loaded.buffer) ?: return@launch
             folding.onParsed(document)
+            sparse.onParsed(document)
             if (folding.hideAll()) {
                 publishFolding()
                 persistFolding()
             }
+        }
+    }
+
+    /**
+     * `org-match-sparse-tree` with [rawQuery] (S-066 FR-4): one visibility
+     * change of the same projection. The query is the former Outline filter
+     * semantics (case-insensitive substring of a headline title); matches and
+     * their ancestors stay visible, everything else is hidden by `SourceRange`.
+     * No byte, dirty state or undo record changes.
+     */
+    fun orgMatchSparseTree(rawQuery: String) {
+        viewModelScope.launch {
+            val loaded = _state.value as? EditorState.Loaded ?: return@launch
+            val document = parsedOrgDocument(loaded.buffer) ?: return@launch
+            folding.onParsed(document)
+            val outcome = sparse.apply(document, rawQuery)
+            if (outcome.changed) publishFolding()
+            sparseNoticeToken++
+            _sparseNotice.value = EditorSparseNotice(
+                noMatches = outcome.query != null && outcome.matchCount == 0,
+                token = sparseNoticeToken,
+            )
+            AppLog.event(
+                name = ORG_SPARSE_EVENT,
+                attributes = mapOf(
+                    "active" to (outcome.query != null).toString(),
+                    "matches" to outcome.matchCount.toString(),
+                ),
+            )
         }
     }
 
@@ -676,6 +721,8 @@ class EditorViewModel(
             _saveState.value = EditorSaveState.Idle
             history = null
             folding.reset()
+            sparse.reset()
+            _sparseNotice.value = null
             undoWindows.clear()
             redoWindows.clear()
             windowDocument = null
@@ -827,6 +874,15 @@ class EditorViewModel(
         if (loaded == null) {
             pendingJumpLine = line
             pendingJumpFromExplicitRequest = true
+            return
+        }
+        if (sparse.isActive) {
+            viewModelScope.launch {
+                val document = parsedOrgDocument(loaded.buffer)
+                sparse.onParsed(document ?: return@launch)
+                if (document != null && sparse.reveal(document, line)) publishFolding()
+                applyJump(loaded.buffer, line)
+            }
             return
         }
         applyJump(loaded.buffer, line)
@@ -1248,8 +1304,16 @@ class EditorViewModel(
             collapsed = folding.collapsed,
             lineCount = buffer.lineCount,
         ) { line -> document.lineStartOffset(line) }
-        if (hidden.isEmpty()) return listOf(base)
-        return EditorFolding.visibleRuns(base, hidden)
+        val sparseHidden = sparse.hiddenRanges(buffer.lineCount) { line ->
+            document.lineStartOffset(line)
+        }
+        val combinedHidden = hidden + sparseHidden
+        if (combinedHidden.isEmpty()) return listOf(base)
+        return EditorFolding.visibleRuns(
+            base = base,
+            hidden = combinedHidden,
+            emptyProjection = SourceRange(base.start, base.start),
+        )
     }
 
     /**
@@ -4468,6 +4532,9 @@ class EditorViewModel(
 
         /** Journal record of one org-cycle (T-388 AC-1). */
         internal const val ORG_CYCLE_EVENT = "ui.editor.org_cycle"
+
+        /** Journal record of one sparse-tree change (T-388 AC-2). */
+        internal const val ORG_SPARSE_EVENT = "ui.editor.org_sparse_tree"
         private const val PERF_EDITOR_SAVE = "perf.editor.save"
 
         /**

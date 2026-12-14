@@ -1,0 +1,138 @@
+package com.example.andromacs.feature.editor
+
+import com.example.andromacs.core.editor.SourceRange
+import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.core.io.FileFingerprint
+import com.example.andromacs.core.io.save.SaveOutcome
+import com.example.andromacs.core.io.save.SaveSuccess
+import com.example.andromacs.core.logging.AppLog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * T-388 AC-2: sparse tree is a visibility projection of the one EditorBuffer,
+ * and navigation to a hidden target does a targeted reveal — never a source
+ * edit, dirty change or undo step.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class EditorViewModelSparseTest {
+
+    private val mainDispatcher = StandardTestDispatcher()
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(mainDispatcher)
+        AppLog.reset()
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+        AppLog.reset()
+    }
+
+    private val text = "* Alpha\nbody\n** Beta\nbody beta\n** Gamma\nbody gamma\n* Delta\nbody delta\n"
+
+    private class FakeRepository(private val text: String) : EditorDocumentRepository {
+        override suspend fun load(relativePath: String): EditorLoadResult =
+            EditorLoadResult.Loaded(EditorBuffer.fromText(text))
+
+        override suspend fun revision(relativePath: String): Long? = 7L
+    }
+
+    private class FakeSaveRepository : EditorSaveRepository {
+        override suspend fun save(relativePath: String, bytes: ByteArray): SaveOutcome =
+            SaveOutcome.Saved(SaveSuccess(relativePath, FileFingerprint.of(bytes), 8L, false))
+    }
+
+    private fun TestScope.loaded(): EditorViewModel {
+        val viewModel = EditorViewModel(
+            relativePath = "sparse.org",
+            repository = FakeRepository(text),
+            saveRepository = FakeSaveRepository(),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        return viewModel
+    }
+
+    @Test
+    fun sparseTreeChangesOnlyTheVisibleProjection() = runTest {
+        val viewModel = loaded()
+        val sourceBefore = viewModel.buffer().editableText()
+        val dirtyBefore = viewModel.isDirty
+
+        viewModel.orgMatchSparseTree("Beta")
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(SourceRange(0, 8), SourceRange(13, 21)),
+            viewModel.projectionVisibleRanges(),
+        )
+        assertEquals(sourceBefore, viewModel.buffer().editableText())
+        assertEquals(dirtyBefore, viewModel.isDirty)
+    }
+
+    @Test
+    fun jumpToHiddenLineAddsOneTargetedLineAndItsAncestors() = runTest {
+        val viewModel = loaded()
+        viewModel.orgMatchSparseTree("Beta")
+        advanceUntilIdle()
+
+        viewModel.jumpToLine(5)
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(
+                SourceRange(0, 8),
+                SourceRange(13, 21),
+                SourceRange(31, 51),
+            ),
+            viewModel.projectionVisibleRanges(),
+        )
+        assertFalse(viewModel.isDirty)
+    }
+
+    @Test
+    fun blankQueryClearsSparseVisibility() = runTest {
+        val viewModel = loaded()
+        viewModel.orgMatchSparseTree("Beta")
+        advanceUntilIdle()
+
+        viewModel.orgMatchSparseTree(" ")
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(SourceRange(0, text.length)),
+            viewModel.projectionVisibleRanges(),
+        )
+        assertFalse(viewModel.isDirty)
+    }
+
+    @Test
+    fun noMatchSparsePublishesOneShotNotice() = runTest {
+        val viewModel = loaded()
+
+        viewModel.orgMatchSparseTree("missing")
+        advanceUntilIdle()
+
+        assertTrue(viewModel.sparseNotice.value?.noMatches == true)
+        assertEquals(1L, viewModel.sparseNotice.value?.token)
+    }
+
+    private fun EditorViewModel.buffer() = (state.value as EditorState.Loaded).buffer
+}

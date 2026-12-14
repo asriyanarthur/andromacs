@@ -40,6 +40,14 @@ class EditorFoldingTest {
     private val parentOne = headline(1, "One", 0, 4, children = listOf(leafTwo))
     private val document = OrgDocument(path = "folding.org", lines = 5, roots = listOf(parentOne, leafThree))
 
+    private fun sparseDocument(): OrgDocument {
+        val childB = headline(2, "Beta", 2, 4)
+        val childC = headline(2, "Gamma", 4, 6)
+        val parentA = headline(1, "Alpha", 0, 6, children = listOf(childB, childC))
+        val parentD = headline(1, "Delta", 6, 8)
+        return OrgDocument(path = "sparse.org", lines = 8, roots = listOf(parentA, parentD))
+    }
+
     /** Every line starts at its index times a fixed line length. */
     private fun lineStart(line: Int): Int = line * 10
 
@@ -112,6 +120,94 @@ class EditorFoldingTest {
         assertEquals(20, EditorFolding.fieldLocalOffset(50, ranges))
         // Outside the projection: nothing.
         assertNull(EditorFolding.fieldLocalOffset(60, ranges))
+    }
+
+    @Test
+    fun sparseKeepsMatchesAndAncestorsAndHidesOtherBytes() {
+        val controller = EditorSparseController()
+        val outcome = controller.apply(sparseDocument(), "beta")
+
+        assertEquals("beta", outcome.query)
+        assertEquals(1, outcome.matchCount)
+        assertTrue(outcome.changed)
+        assertEquals(
+            setOf(0, 2),
+            controller.visibleLines(),
+        )
+        assertEquals(
+            listOf(
+                SourceRange(10, 20),
+                SourceRange(30, 80),
+            ),
+            controller.hiddenRanges(8, ::lineStart),
+        )
+    }
+
+    @Test
+    fun sparseNoMatchLeavesOneCaretPosition() {
+        val controller = EditorSparseController()
+        controller.apply(sparseDocument(), "missing")
+
+        assertEquals(0, controller.visibleLines().size)
+        assertEquals(
+            listOf(SourceRange(0, 80)),
+            controller.hiddenRanges(8, ::lineStart),
+        )
+        assertEquals(
+            listOf(SourceRange(0, 0)),
+            EditorFolding.visibleRuns(
+                base = SourceRange(0, 80),
+                hidden = controller.hiddenRanges(8, ::lineStart),
+                emptyProjection = SourceRange(0, 0),
+            ),
+        )
+    }
+
+    @Test
+    fun sparseTargetedRevealAddsOnlyTargetAndAncestors() {
+        val controller = EditorSparseController()
+        controller.apply(sparseDocument(), "beta")
+
+        assertTrue(controller.reveal(sparseDocument(), line = 5))
+        assertEquals(setOf(0, 2, 4, 5), controller.visibleLines())
+        assertEquals(
+            listOf(
+                SourceRange(10, 20),
+                SourceRange(30, 40),
+                SourceRange(60, 80),
+            ),
+            controller.hiddenRanges(8, ::lineStart),
+        )
+
+        // A repeat is idempotent, and a visible retained line does not widen.
+        assertFalse(controller.reveal(sparseDocument(), line = 5))
+        assertFalse(controller.reveal(sparseDocument(), line = 2))
+    }
+
+    @Test
+    fun sparseBlankQueryClearsVisibilityAndNavigationRevealsAgain() {
+        val controller = EditorSparseController()
+        controller.apply(sparseDocument(), "beta")
+
+        val cleared = controller.apply(sparseDocument(), "  ")
+
+        assertNull(cleared.query)
+        assertEquals(0, cleared.matchCount)
+        assertTrue(cleared.changed)
+        assertTrue(controller.visibleLines().isEmpty())
+        assertTrue(controller.hiddenRanges(8, ::lineStart).isEmpty())
+        assertFalse(controller.reveal(sparseDocument(), line = 5))
+    }
+
+    @Test
+    fun sparseReparseKeepsTargetedRevealInsideTheNewDocument() {
+        val controller = EditorSparseController()
+        controller.apply(sparseDocument(), "beta")
+        assertTrue(controller.reveal(sparseDocument(), line = 5))
+
+        controller.onParsed(sparseDocument())
+
+        assertEquals(setOf(0, 2, 4, 5), controller.visibleLines())
     }
 
     @Test

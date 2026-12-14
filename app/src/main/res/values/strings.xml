@@ -336,6 +336,10 @@
     <string name="editor_stay">Остаться</string>
     <string name="editor_date_picker_ok">OK</string>
     <string name="editor_date_picker_cancel">Отмена</string>
+    <string name="editor_sparse_title">Sparse tree</string>
+    <string name="editor_sparse_hint">Текст заголовка</string>
+    <string name="editor_sparse_run">Применить</string>
+    <string name="editor_sparse_no_matches">Совпадений нет; поле показывает только caret.</string>
     <string name="search_title">Поиск</string>
     <string name="search_placeholder">Заголовок Org</string>
     <string name="search_empty_query">Введите запрос, чтобы найти заголовки.</string>

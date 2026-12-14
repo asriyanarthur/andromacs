@@ -5,6 +5,7 @@ import com.example.andromacs.core.parser.FoldingKey
 import com.example.andromacs.core.parser.FoldingState
 import com.example.andromacs.core.parser.Headline
 import com.example.andromacs.core.parser.OrgDocument
+import com.example.andromacs.core.parser.OutlineFilter
 
 /**
  * One foldable headline of the current parse (T-388, S-066 FR-15).
@@ -165,7 +166,11 @@ internal object EditorFolding {
     }
 
     /** `base` minus `hidden`: the visible runs of one projection. */
-    fun visibleRuns(base: SourceRange, hidden: List<SourceRange>): List<SourceRange> {
+    fun visibleRuns(
+        base: SourceRange,
+        hidden: List<SourceRange>,
+        emptyProjection: SourceRange? = null,
+    ): List<SourceRange> {
         if (hidden.isEmpty()) return listOf(base)
         val out = mutableListOf<SourceRange>()
         var start = base.start
@@ -178,10 +183,10 @@ internal object EditorFolding {
             if (start >= base.endExclusive) break
         }
         if (start < base.endExclusive) out += SourceRange(start, base.endExclusive)
-        // A projection always needs at least one run; a base fully covered by
-        // hidden ranges cannot happen with headline-first hiding, but the
-        // fail-open answer is the base itself, never an empty projection.
-        return if (out.isEmpty()) listOf(base) else out
+        // A projection always needs at least one run. Folding alone cannot hide
+        // its base (a headline always stays visible); sparse can. Folding keeps
+        // the historical fail-open answer, sparse passes a caret-only range.
+        return out.ifEmpty { listOfNotNull(emptyProjection ?: base) }
     }
 
     /**
@@ -219,6 +224,196 @@ internal object EditorFolding {
             }
         }
         return out
+    }
+}
+
+/**
+ * Result of one `org-match-sparse-tree` request (T-388, S-066 FR-4).
+ *
+ * [matchCount] counts headline matches before ancestors were added to the
+ * projection. A blank query clears the sparse tree, so a clear result is
+ * [matchCount] = 0 and [changed] tells whether visibility actually moved.
+ */
+internal data class EditorSparseOutcome(
+    val query: String?,
+    val matchCount: Int,
+    val changed: Boolean,
+)
+
+/**
+ * One-shot UI notice derived from [EditorSparseOutcome] (token makes every
+ * repeat of the same query observable).
+ */
+data class EditorSparseNotice(
+    val noMatches: Boolean,
+    val token: Long,
+)
+
+/**
+ * Sparse-tree state of the editor projection (T-388, S-066 FR-4).
+ *
+ * This is deliberately NOT a second outline model. The parser tree is only
+ * consulted to decide which source lines stay visible; every answer is a
+ * `SourceRange` of the one EditorBuffer. The pure helpers are testable on the
+ * JVM and the VM owns the parse.
+ */
+internal class EditorSparseController {
+
+    /** Active query, trimmed by [apply]; `null`/blank means "no sparse tree". */
+    var query: String? = null
+        private set
+
+    /** Headline lines retained by the current query (matches + ancestors). */
+    private var retainedLines: Set<Int> = emptySet()
+
+    /**
+     * Lines explicitly revealed by navigation to a hidden target. They are in
+     * addition to [retainedLines], never a wholesale widening of the file.
+     */
+    private var revealedLines: Set<Int> = emptySet()
+
+    val isActive: Boolean get() = !query.isNullOrBlank()
+
+    fun reset() {
+        query = null
+        retainedLines = emptySet()
+        revealedLines = emptySet()
+    }
+
+    /**
+     * Applies [rawQuery]. A blank value clears sparse. A non-blank query uses
+     * the former Outline semantics: a case-insensitive substring of the
+     * headline title; matches and their ancestor chain remain visible, other
+     * headlines and body lines are hidden.
+     */
+    fun apply(document: OrgDocument, rawQuery: String): EditorSparseOutcome {
+        val nextQuery = rawQuery.trim().takeUnless { it.isEmpty() }
+        val before = visibleLines()
+        query = nextQuery
+        retainedLines = retainedHeadlineLines(document, nextQuery)
+        // A new query replaces the old targeted reveals: they belonged to the
+        // old sparse tree and must not leak into the new projection.
+        revealedLines = emptySet()
+        val after = visibleLines()
+        return EditorSparseOutcome(
+            query = nextQuery,
+            matchCount = if (nextQuery == null) 0 else countMatches(document, nextQuery),
+            changed = before != after,
+        )
+    }
+
+    /** Re-applies the active query to a fresh parse after an edit. */
+    fun onParsed(document: OrgDocument) {
+        if (!isActive) {
+            retainedLines = emptySet()
+            revealedLines = emptySet()
+            return
+        }
+        retainedLines = retainedHeadlineLines(document, query)
+        // Keep the explicitly revealed lines: an edit above them did not make
+        // them stale, and dropping the reveal on a dirty parse would widen or
+        // hide a target the user just navigated to. A line past the new end
+        // is ignored by `hiddenRanges`.
+        revealedLines = revealedLines.filter { it in 0 until document.lines }.toSet()
+    }
+
+    /**
+     * Targeted reveal of [line] (S-066 FR-4): add that one line and, when it is
+     * inside a subtree, the headline lines of its ancestors. No other range is
+     * opened, and the source text is not touched.
+     */
+    fun reveal(document: OrgDocument, line: Int): Boolean {
+        if (!isActive || line !in 0 until document.lines) return false
+        val ancestors = ancestorsOfLine(document, line).map { it.startLine }
+        val additions = if (ancestors.lastOrNull() == line) ancestors else ancestors + line
+        if (additions.isEmpty()) return false
+        if (additions.all { it in visibleLines() }) return false
+        revealedLines = revealedLines + additions
+        return true
+    }
+
+    /** Visible source lines of the sparse projection, in source order. */
+    fun visibleLines(): Set<Int> = retainedLines + revealedLines
+
+    /**
+     * Hidden ranges of the sparse projection. This is a complement of the
+     * visible lines, not a tree copy: the parser is never handed back to the
+     * field and the visible bytes still come from EditorBuffer.
+     */
+    fun hiddenRanges(
+        lineCount: Int,
+        lineStartOffset: (Int) -> Int,
+    ): List<SourceRange> {
+        if (!isActive || lineCount <= 0) return emptyList()
+        val visible = visibleLines()
+        val out = mutableListOf<SourceRange>()
+        var start: Int? = null
+        for (line in 0 until lineCount) {
+            if (line in visible) {
+                start?.let { from ->
+                    out += SourceRange(lineStartOffset(from), lineStartOffset(line))
+                }
+                start = null
+            } else if (start == null) {
+                start = line
+            }
+        }
+        start?.let { from ->
+            out += SourceRange(lineStartOffset(from), lineStartOffset(lineCount))
+        }
+        return out
+    }
+
+    private fun retainedHeadlineLines(document: OrgDocument, query: String?): Set<Int> {
+        val text = query?.trim()?.takeUnless { it.isEmpty() } ?: return emptySet()
+        val filter = OutlineFilter(text = text)
+        val out = mutableSetOf<Int>()
+
+        fun visit(headline: Headline): Boolean {
+            val matched = filter.matches(headline)
+            val childRetained = headline.children.any { child ->
+                // The side effect is intentional: this single traversal computes
+                // both the answer ("does this branch contain a match?") and the
+                // retained lines of that branch.
+                visit(child).also { retained ->
+                    if (retained) out += child.startLine
+                }
+            }
+            val retained = matched || childRetained
+            if (retained) out += headline.startLine
+            return retained
+        }
+
+        document.roots.forEach { root ->
+            if (visit(root)) out += root.startLine
+        }
+        return out
+    }
+
+    private fun countMatches(document: OrgDocument, query: String): Int {
+        val filter = OutlineFilter(text = query)
+        var count = 0
+
+        fun visit(headline: Headline) {
+            if (filter.matches(headline)) count++
+            headline.children.forEach(::visit)
+        }
+
+        document.roots.forEach(::visit)
+        return count
+    }
+
+    /** Headlines whose subtree contains [line], outermost first. */
+    private fun ancestorsOfLine(document: OrgDocument, line: Int): List<Headline> {
+        fun visit(headline: Headline): List<Headline>? {
+            val inSubtree = line >= headline.startLine && line < headline.endLine
+            if (!inSubtree) return null
+            val path = headline.children
+                .filter { child -> line >= child.startLine && line < child.endLine }
+                .firstNotNullOfOrNull { child -> visit(child) }
+            return if (path == null) listOf(headline) else listOf(headline) + path
+        }
+        return document.roots.firstNotNullOfOrNull { visit(it) } ?: emptyList()
     }
 }
 

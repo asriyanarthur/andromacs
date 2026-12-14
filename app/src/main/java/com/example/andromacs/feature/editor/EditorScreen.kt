@@ -380,6 +380,8 @@ fun EditorRoute(
     val foldEllipsisOffsets = remember(foldingVersion, state) {
         viewModel.foldedHeadlineLineEnds()
     }
+    // T-388 (S-066 FR-4): the one-shot result of the sparse query.
+    val sparseNotice by viewModel.sparseNotice.collectAsState()
     // S-044 FR-R1 (T-256): сессия query-replace живёт в VM (переживает
     // поворот); экран рисует диалог ввода/панель подтверждения и подсветку.
     val replaceSession by viewModel.replaceState.collectAsState()
@@ -572,6 +574,8 @@ fun EditorRoute(
             onOrgGlobalCycle = viewModel::orgGlobalCycle,
             onOrgShowSubAll = viewModel::orgShowSubAll,
             onOrgHideSubAll = viewModel::orgHideSubAll,
+            onOrgMatchSparseTree = viewModel::orgMatchSparseTree,
+            sparseNotice = sparseNotice,
             onIsHeadlineLine = viewModel::isHeadlineLine,
             onTableTab = viewModel::onTableTab,
             onOpenDrawer = onOpenDrawer,
@@ -881,6 +885,10 @@ fun EditorScreen(
     onOrgShowSubAll: () -> Unit = {},
     /** M-x `outline-hide-suball`. */
     onOrgHideSubAll: () -> Unit = {},
+    /** T-388 (S-066 FR-4): M-x `org-match-sparse-tree` query. */
+    onOrgMatchSparseTree: (String) -> Unit = {},
+    /** One-shot result of the last sparse query (VM, token-observable). */
+    sparseNotice: EditorSparseNotice? = null,
     /** `true` when the point sits on an Org headline (Tab routing). */
     onIsHeadlineLine: (Int) -> Boolean = { false },
     /** Table Tab action (S-033 FR-B1); consumed before the Org routing. */
@@ -1105,6 +1113,8 @@ fun EditorScreen(
                     onOrgGlobalCycle = onOrgGlobalCycle,
                     onOrgShowSubAll = onOrgShowSubAll,
                     onOrgHideSubAll = onOrgHideSubAll,
+                    onOrgMatchSparseTree = onOrgMatchSparseTree,
+                    sparseNotice = sparseNotice,
                     onIsHeadlineLine = onIsHeadlineLine,
                     onTableTab = onTableTab,
                     onSave = onSave,
@@ -1313,6 +1323,10 @@ private fun EditorContent(
     onOrgShowSubAll: () -> Unit = {},
     /** M-x `outline-hide-suball`. */
     onOrgHideSubAll: () -> Unit = {},
+    /** T-388 (S-066 FR-4): M-x `org-match-sparse-tree` query. */
+    onOrgMatchSparseTree: (String) -> Unit = {},
+    /** One-shot result of the last sparse query (VM, token-observable). */
+    sparseNotice: EditorSparseNotice? = null,
     /** `true` when the point sits on an Org headline (Tab routing). */
     onIsHeadlineLine: (Int) -> Boolean = { false },
     /** Table Tab action (S-033 FR-B1); consumed before the Org routing. */
@@ -1988,6 +2002,26 @@ private fun EditorContent(
     LaunchedEffect(findOpen) {
         if (!findOpen) findQuery = ""
     }
+
+    // T-388 (S-066 FR-4): sparse-tree input. The dialog owns nothing durable;
+    // on run the VM applies the query as one visibility change of the field.
+    var sparseDialogOpen by rememberSaveable { mutableStateOf(false) }
+    var sparseQuery by rememberSaveable { mutableStateOf("") }
+    var sparseNoMatches by remember { mutableStateOf(false) }
+    LaunchedEffect(sparseNotice) {
+        val notice = sparseNotice ?: return@LaunchedEffect
+        sparseNoMatches = notice.noMatches
+        if (notice.noMatches) {
+            delay(MX_NO_HEADLINE_TIMEOUT_MS)
+            sparseNoMatches = false
+        }
+    }
+    LaunchedEffect(sparseDialogOpen) {
+        if (!sparseDialogOpen) {
+            sparseQuery = ""
+            sparseNoMatches = false
+        }
+    }
     // T-393: the corpus is built when a query needs it. Readily, it cost a
     // whole-document string on every edit of the buffer.
     val findCorpus = remember(buffer, narrowWindow, narrowEndOffset) {
@@ -2406,8 +2440,12 @@ private fun EditorContent(
             MxCommands.OUTLINE_HIDE_SUBALL,
             -> runOrgVisibilityCommand(command.id)
             // S-066 cutover: явный временный отказ оставшимся командам
-            // (sparse — следующий круг T-388), без file-backed fallback.
-            MxCommands.ORG_MATCH_SPARSE_TREE,
+            // T-388 (S-066 FR-4): sparse tree runs in the editor projection.
+            MxCommands.ORG_MATCH_SPARSE_TREE -> {
+                field.finishComposition()
+                if (mcActiveNow()) mc?.toggleMode()
+                sparseDialogOpen = true
+            }
             MxCommands.ORG_QUERY,
             -> mxMessageRes = R.string.editor_mx_not_ready
             // S-048 FR-1b (T-279): режим обрезки длинных строк — флип
@@ -3661,6 +3699,19 @@ private fun EditorContent(
                     .testTag("editor-mx-no-headline"),
             )
         }
+        // T-388 (S-066 FR-4): a query with no matches still leaves a valid
+        // caret-only projection; the banner explains the empty field.
+        if (sparseNoMatches) {
+            Text(
+                text = stringResource(R.string.editor_sparse_no_matches),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .testTag("editor-sparse-no-matches"),
+            )
+        }
         // S-059 FR-4/§7 (T-314): «Mark is not set» — авто-скрывающийся баннер.
         if (noMarkBanner) {
             Text(
@@ -4131,6 +4182,23 @@ private fun EditorContent(
                 replaceDialogOpen = false
                 replaceError = null
             },
+        )
+    }
+
+    // T-388 (S-066 FR-4): sparse-tree query dialog, the same one-shot pattern
+    // as query-replace/occur. A blank query is valid: it clears sparse.
+    if (sparseDialogOpen) {
+        SparseTreeDialog(
+            query = sparseQuery,
+            onQueryChange = { value ->
+                sparseQuery = value
+                sparseNoMatches = false
+            },
+            onRun = {
+                sparseDialogOpen = false
+                onOrgMatchSparseTree(sparseQuery)
+            },
+            onDismiss = { sparseDialogOpen = false },
         )
     }
 
