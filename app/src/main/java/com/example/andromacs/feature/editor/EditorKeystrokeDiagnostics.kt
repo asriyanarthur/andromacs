@@ -20,8 +20,11 @@ import com.example.andromacs.core.logging.EventLog
  *   the previous one — `frames`, `frame_ms` (their sum) and `frame_max_ms`,
  *   and what the frames spent their time on (circle 3): `input_ms`,
  *   `anim_ms` (animation callbacks: recomposition among them), `layout_ms`,
- *   `draw_ms`, and `other_ms` — the rest of `frame_ms`, time the frame waited
- *   for its thread. The first one counts from the opening of the editor;
+ *   `draw_ms` (all four on the UI thread), then what the rest of `frame_ms`
+ *   is (T-395): `sync_ms` and `cmd_ms` (the render thread taking the frame's
+ *   commands), `swap_ms` (the buffers swapped), `wait_ms` (the frame waiting
+ *   for the CPU) and `other_ms` — what `FrameMetrics` does not attribute. The
+ *   first one counts from the opening of the editor;
  * - `perf.editor.compose` — a sampled sync that only observed a composition:
  *   `duration`, `lines`, `window_lines`.
  *
@@ -56,8 +59,12 @@ internal class EditorKeystrokeDiagnostics(
             ),
         )
         val rendered = frames.drain()
-        val phases = rendered.run {
-            listOf(inputNanos, animationNanos, layoutNanos, drawNanos).sum()
+        fun phase(nanos: Long) = millis(nanos).toString()
+        val attributed = rendered.run {
+            listOf(
+                inputNanos, animationNanos, layoutNanos, drawNanos,
+                syncNanos, commandNanos, swapNanos, waitNanos,
+            ).sum()
         }
         log.event(
             PERF_FRAMES,
@@ -65,22 +72,40 @@ internal class EditorKeystrokeDiagnostics(
                 ATTR_FRAMES to rendered.count.toString(),
                 ATTR_FRAME_MS to millis(rendered.totalNanos).toString(),
                 ATTR_FRAME_MAX_MS to millis(rendered.maxNanos).toString(),
-                ATTR_INPUT_MS to millis(rendered.inputNanos).toString(),
-                ATTR_ANIM_MS to millis(rendered.animationNanos).toString(),
-                ATTR_LAYOUT_MS to millis(rendered.layoutNanos).toString(),
-                ATTR_DRAW_MS to millis(rendered.drawNanos).toString(),
-                ATTR_OTHER_MS to millis(maxOf(0L, rendered.totalNanos - phases)).toString(),
+                ATTR_INPUT_MS to phase(rendered.inputNanos),
+                ATTR_ANIM_MS to phase(rendered.animationNanos),
+                ATTR_LAYOUT_MS to phase(rendered.layoutNanos),
+                ATTR_DRAW_MS to phase(rendered.drawNanos),
+                ATTR_SYNC_MS to phase(rendered.syncNanos),
+                ATTR_CMD_MS to phase(rendered.commandNanos),
+                ATTR_SWAP_MS to phase(rendered.swapNanos),
+                ATTR_WAIT_MS to phase(rendered.waitNanos),
+                ATTR_OTHER_MS to phase(maxOf(0L, rendered.totalNanos - attributed)),
             ),
         )
     }
 
     /**
      * One rendered frame of the editor's window: its total duration and what
-     * `FrameMetrics` attributes to input, animation callbacks, layout and
-     * draw, in nanoseconds.
+     * `FrameMetrics` attributes to its phases — input, animation callbacks,
+     * layout and draw on the UI thread; sync, command issue and the buffer
+     * swap on the render thread; the wait of the frame for the CPU — in
+     * nanoseconds.
      */
-    fun onFrame(totalNanos: Long, inputNanos: Long, animationNanos: Long, layoutNanos: Long, drawNanos: Long) =
-        frames.add(totalNanos, inputNanos, animationNanos, layoutNanos, drawNanos)
+    fun onFrame(
+        totalNanos: Long,
+        inputNanos: Long,
+        animationNanos: Long,
+        layoutNanos: Long,
+        drawNanos: Long,
+        syncNanos: Long = 0L,
+        commandNanos: Long = 0L,
+        swapNanos: Long = 0L,
+        waitNanos: Long = 0L,
+    ) = frames.add(
+        totalNanos, inputNanos, animationNanos, layoutNanos, drawNanos,
+        syncNanos, commandNanos, swapNanos, waitNanos,
+    )
 
     private fun millis(nanos: Long): Long = nanos / NANOS_PER_MILLI
 
@@ -100,6 +125,10 @@ internal class EditorKeystrokeDiagnostics(
         const val ATTR_ANIM_MS: String = "anim_ms"
         const val ATTR_LAYOUT_MS: String = "layout_ms"
         const val ATTR_DRAW_MS: String = "draw_ms"
+        const val ATTR_SYNC_MS: String = "sync_ms"
+        const val ATTR_CMD_MS: String = "cmd_ms"
+        const val ATTR_SWAP_MS: String = "swap_ms"
+        const val ATTR_WAIT_MS: String = "wait_ms"
         const val ATTR_OTHER_MS: String = "other_ms"
         const val ATTR_KEYS: String = "keys"
         const val ATTR_COMMANDS: String = "cmds"
@@ -125,6 +154,10 @@ internal class FrameMeter {
         val animationNanos: Long = 0L,
         val layoutNanos: Long = 0L,
         val drawNanos: Long = 0L,
+        val syncNanos: Long = 0L,
+        val commandNanos: Long = 0L,
+        val swapNanos: Long = 0L,
+        val waitNanos: Long = 0L,
     )
 
     private var count = 0
@@ -134,8 +167,23 @@ internal class FrameMeter {
     private var animationNanos = 0L
     private var layoutNanos = 0L
     private var drawNanos = 0L
+    private var syncNanos = 0L
+    private var commandNanos = 0L
+    private var swapNanos = 0L
+    private var waitNanos = 0L
 
-    fun add(totalNanos: Long, inputNanos: Long, animationNanos: Long, layoutNanos: Long, drawNanos: Long) {
+    @Suppress("LongParameterList")
+    fun add(
+        totalNanos: Long,
+        inputNanos: Long,
+        animationNanos: Long,
+        layoutNanos: Long,
+        drawNanos: Long,
+        syncNanos: Long,
+        commandNanos: Long,
+        swapNanos: Long,
+        waitNanos: Long,
+    ) {
         count++
         this.totalNanos += totalNanos
         if (totalNanos > maxNanos) maxNanos = totalNanos
@@ -143,11 +191,19 @@ internal class FrameMeter {
         this.animationNanos += animationNanos
         this.layoutNanos += layoutNanos
         this.drawNanos += drawNanos
+        this.syncNanos += syncNanos
+        this.commandNanos += commandNanos
+        this.swapNanos += swapNanos
+        this.waitNanos += waitNanos
     }
 
     /** Everything counted so far; the meter starts over. */
     fun drain(): Stats {
-        val stats = Stats(count, totalNanos, maxNanos, inputNanos, animationNanos, layoutNanos, drawNanos)
+        val stats = Stats(
+            count, totalNanos, maxNanos,
+            inputNanos, animationNanos, layoutNanos, drawNanos,
+            syncNanos, commandNanos, swapNanos, waitNanos,
+        )
         count = 0
         totalNanos = 0L
         maxNanos = 0L
@@ -155,6 +211,10 @@ internal class FrameMeter {
         animationNanos = 0L
         layoutNanos = 0L
         drawNanos = 0L
+        syncNanos = 0L
+        commandNanos = 0L
+        swapNanos = 0L
+        waitNanos = 0L
         return stats
     }
 }

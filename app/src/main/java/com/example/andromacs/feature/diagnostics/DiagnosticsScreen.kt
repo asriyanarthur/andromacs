@@ -12,12 +12,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
@@ -25,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.andromacs.BuildConfig
 import com.example.andromacs.R
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventKind
@@ -32,6 +35,7 @@ import com.example.andromacs.core.logging.EventLog
 import com.example.andromacs.core.logging.LogRecord
 import com.example.andromacs.core.logging.TimingOutcome
 import com.example.andromacs.core.logging.TimingStat
+import com.example.andromacs.feature.editor.EditorHighlightSwitch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -55,6 +59,8 @@ fun DiagnosticsRoute(
     )
     val state by viewModel.state.collectAsState()
 
+    // T-395: the on-device A/B of the syntax highlighting — debug builds only.
+    val highlightEnabled = EditorHighlightSwitch.enabled.value
     DiagnosticsScreen(
         state = state,
         onBack = {
@@ -65,6 +71,8 @@ fun DiagnosticsRoute(
         onClear = viewModel::clear,
         onReport = viewModel::report,
         modifier = modifier,
+        highlightEnabled = highlightEnabled,
+        onHighlightEnabledChange = if (BuildConfig.DEBUG) EditorHighlightSwitch::set else null,
     )
 }
 
@@ -74,6 +82,9 @@ fun DiagnosticsRoute(
  * Aggregates come first (heaviest operation on top), then the recent record
  * ring. The report action returns text to the route instead of doing the
  * clipboard work here, so the screen stays free of platform side effects.
+ *
+ * [onHighlightEnabledChange] is not `null` in the debug build only: the row of
+ * the on-device highlight A/B (T-395) is then shown under the actions.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,6 +95,8 @@ fun DiagnosticsScreen(
     onClear: () -> Unit = {},
     onReport: () -> String = { "" },
     modifier: Modifier = Modifier,
+    highlightEnabled: Boolean = true,
+    onHighlightEnabledChange: ((Boolean) -> Unit)? = null,
 ) {
     val clipboard = LocalClipboardManager.current
     val recent = state.recent.asReversed()
@@ -144,6 +157,27 @@ fun DiagnosticsScreen(
                         modifier = Modifier.testTag("diagnostics-clear"),
                     ) {
                         Text(text = stringResource(R.string.diagnostics_clear))
+                    }
+                }
+            }
+
+            if (onHighlightEnabledChange != null) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.diagnostics_highlight_switch),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Switch(
+                            checked = highlightEnabled,
+                            onCheckedChange = onHighlightEnabledChange,
+                            modifier = Modifier.testTag("diagnostics-highlight-switch"),
+                        )
                     }
                 }
             }

@@ -94,6 +94,17 @@ class EditorTypingPerfProbeTest : EditorScreenTestBase() {
         var totalNanos = 0L
         var workNanos = 0L
         var longestNanos = 0L
+        var inputNanos = 0L
+        var animationNanos = 0L
+        var layoutNanos = 0L
+        var drawNanos = 0L
+        var syncNanos = 0L
+        var commandNanos = 0L
+        var swapNanos = 0L
+        var delayNanos = 0L
+
+        /** `TOTAL_DURATION` minus the four measured phases (T-395, circle 1). */
+        val otherNanos: Long get() = maxOf(0L, totalNanos - workNanos)
     }
 
     private fun type(ch: Char) {
@@ -177,10 +188,18 @@ class EditorTypingPerfProbeTest : EditorScreenTestBase() {
             if (metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 0L) {
                 frames.count++
                 frames.totalNanos += metrics.getMetric(FrameMetrics.TOTAL_DURATION)
+                frames.inputNanos += metrics.getMetric(FrameMetrics.INPUT_HANDLING_DURATION)
+                frames.animationNanos += metrics.getMetric(FrameMetrics.ANIMATION_DURATION)
+                frames.layoutNanos += metrics.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION)
+                frames.drawNanos += metrics.getMetric(FrameMetrics.DRAW_DURATION)
                 frames.workNanos += metrics.getMetric(FrameMetrics.INPUT_HANDLING_DURATION) +
                     metrics.getMetric(FrameMetrics.ANIMATION_DURATION) +
                     metrics.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION) +
                     metrics.getMetric(FrameMetrics.DRAW_DURATION)
+                frames.syncNanos += metrics.getMetric(FrameMetrics.SYNC_DURATION)
+                frames.commandNanos += metrics.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION)
+                frames.swapNanos += metrics.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION)
+                frames.delayNanos += metrics.getMetric(FrameMetrics.UNKNOWN_DELAY_DURATION)
                 frames.longestNanos = maxOf(frames.longestNanos, metrics.getMetric(FrameMetrics.TOTAL_DURATION))
             }
         }
@@ -220,6 +239,17 @@ class EditorTypingPerfProbeTest : EditorScreenTestBase() {
                 "total frame ${"%.0f".format(perKey(frames.totalNanos))} ms/$unit, " +
                 "UI work ${"%.0f".format(perKey(frames.workNanos))} ms/$unit, " +
                 "longest frame ${"%.0f".format(frames.longestNanos / 1e6)} ms | " +
+                "phases input/anim/layout/draw/other " +
+                "${"%.1f".format(perKey(frames.inputNanos))}/" +
+                "${"%.1f".format(perKey(frames.animationNanos))}/" +
+                "${"%.1f".format(perKey(frames.layoutNanos))}/" +
+                "${"%.1f".format(perKey(frames.drawNanos))}/" +
+                "${"%.1f".format(perKey(frames.otherNanos))} ms/$unit | " +
+                "render sync/cmd/swap " +
+                "${"%.1f".format(perKey(frames.syncNanos))}/" +
+                "${"%.1f".format(perKey(frames.commandNanos))}/" +
+                "${"%.1f".format(perKey(frames.swapNanos))} ms/$unit, " +
+                "unknown-delay ${"%.1f".format(perKey(frames.delayNanos))} ms/$unit | " +
                 "alloc ${(alloc1 - alloc0) / 1024 / typed} KiB/$unit, gcs=${gc1 - gc0} | " +
                 "journal sync avg=${keystroke?.averageMillis}ms max=${keystroke?.maxMillis}ms " +
                 "(n=${keystroke?.count})",

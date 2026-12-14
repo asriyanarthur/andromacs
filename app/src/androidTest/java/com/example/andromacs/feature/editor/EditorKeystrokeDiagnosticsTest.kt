@@ -106,6 +106,10 @@ class EditorKeystrokeDiagnosticsTest : EditorScreenTestBase() {
                 EditorKeystrokeDiagnostics.ATTR_ANIM_MS,
                 EditorKeystrokeDiagnostics.ATTR_LAYOUT_MS,
                 EditorKeystrokeDiagnostics.ATTR_DRAW_MS,
+                EditorKeystrokeDiagnostics.ATTR_SYNC_MS,
+                EditorKeystrokeDiagnostics.ATTR_CMD_MS,
+                EditorKeystrokeDiagnostics.ATTR_SWAP_MS,
+                EditorKeystrokeDiagnostics.ATTR_WAIT_MS,
                 EditorKeystrokeDiagnostics.ATTR_OTHER_MS,
             ).sumOf { record.number(it) }
             // Каждый атрибут обрезается до целых миллисекунд отдельно.

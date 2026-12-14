@@ -1490,6 +1490,10 @@ private fun EditorContent(
                     metrics.getMetric(FrameMetrics.ANIMATION_DURATION),
                     metrics.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION),
                     metrics.getMetric(FrameMetrics.DRAW_DURATION),
+                    metrics.getMetric(FrameMetrics.SYNC_DURATION),
+                    metrics.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION),
+                    metrics.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION),
+                    metrics.getMetric(FrameMetrics.UNKNOWN_DELAY_DURATION),
                 )
             }
         }
@@ -1756,7 +1760,13 @@ private fun EditorContent(
     // The text the field shows, read once per composition: the key of every
     // effect that works on it.
     val fieldText = field.text
-    LaunchedEffect(fieldText, buffer, todoKeywords) {
+    // T-395: the on-device A/B of the highlight (EditorHighlightSwitch).
+    val highlightEnabled = EditorHighlightSwitch.enabled.value
+    LaunchedEffect(fieldText, buffer, todoKeywords, highlightEnabled) {
+        if (!highlightEnabled) {
+            readyHighlight = null
+            return@LaunchedEffect
+        }
         // Compose's unconfined test dispatcher may resume the continuation on
         // the scanner thread. Snapshot publication and the next test frame must
         // stay on Main even though the scanner itself runs on Default.
@@ -1824,7 +1834,7 @@ private fun EditorContent(
     // S-030 FR-C1: faces only — the same characters, styled (T-387: the
     // State-based field has no `VisualTransformation`; the styles are added by
     // its output transformation, see [EditorOutputTransformation]).
-    val faceSpans = readyHighlight?.second ?: emptyList()
+    val faceSpans = if (highlightEnabled) readyHighlight?.second ?: emptyList() else emptyList()
 
     /**
      * Absolute document offset of the field's first character (S-033 FR-B3):

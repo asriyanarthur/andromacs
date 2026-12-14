@@ -40,7 +40,9 @@ class EditorKeystrokeDiagnosticsTest {
     fun `an edited sync writes its record and the frames since the previous one`() {
         val log = EventLog(clock = { TIMESTAMP })
         val diagnostics = EditorKeystrokeDiagnostics(log)
-        diagnostics.onFrame(10_500_000L, 500_000L, 1_000_000L, 2_000_000L, 3_000_000L)
+        // UI thread: input 0.5; animation 1; layout 2; draw 3 ms. Render thread of
+        // the same frame: sync 4, commands 5, swap 6 ms; the frame waited 7 ms.
+        diagnostics.onFrame(10_500_000L, 500_000L, 1_000_000L, 2_000_000L, 3_000_000L, 4_000_000L, 5_000_000L, 6_000_000L, 7_000_000L)
         diagnostics.onFrame(25_000_000L, 0L, 5_000_000L, 9_000_000L, 6_000_000L)
         diagnostics.onFrame(4_999_999L, 0L, 0L, 0L, 0L)
 
@@ -83,12 +85,17 @@ class EditorKeystrokeDiagnosticsTest {
                         // input 0 + 0 + 0 = 0; animation 1 + 5 + 0 = 6;
                         // layout 2 + 9 + 0 = 11; draw 3 + 6 + 0 = 9;
                         // input 0.5 ms (rounded down); animation 6; layout 11; draw 9;
-                        // the rest of 40.499999 ms: 40.499999 - 26.5 = 13.999999.
+                        // render thread 4 + 5 + 6; the wait 7;
+                        // the rest of 40.499999 ms: 40.499999 - 46.5 < 0, so nothing.
                         EditorKeystrokeDiagnostics.ATTR_INPUT_MS to "0",
                         EditorKeystrokeDiagnostics.ATTR_ANIM_MS to "6",
                         EditorKeystrokeDiagnostics.ATTR_LAYOUT_MS to "11",
                         EditorKeystrokeDiagnostics.ATTR_DRAW_MS to "9",
-                        EditorKeystrokeDiagnostics.ATTR_OTHER_MS to "13",
+                        EditorKeystrokeDiagnostics.ATTR_SYNC_MS to "4",
+                        EditorKeystrokeDiagnostics.ATTR_CMD_MS to "5",
+                        EditorKeystrokeDiagnostics.ATTR_SWAP_MS to "6",
+                        EditorKeystrokeDiagnostics.ATTR_WAIT_MS to "7",
+                        EditorKeystrokeDiagnostics.ATTR_OTHER_MS to "0",
                     ),
                 ),
             ),
@@ -118,6 +125,10 @@ class EditorKeystrokeDiagnosticsTest {
                     EditorKeystrokeDiagnostics.ATTR_ANIM_MS to "4",
                     EditorKeystrokeDiagnostics.ATTR_LAYOUT_MS to "6",
                     EditorKeystrokeDiagnostics.ATTR_DRAW_MS to "8",
+                    EditorKeystrokeDiagnostics.ATTR_SYNC_MS to "0",
+                    EditorKeystrokeDiagnostics.ATTR_CMD_MS to "0",
+                    EditorKeystrokeDiagnostics.ATTR_SWAP_MS to "0",
+                    EditorKeystrokeDiagnostics.ATTR_WAIT_MS to "0",
                     EditorKeystrokeDiagnostics.ATTR_OTHER_MS to "0",
                 ),
                 mapOf(
@@ -128,6 +139,10 @@ class EditorKeystrokeDiagnosticsTest {
                     EditorKeystrokeDiagnostics.ATTR_ANIM_MS to "0",
                     EditorKeystrokeDiagnostics.ATTR_LAYOUT_MS to "0",
                     EditorKeystrokeDiagnostics.ATTR_DRAW_MS to "0",
+                    EditorKeystrokeDiagnostics.ATTR_SYNC_MS to "0",
+                    EditorKeystrokeDiagnostics.ATTR_CMD_MS to "0",
+                    EditorKeystrokeDiagnostics.ATTR_SWAP_MS to "0",
+                    EditorKeystrokeDiagnostics.ATTR_WAIT_MS to "0",
                     EditorKeystrokeDiagnostics.ATTR_OTHER_MS to "0",
                 ),
             ),

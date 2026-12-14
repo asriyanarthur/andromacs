@@ -644,6 +644,7 @@
     <string name="diagnostics_refresh">Обновить</string>
     <string name="diagnostics_copy_report">Скопировать отчёт</string>
     <string name="diagnostics_clear">Очистить</string>
+    <string name="diagnostics_highlight_switch">Подсветка синтаксиса (диагностика)</string>
     <string name="diagnostics_performance">Производительность</string>
     <string name="diagnostics_recent">Последние события</string>
     <string name="diagnostics_empty">Пока нет данных</string>
