@@ -4,10 +4,11 @@
 - **Статус:** `in-progress` — заведена по команде владельца 2026-12-13 («заведи
   задачу»; журнал — **с телефона**), старт дан тем же днем («начинай»; порядок —
   сначала T-393, потом T-388). Круг 1 закрыт журналом телефона. Круг 2 реализован
-  (`1cc762fc`), полный connected 708/708; **ревью круга 2, круг 1 — FAIL 0/1/4**
-  ([отчёт](../reviews/T-393-keystroke-path-review-round1.md)). Работа остановлена
-  по команде владельца 2026-12-14 («как получишь ревью — остановись»); исправление
-  находок — с его команды.
+  (`1cc762fc`); **ревью круга 2, круг 1 — FAIL 0/1/4**
+  ([отчёт](../reviews/T-393-keystroke-path-review-round1.md)). По команде владельца
+  2026-12-14 («продолжи») находки M-1, m-1…m-3 исправлены: `check.sh` SUCCESS,
+  полный connected 710/710; **ревью круга 2, круг 2 — запущено**. m-4 (AC-10) —
+  решение владельца; деплой круга 2 — после PASS ревью.
 - **Milestone:** M87 (дефект dogfood T-387; регрессия введена итерацией 3 — packed-хранилище)
 - **Связь со спецификацией:** [S-029](../specs/S-029-windowed-editor.md),
   [ADR-0020](../adr/0020-windowed-editor.md) («keystroke пропорционален окну»),
@@ -166,17 +167,22 @@ AC и memory-guard'ов, сомнение в представлении буфе
 Круг 2:
 
 - AC-5: Сценарный страж (JVM, `:app`, реальный VM + `BufferWindowDocument` +
-  `EditWindowController`, буфер ≥ 1024 строк): после загрузки — 20 клавиш (буква,
-  Backspace, Enter, замена выделения), undo, redo, yank, движение курсора со сдвигом
-  окна — не более 16 материализованных строк на команду (сегодня ≥ 54 000 на клавишу
-  без учёта подсветки).
+  `EditWindowController`, буфер ≥ 1024 строк, оконный режим — с ассертом): после
+  загрузки — 20 клавиш (буква, Backspace, Enter, замена выделения, C-d), `C-y`,
+  `M-y`, `C-y` по региону, query-replace (одна замена), undo, redo, движение
+  курсора со сдвигом окна — не более 16 материализованных строк и 3 000 lookup'ов
+  **на каждую команду** (порог на команду, не на сценарий — m-2 круга ревью 1;
+  сегодня ≥ 54 000 на клавишу без учёта подсветки).
 - AC-6: Стражи экрана: `effectiveTodoKeywords` после правки равен полному пересчёту
   и читает ≤ 16 строк — формы: директива выше/ниже/в месте правки, добавлена,
   удалена, `#+SEQ_TODO`, пустая директива, буфер без директивы; индекс
   `findLineStarts`/`lineOfOffset` — 0 материализаций.
 - AC-7: Мутационный контроль AC-5/AC-6: возврат старого цикла в `replaceRanges`,
   в `lineStarts`, в `lineOfAbsoluteOffset`, полный перескан `effectiveTodoKeywords`
-  — каждый даёт RED.
+  — каждый даёт RED. Круг ревью 1: запись yank/query-replace через `withEditableText`
+  (M-1), снятие правила финальной LF и no-op-проверки в `replaceTextRange`,
+  `lowercaseChar` в packed-пути `firstLinePrefixed` (m-1), `lineStartOffset` без
+  ветки пустого документа (m-3) — каждый даёт RED.
 - AC-8: Аллокации (`ThreadMXBean`): одна `replaceRanges` (1 символ) на документе
   460 КиБ знаков ≤ 3 МиБ и не растёт с числом строк при том же объёме (1 100 строк
   × 420 Б против 10 800 × 43 Б — отношение ≤ 1,25). Сегодня 6 МиБ, из них ~3 МиБ —
@@ -223,12 +229,29 @@ occur-edit), `EditorViewModel.replaceCorpus` (`:1806`, query-replace в суже
 (`OrgTable.kt`, `EditorViewModel.kt:1123–1213`), M-x по заголовкам
 (`EditorViewModel.kt:1285–1580`, `effectiveMxKeywords` `:2271`), `ClockEngine.kt:154`,
 `MirrorClockRepository.kt:126`, `shownRanges`/`lineStartOffset(buffer, …)`
-(`EditorScreen.kt:1354`, `:4073` — поле без владельца), `withEditableText`/
-`sameEditableText`, `range()`. Добавлено в круге 2 при обходе класса: window-API
-буфера (`windowText`, `replaceWindowEdit`, `replaceWindowEditPreservingEndings`,
-`insertAtBoundary`) — его вызывают только legacy-входы VM `onTextChanged`/
-`onWindowTextChanged` без production-вызовов и `replaceCorpus` в сужении; их
-материализующие циклы не на пути клавиши и оставлены.
+(`EditorScreen.kt:1354`, `:4073` — поле без владельца), `range()`. Добавлено в
+круге 2 при обходе класса: window-API буфера (`windowText`, `replaceWindowEdit`,
+`replaceWindowEditPreservingEndings`, `insertAtBoundary`) — его вызывают только
+legacy-входы VM `onTextChanged`/`onWindowTextChanged` без production-вызовов и
+`replaceCorpus` в сужении; их материализующие циклы не на пути клавиши и оставлены.
+(До круга ревью 1 список холодных ошибочно включал `withEditableText`/
+`sameEditableText` — см. следующий класс.)
+
+**Класс «запись всего текста через `withEditableText`» — все формы (ревью круга 1,
+M-1; закрыты 2026-12-14).** `yank` (`C-y`), `yankPop` (`M-y`) — через `replaceRange`;
+`applyReplacement` (query-replace); `mxInsertText` (production-вызовов нет, закрыта
+как форма класса) — все пишут одним `RangeEdit`: `replaceTextRange` →
+`buffer.replaceRanges` + `applyMxEdit`, как `onProjectionEdit`. Края — как у прежней
+записи всего текста, байт-в-байт: правка, доходящая до point-max, решает финальную
+LF; вставка ровно в point-max текста без `\n` снимает её (записывается как замена
+финальной LF на себя + текст — один edit); запись уже имеющегося текста — тот же
+экземпляр (no-op замена query-replace не создаёт undo-шаг). **Единственное
+намеренное отличие:** окончания строк вне правки больше не нормализуются к стилю
+документа (ADR-0025 §3, как у набора текста с M85). Вне пути, оставлены:
+`onTextChanged`/`onWindowTextChanged` (legacy, без production-вызовов) и корпус
+`replaceCorpus`/поиска в сужении (тёплые). Стражи — `EditorViewModelRangeWriteTest`
+(дифференциал с `withEditableText`: документ × текст × место, 6 тестов) и сценарий
+AC-5 (`C-y`, `M-y`, `C-y` по региону, query-replace).
 
 **Формы класса, найденные в круге 2 (закрыты тем же кругом):** пересборка
 префикса всех строк в `EditWindowController` после каждой правки (закрыто:
@@ -246,11 +269,14 @@ packed-тексту); `buffer.editableText()` на каждый буфер в `f
 - `:core:editor`: `EditorBufferPackedKeystrokeTest` (шов-счётчик, AC-8,
   дифференциальный AC-9, порог 1024 — 1000/1100 строк), обновлённые числа
   `EditorLargeFileProbeTest` (в docs/11).
-- `:app` JVM: `EditorViewModelPackedKeystrokeTest` (AC-5),
-  `EffectiveTodoKeywordsTest` (AC-6, функция становится `internal`),
-  расширение `StateVisibleProjectionAdapterTest` (AC-3), `EditorProjectionHostTest`.
-- Instrumented: `EditorTypingPerfProbeTest` (AC-10), записи в
-  `EditorStateProjectionImeTest` (real IME — composition), memory-guard'ы (AC-11).
+- `:app` JVM: `EditorViewModelPackedKeystrokeTest` (AC-5, порог на команду),
+  `EffectiveTodoKeywordsTest` (AC-6, ≤ 16 материализаций на форму, функция
+  `internal`), `EditorViewModelRangeWriteTest` (класс M-1 — дифференциал записи
+  одного диапазона с записью всего текста), расширение
+  `StateVisibleProjectionAdapterTest` (AC-3), `EditorProjectionHostTest`.
+- Instrumented: `EditorTypingPerfProbeTest` (AC-10; варианты `C-y` — home-подобный
+  и мелкий файл, класс M-1), записи в `EditorStateProjectionImeTest` (real IME —
+  composition), memory-guard'ы (AC-11).
 - Мутационный контроль — AC-7.
 
 ## Проверка
@@ -328,7 +354,8 @@ M (1–2 дня): круг 1 — полдня с деплоем; круг 2 — 
 | 2026-12-13 | эмулятор, тот же зонд | один проход, 10,8 тыс. строк | `replaceRanges` 50 мс / 6 МиБ; `lineStarts` 15 мс; `lineOfAbsoluteOffset`×2 15 мс; `effectiveTodoKeywords` 26 мс; plain-список — 2 / 0,16 / ~0 / 10 мс |
 | 2026-12-13 | телефон владельца | журнал до фикса | клавиша не измерена (записи нет): окно 400 строк / 17 319 Б, подсветка 13–43 мс, `editor.load` 223 мс |
 | 2026-12-13 | **телефон владельца**, диагностическая сборка (круг 1), `home.org` 11 219 строк, окно 401 строка | `perf.editor.keystroke`, 9 записей (1 из 5), `composing=false` (аппаратная клавиатура) | sync **174–753 мс** (сред. 380), из них буфер `edit_ms` **145–585 мс** = 82–94 % sync (один раз 58 %: 319 мс пауза вне буфера). Между записями — 3–5 кадров на 5 клавиш (UI голодал, пока шёл sync); самый длинный «чистый» кадр 89 мс. Сессия 1 (до save): edit_ms 145–292; сессия 2 (после save, ~20 правок в истории): 434–585. Подсветка 42/14 мс; save 149–178 → индекс 116–161 → `file/changed` 854–877 мс |
-| — | эмулятор / телефон | после фикса (AC-10/AC-13) | ожидается |
+| 2026-12-14 | эмулятор, **один AVD** (`emulator-5554`, 6 классов точечно), сборка с исправлениями круга ревью 1 | `EditorTypingPerfProbeTest`, все 8 вариантов | мелкий 360 строк — 69–73 мс/клавишу, sync 1 мс, 9,4 МиБ; home-подобный 10,8 тыс. — **98 мс**, sync 7 мс (буфер 4), 12,2 МиБ, GC 7; home-подобный, 60 коммитов с save — 94 мс, sync ровно 7. **`C-y` ×14:** home-подобный — **85 мс/команду**, sync 7–9 мс (буфер 4–6), 13,6 МиБ, самый длинный кадр 34 мс; мелкий — 90 мс, sync 1 мс. Отношение набора home-подобный/мелкий по полному кадру — ×1,34–1,42 (в гейте круга 2 на двух AVD — ×1,13) |
+| — | телефон владельца | сборка с исправлениями, чек-лист круга 2 (AC-13) | ожидается |
 
 ## Самопроверка круга 1 (по AC)
 
@@ -390,61 +417,103 @@ M (1–2 дня): круг 1 — полдня с деплоем; круг 2 — 
   обновлены в круге 2.
 - AC-13: телефон — ждёт деплоя (чек-лист круга 2).
 
+## Самопроверка после круга ревью 1 (2026-12-14)
+
+Репродьюсеры отчёта прогнаны до исправления — все RED, как предсказал ревьюер:
+M-1 — `C-y materialized 5003 lines` (и 10 010 lookup'ов); m-1 —
+`expected:<#+ſEQ_TODO: ONE | TWO> but was:<null>` (два теста); m-3 —
+`expected:<0> but was:<1>`.
+
+- **M-1 (закрыт):** все четыре формы класса пишут одним `RangeEdit` через
+  `replaceTextRange` (перечень — в «Запретах»). Страж AC-5 выполняет `C-y`, `M-y`,
+  `C-y` по региону, query-replace (start/confirm/stop): максимум **2 строки на
+  команду** (`C-y` — было 5003 строки, 10 010 lookup'ов → 2 и 48). Дифференциал
+  `EditorViewModelRangeWriteTest` 6/6: документ (9 форм — с финальной LF и без,
+  пустая последняя строка, пустой, CRLF, BOM) × текст (8 форм — строка, целые
+  строки, CRLF из чужого приложения, `\n`, не-ASCII) × место (концы, середина,
+  границы строк) для `C-y`, `C-y` по региону, `M-y`, query-replace (6 запросов ×
+  5 замен), вставки палитры — байты и текст равны записи всего текста
+  (`withEditableText` — эталон). Отдельный тест закрепляет единственное отличие:
+  окончания строк вне правки не нормализуются. Все прежние тесты зелёные **без
+  правки ожиданий** (в т.ч. 4 теста S-059 с `C-y` в point-max).
+- **m-1 (закрыт):** packed-путь `firstLinePrefixed` — `content.startsWith(prefix,
+  at, ignoreCase = true)`; тест-репродьюсер + форма `ſ` в свойстве «равен обходу».
+- **m-2 (закрыт):** пороги стража AC-5 — в обёртке `command()`, на каждую команду;
+  в сценарии 20 клавиш (буква ×12, Backspace ×3, Enter ×2, замена ×2, `C-d`);
+  ассерт оконного режима (`windowState.window != null`). `EffectiveTodoKeywordsTest.check`
+  — ≤ 16 материализаций на каждую форму; случайные раунды — ≤ 3 × 55 (три префикса ×
+  до 55 строк-кандидатов; 1 100 строк-заполнителей поиск не читает).
+- **m-3 (закрыт):** `if (lineCount == 0) return 0` в `WindowDocument.lineStartOffset`
+  по умолчанию (+ тест на double с финальной LF и без), мёртвый
+  `EditWindowController.documentLength()` удалён.
+- **m-4 — открыт, решение владельца:** см. AC-10: sync клавиши от размера файла не
+  зависит (1 против 7 мс; буфер 4 мс), но полный кадр home-подобного файла на
+  эмуляторе — 94–101 (гейт) / 98 (один AVD) мс при базе мелкого 74–87 / 69–73:
+  абсолютная цель ≤ 90 не достигнута, относительная (≤ ×1,25) выполнена в гейте
+  (×1,13) и не выполнена на одном AVD (×1,34–1,42). Остаток вне sync (≈ +19 мс на
+  клавишу к мелкому файлу) не локализован — нужен профиль кадра (кандидаты:
+  off-main работа при смене буфера, GC); переразметка поля окна — та же у мелкого
+  файла (строка долга в docs/11).
+- **AC-7 (дополнение):** мутации круга — запись через `withEditableText` (RED
+  репродьюсером M-1), снятие правила финальной LF в `replaceTextRange` (RED: 5
+  тестов `EditorViewModelMarkTest` + 3 `EditorViewModelRangeWriteTest`), снятие
+  no-op-проверки (RED: `EditorViewModelReplaceTest` «no-op replacement creates no
+  undo step»), `lowercaseChar` в packed-пути (RED: m-1), `lineStartOffset` без
+  ветки пустого документа (RED: m-3). Все мутанты откачены.
+- Наблюдения ревью без дефекта: тело `lazy { … }` в `EditorScreen.kt` переведено на
+  уровень вложенности; швы публичные/process-wide — осознанный остаток (см. ниже).
+- **JVM:** `check.sh` SUCCESS; `:core:editor` 664/664 (+2), `:app` 1420/1420 (+6).
+- **Instrumented:** 6 затронутых классов на одном AVD — 65/65; полный connected —
+  см. «Историю изменений».
+
 ## Точка возобновления
 
-**Состояние (2026-12-14, 00:10):** код круга 2 — `1cc762fc`, дерево чистое, HEAD —
-docs-коммит handoff'а. JVM зелёный (core editor 662, app 1414, `check.sh` SUCCESS),
-полный connected 708/708 (`build/connected-shard/20261213-235022/`), real-IME 41/41
-в гейт-конфигурации. Деплоя круга 2 **нет** — его держит ревью. Эмуляторы и демоны
-остановлены.
+**Состояние (2026-12-14):** находки круга ревью 1 исправлены и закоммичены;
+JVM зелёный (`check.sh` SUCCESS, core editor 664, app 1420), полный connected
+**710/710** (`build/connected-shard/20261214-035925/`, 0 фаз с падениями,
+memory-guard в гейте PASS, real-IME 41/41 в два шарда). **Ревью круга 2, круг 2 —
+запущено** (лимит 5 кругов, израсходовано 2). Деплоя круга 2 **нет** — его держит
+ревью. Порядок дальше:
 
-**Следующий шаг — закрыть находки ревью круга 1** (отчёт —
-[reviews/T-393-keystroke-path-review-round1.md](../reviews/T-393-keystroke-path-review-round1.md);
-репродьюсеры в нём **не запускались** — профиль ревьюера без shell):
+1. Отчёт круга 2 — закоммитить сразу, до разбора ([docs/reviews/](../reviews/),
+   `T-393-keystroke-path-review-round2.md`). Blocker/major — закрывать классом
+   целиком (R-REVIEW-IND), red→green, затем affected JVM/instrumented, `check.sh`,
+   полный connected (ожидаемое 710) и круг 3. Minor после PASS — без нового круга.
+2. Деплой: `:app:assembleDebug` на чистом HEAD → `andromacs-app-debug-arm64-v8a.apk`
+   в папку тестирования, SHA-256, строка в [реестре](../history/deployments.md);
+   чек-лист круга 2 — владельцу (AC-13, журнал телефона с `perf.editor.keystroke`).
+3. Закрытие задачи — после решений владельца (ниже) и dogfood телефона.
 
-1. **M-1 (major):** `yank`, `yankPop` и `applyReplacement` пишут через
-   `EditorViewModel.replaceRange` → `EditorBuffer.withEditableText` — O(строк)
-   материализаций; в страже AC-5 yank отсутствует, а контракт ошибочно относит
-   `withEditableText`/`sameEditableText` к холодным. Сначала прогнать репродьюсер из
-   отчёта (RED: «one C-y materialized ~5001 lines»), затем писать эти правки одним
-   `RangeEdit` через `replaceRanges` + `applyMxEdit` (как `onProjectionEdit`).
-   **Осторожно:** меняется семантика на краях — `withEditableText` нормализует
-   смешанные окончания и снимает финальную LF при вставке в point-max,
-   `replaceRanges` сохраняет; перепроверить `EditorViewModelNarrowingEndTest`
-   (yank на EGV и point-max) и `EditorViewModelProjectionEditTest`. Добавить yank и
-   yank-pop в страж AC-5, убрать `withEditableText` из холодных в «Запретах».
-2. **m-1:** в packed-пути `firstLinePrefixed` сравнивать регистр как plain
-   (`content.startsWith(prefix, at, ignoreCase = true)`); тест из отчёта.
-3. **m-2:** ассерты стража AC-5 — на команду (в обёртке `command()`), 20 клавиш,
-   ассерт оконного режима; в `EffectiveTodoKeywordsTest.check` — ≤ 16 материализаций
-   на каждую форму.
-4. **m-3:** `if (lineCount == 0) return 0` в `WindowDocument.lineStartOffset` по
-   умолчанию; удалить мёртвый `documentLength()`.
-5. **m-4 — решение владельца:** AC-10 по букве (≤ 90 мс/клавишу на эмуляторе) не
-   выполнен — 94–101; относительный критерий (≤ ×1,25 к мелкому файлу) выполнен.
-   Перебазировать AC-10 или потребовать дальнейшей оптимизации.
-6. После исправлений: affected JVM + instrumented, `check.sh`, полный connected
-   (`scripts/connected-shard.sh`, ожидаемое 708), ревью круга 2 (R-REVIEW-IND,
-   лимит 5 кругов — израсходован 1), деплой с чек-листом круга 2 (R-DEPLOY),
-   журнал телефона (AC-13).
+**Открытые вопросы владельца:**
 
-**Открытые вопросы владельца:** m-4 (AC-10); старт T-394 (memory-guard 400k
-красный вне гейта — [testing-flaky](../testing-flaky.md) п.50); утверждение бюджета
-«набор текста» в docs/11 (AC-12); рост цены клавиши внутри сессии на телефоне
-(145–292 → 434–585 мс после save) — на эмуляторе не воспроизводится, смотреть по
-журналу после фикса.
+- **m-4 (AC-10):** полный кадр набора на home-подобном файле — 94–101 мс/клавишу в
+  гейте (×1,13 к мелкому) и 98 на одном AVD (×1,34–1,42); sync от размера файла не
+  зависит (7 против 1 мс, буфер 4). Варианты: (a) перебазировать AC-10 на измеренное
+  и выполненное — «sync клавиши и `C-y` не зависят от размера файла», абсолютную
+  цель оставить бюджету устройства (NFR-08 ≤ 100 мс); (b) отдельная задача на
+  профиль кадра (остаток ≈ +19 мс к мелкому файлу вне sync — не локализован) и
+  переразметку поля окна (строка долга docs/11).
+- Старт T-394 (memory-guard 400k красный вне гейта — testing-flaky п.50); блокирует
+  AC-11 и гейт T-389.
+- Утверждение бюджета «набор текста» в docs/11 (AC-12).
+- `C-y` в point-max снимает финальную LF, набор — сохраняет: синхронизировать с
+  решением по OQ-S066-1 (в этой задаче край не менялся).
+- Рост цены клавиши внутри сессии на телефоне (145–292 → 434–585 мс после save) —
+  на эмуляторе не воспроизводится; смотреть по журналу после фикса.
 
 **Осознанные остатки:** `text()` для смешанных окончаний — lookup на строку (только
 `toBytes()`: save и same-size `isDirty`); тёплые формы (occur-edit commit, корпус
 query-replace в сужении, поиск в сужении); швы `materializedLineReads`/
-`packedLineLookups` публичные и process-wide (прецедент `textBuildCount` —
-`internal`); тело `lazy { … }` в `EditorScreen.kt` (~1930) не сдвинуто на уровень
-вложенности.
+`packedLineLookups` публичные и process-wide (`:app`-тесты читают их из другого
+модуля — прецедент `textBuildCount` — `internal`); legacy-входы
+`onTextChanged`/`onWindowTextChanged` пишут через `withEditableText` (без
+production-вызовов).
 
 ## История изменений
 
 | Дата | Что изменилось |
 |---|---|
+| 2026-12-14 | **Круг ревью 1 закрыт** (команда владельца «продолжи»). Репродьюсеры прогнаны до исправления — RED: M-1 «C-y materialized 5003 lines», m-1, m-3. M-1: `replaceTextRange` — yank/yank-pop/query-replace/`mxInsertText` пишут одним `RangeEdit` (края прежней записи целого текста сохранены, кроме нормализации окончаний вне правки); страж AC-5 — порог на команду, 20 клавиш, `C-y`/`M-y`/`C-y` по региону/query-replace, ассерт окна (максимум 2 строки на команду). m-1: `startsWith(ignoreCase)` в packed-пути. m-2: ≤ 16 на форму в `EffectiveTodoKeywordsTest`. m-3: пустой документ в `WindowDocument.lineStartOffset`, мёртвый `documentLength()` удалён. Новый `EditorViewModelRangeWriteTest` (дифференциал с `withEditableText`, 6). Проба: варианты `C-y` (home-подобный 85 мс, мелкий 90). `check.sh` SUCCESS (core editor 664, app 1420); полный connected 710/710 (`20261214-035925`); `EXPECTED_TOTAL` — 710. m-4 — открыт, решение владельца. Мутации круга — каждая RED. Круги ревью: 2 (круг 2 запущен); модель — основной сессии |
 | 2026-12-13 | Создано по команде владельца («заведи задачу»); лог — с телефона |
 | 2026-12-13 | Старт владельца («начинай», порядок: сначала T-393). Круг 1 реализован — `da8f6ad7`: записи `perf.editor.keystroke`/`compose`/`frames`, `EventLog.recordTiming`, шов `syncSampler` адаптера, `FrameMetrics`-слушатель окна. Проверки: `check.sh` SUCCESS, JVM 1406 (+10), editor instrumented 151/151, real-IME 41/41. Находка: memory-guard 400k красный по paired PSS и на baseline (A/B) → testing-flaky п.50, T-394. Круги: 1; модель основной сессии |
 | 2026-12-13 | AC-4: журнал телефона (сборка круга 1) — sync 174–753 мс, буфер 82–94 %; решение о фокусе круга 2 — (a), подтверждено. Начат круг 2 |
