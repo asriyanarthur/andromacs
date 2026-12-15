@@ -1,4 +1,4 @@
-# HANDOFF — точка возобновления (2026-12-15, T-388 круг 4)
+# HANDOFF — точка возобновления (2026-12-15, T-388 круг 5)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md) и
 > [BACKLOG.md](BACKLOG.md). Здесь только точка возобновления (R-HANDOFF);
@@ -7,22 +7,21 @@
 
 ## Статус
 
-- **T-388 in-progress — ветка `task/T-388`, круги 1–4 закоммичены, NOT
+- **T-388 in-progress — ветка `task/T-388`, круги 1–5 закоммичены, NOT
   pushed, `main` не тронут** ([T-388](tasks/T-388-editor-folding-sparse-structural-parity.md),
   «Точка возобновления» там же). Сделано: ядро folding, decoration, sparse,
   targeted reveal, Tab на устройстве (голая клавиша не доходила до keymap —
   исправлено), якоря по edit deltas, `C-x n s/w`, `org-open-at-point`,
   `org-cut/copy/move-subtree`, `org-set-property` как правка буфера, маппинг
-  экрана через проекцию. Зелёное: JVM `:app:testDebugUnitTest`, instrumented
-  **107/107** (8 классов, `build/t388-c4-instr-10.log`). Дальше по порядку:
-  **(1)** `org-query` — снять `not_ready` (запрос MATCH через движок
-  `outline/query` → совпавшие заголовки в ту же sparse-проекцию; AC-6);
-  **(2)** instrumented `EditorOccurNavigationProjectionTest` (occur → скрытая
-  цель → targeted reveal); **(3)** Maestro folding/sparse/свойств/поддерева с
-  R-TRACE + visual light/dark; **(4)** `check.sh` → R-PRE-REV → R-REVIEW-IND →
+  экрана через проекцию; `org-query` идёт через `outline/query` в ту же sparse-
+  проекцию (clean identity + stale guard, источник/empty/truncated видны).
+  Зелёное: app JVM **1537/1537**, instrumented круга 5 **55/55**
+  (`build/T-388-org-query-instr-all.log`). Дальше по порядку:
+  **(1)** instrumented `EditorOccurNavigationProjectionTest` (occur → скрытая
+  цель → targeted reveal); **(2)** Maestro folding/sparse/свойств/поддерева с
+  R-TRACE + visual light/dark; **(3)** `check.sh` → R-PRE-REV → R-REVIEW-IND →
   merge в `main` (ADR-0028) → debug-деплой. Осознанные остатки круга 4 — в
-  «Точке возобновления» task-файла. Сессия OpenCode продолжила после Codex
-  (незакоммичённый diff Codex вошёл в круг 4).
+  «Точке возобновления» task-файла.
    Dogfood 2 fix готов: `TAB` локально циклит тело в sparse/после isearch;
    app JVM 1529/1529, sparse + folding device 20/20. APK собран на чистом
    `22b345d8` ([реестр](history/deployments.md)); **все пункты Dogfood (1–6)
@@ -103,7 +102,7 @@
 ## Следующие шаги
 
 1. **T-388 (ветка `task/T-388`):** продолжать с «Точки возобновления»
-   task-файла — `org-query` → occur-навигация instrumented → Maestro + visual
+   task-файла — occur-навигация instrumented → Maestro + visual
    → `check.sh`, ревью R-REVIEW-IND, merge, деплой. Уроки круга 4 —
    [lessons.md](lessons.md), раздел T-388 (обязателен к прочтению перед
    правкой keymap/поля). Затем T-389 (полный гейт M87 + dogfood); T-394 — по

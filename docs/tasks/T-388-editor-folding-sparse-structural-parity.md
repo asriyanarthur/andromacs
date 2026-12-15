@@ -127,15 +127,13 @@ dirty EditorBuffer, god-ViewModel, parser-per-point/keystroke и скрытог�
 
 ## Точка возобновления
 
-Ветка `task/T-388`, круги 1–4 закоммичены (`ba839c88` — код, `587fe161` — instrumented);
-JVM `:app:testDebugUnitTest` зелёный, instrumented 107/107 на `emulator-5554`
-(`build/t388-c4-instr-10.log`). Все пункты Dogfood (1–6) подтверждены владельцем;
-далее (1) `org-query` — снять
-`not_ready`: запрос MATCH через движок (`outline/query`, `EmacsEngine.outlineQuery`),
-результат — совпавшие заголовки → та же sparse-проекция; (2) instrumented
+Ветка `task/T-388`, круги 1–5 закоммичены (`9f467de8` — org-query);
+полный app JVM **1537/1537**, instrumented круга 5 **55/55** на `emulator-5554`
+(`build/T-388-org-query-jvm.log`, `build/T-388-org-query-instr-all.log`).
+Все пункты Dogfood (1–6) подтверждены владельцем; далее (1) instrumented
 `EditorOccurNavigationProjectionTest` (occur → скрытая цель → targeted reveal);
-(3) Maestro-флоу folding/sparse/свойств/поддерева с R-TRACE + visual light/dark;
-(4) `scripts/check.sh` → R-PRE-REV → R-REVIEW-IND → merge в `main` (ADR-0028) →
+(2) Maestro-флоу folding/sparse/свойств/поддерева с R-TRACE + visual light/dark;
+(3) `scripts/check.sh` → R-PRE-REV → R-REVIEW-IND → merge в `main` (ADR-0028) →
 деплой. Осознанные остатки круга 4 (не блокируют, проверить на dogfood):
 сканер лиц работает по видимому тексту — строка сразу после стыка может получить
 чужой контекст (список/таблица через разрыв); пакетные правки (occur-edit, MC
