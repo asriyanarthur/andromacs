@@ -127,13 +127,13 @@ dirty EditorBuffer, god-ViewModel, parser-per-point/keystroke и скрытог�
 
 ## Точка возобновления
 
-Ветка `task/T-388`, круги 1–7 закоммичены (`85df1f55` — Maestro + visual);
-полный app JVM **1537/1537**, именованные guards **92/92** + structural
-**11/11** после clipboard-фикса. Maestro **112/113 PASS**, visual light/dark —
-`build/t388-c7-org-query-{light,dark}.png`. Все пункты Dogfood (1–6) подтверждены
-владельцем; далее `scripts/check.sh` → R-PRE-REV → R-REVIEW-IND → merge в
-`main` (ADR-0028) → финальный debug-деплой. Осознанные остатки круга 4
-(не блокируют, проверить на dogfood):
+Ветка `task/T-388`, круги 1–8 закоммичены (`a9fb9edd` — ревью-фиксы);
+полный app JVM **1547/1547**, именованные device guards **93/93**, финальный
+`scripts/check.sh` SUCCESS (`build/T-388-review1-check.log`). Maestro 112/113 и
+visual зелёные. Все пункты Dogfood (1–6) подтверждены владельцем; полный connected
+— 757 тестов, открыт только известный 400k PSS/T-394 (без retry/skip). Далее
+R-REVIEW-IND round 2 → при PASS merge в `main` (ADR-0028) → финальный debug-деплой.
+Осознанные остатки круга 4 (не блокируют, проверить на dogfood):
 сканер лиц работает по видимому тексту — строка сразу после стыка может получить
 чужой контекст (список/таблица через разрыв); пакетные правки (occur-edit, MC
 fan-out) не сдвигают якоря до debounce-парса; Enter внутри строки свёрнутого
