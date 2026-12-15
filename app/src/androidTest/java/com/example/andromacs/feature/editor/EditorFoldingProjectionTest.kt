@@ -1,18 +1,24 @@
 package com.example.andromacs.feature.editor
 
 import android.view.KeyEvent as AndroidKeyEvent
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.math.abs
 
 /**
  * T-388 AC-1 (S-066 FR-3/FR-14): Tab/Shift+Tab folding on the real field.
@@ -216,6 +222,62 @@ class EditorFoldingProjectionTest : EditorRouteImeTestBase() {
         assertEquals(1, editorText().count { it == 'Y' })
         assertFlags(dirtyFlags)
     }
+
+    @Test
+    fun foldEllipsis_touchScroll_staysWithItsHeadline() {
+        verifyFoldEllipsisScroll {
+            composeRule.onNodeWithTag("editor-text").performTouchInput { swipeUp() }
+        }
+    }
+
+    @Test
+    fun foldEllipsis_cvScroll_staysWithItsHeadline() {
+        verifyFoldEllipsisScroll {
+            repeat(2) { pressKey(AndroidKeyEvent.KEYCODE_V, AndroidKeyEvent.META_CTRL_ON) }
+        }
+    }
+
+    /**
+     * Once the first headline has scrolled out, no decoration may remain at
+     * its old viewport position. The short following lines keep that area
+     * blank, so this is a direct pixel oracle of the draw layer.
+     */
+    private fun verifyFoldEllipsisScroll(scroll: () -> Unit) {
+        val tail = (1..120).joinToString(separator = "\n") { "x" } + "\n"
+        setRouteContent("* Folded\nbody\n* Next\n$tail")
+        emacsFocusAndHome()
+        pressKey(AndroidKeyEvent.KEYCODE_TAB)
+        waitText("* Folded\n* Next\n$tail")
+
+        val layout = fieldLayout()
+        val lineHeight = layout.getLineBottom(0) - layout.getLineTop(0)
+        val radius = (lineHeight / 6f).coerceAtLeast(1.5f)
+        val padding = with(composeRule.density) { EditorContentPadding.toPx() }
+        val x = (padding + layout.getHorizontalPosition("* Folded".length, true) + radius).toInt()
+        val y = (padding + (layout.getLineTop(0) + layout.getLineBottom(0)) / 2f).toInt()
+        val backgroundX = (x + radius * 8).toInt()
+        val before = composeRule.onNodeWithTag("editor-text").captureToImage().toPixelMap()
+        val dot = before[x, y]
+        val background = before[backgroundX, y]
+        assertTrue(
+            "the probe must start on a visible fold dot: dot=$dot background=$background",
+            !sameColor(dot, background),
+        )
+
+        scroll()
+
+        composeRule.waitUntil(5_000) { fieldGeometry().scroll > lineHeight }
+        val after = composeRule.onNodeWithTag("editor-text").captureToImage().toPixelMap()
+        assertTrue(
+            "the dot must leave with its headline; scroll=${fieldGeometry().scroll}, " +
+                "old dot=${after[x, y]}, background=$background",
+            sameColor(after[x, y], background),
+        )
+    }
+
+    private fun sameColor(a: Color, b: Color): Boolean =
+        abs(a.red - b.red) < 0.03f && abs(a.green - b.green) < 0.03f &&
+            abs(a.blue - b.blue) < 0.03f && abs(a.alpha - b.alpha) < 0.03f
 
     /** M-x `mc/mark-next-lines` on the caret line: cursors on it and on the next one. */
     private fun enterMcOnCurrentAndNextLine() {

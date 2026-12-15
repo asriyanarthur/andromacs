@@ -67,8 +67,9 @@ Back-ступени «просмотр ↔ правка» нет.
   его строки — включая лист без подзадач и последнюю задачу файла; скрывается
   `[startLine + 1, subtreeEndLine)`, сам заголовок остаётся видимым. Пустой
   заголовок без тела и детей не меняет видимость. Свёрнутый заголовок виден с
-  decoration «…», не символом поля. Folding/reveal/scroll не меняют bytes,
-  dirty или undo-history.
+  decoration «…», не символом поля. При прокрутке decoration получает тот же
+  viewport translation, что и текст, и обрезается вместе со своим заголовком.
+  Folding/reveal/scroll не меняют bytes, dirty или undo-history.
 - **FR-4. Narrowing и sparse.** Существующие narrow-to-subtree/widen остаются в
   редакторе; добавляются `C-x n s` / `C-x n w` и M-x. `org-match-sparse-tree`
   является visibility/folding проекцией того же буфера, а не новым списком.

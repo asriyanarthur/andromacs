@@ -4175,7 +4175,9 @@ private fun EditorContent(
                                                 val line = textLayout.getLineForOffset(probe)
                                                 val x = textLayout.getHorizontalPosition(local, true)
                                                 val lineTop = textLayout.getLineTop(line)
-                                                val midY = lineTop + (textLayout.getLineBottom(line) - lineTop) / 2f
+                                                // The decorator is static; the text and every
+                                                // decoration move by the same viewport `top`.
+                                                val midY = lineTop + (textLayout.getLineBottom(line) - lineTop) / 2f + top
                                                 for (dot in 0..2) {
                                                     drawCircle(
                                                         color = foldDecorationColor,
