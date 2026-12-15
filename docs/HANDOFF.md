@@ -26,8 +26,9 @@
    Dogfood исправлен: fold тела leaf-задачи, включая EOF, и «…» движется со
    своим заголовком при scroll, без старых точек на экране; app JVM 1527/1527,
    real-field folding 11/11. Промежуточный APK собран на чистом `f0408bc3`
-   (2026-12-15, [реестр](history/deployments.md)); ждёт повторной проверки
-   владельца, финальный гейт T-388 ещё впереди.
+   (2026-12-15, [реестр](history/deployments.md)); **Dogfood fold подтверждён
+   владельцем** («fold работает. подтверждаю.»), пункты 2–6 ожидают проверки.
+   Финальный гейт T-388 ещё впереди.
 - **T-396 закрыта** ([ADR-0028](adr/0028-ci-second-gate-and-task-branches.md)):
   CI — второй гейт (concurrency, cargo-кэш, docs-lint в `check.sh`);
   commit-msg — Conventional Commits + task-guard + fixture-guard (ревью
