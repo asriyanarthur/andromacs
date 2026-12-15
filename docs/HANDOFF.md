@@ -23,6 +23,8 @@
   merge в `main` (ADR-0028) → debug-деплой. Осознанные остатки круга 4 — в
   «Точке возобновления» task-файла. Сессия OpenCode продолжила после Codex
   (незакоммичённый diff Codex вошёл в круг 4).
+   Промежуточный dogfood-APK собран по запросу владельца на чистом `26734501`
+   (2026-12-15, [реестр](history/deployments.md)); это не финальный гейт T-388.
 - **T-396 закрыта** ([ADR-0028](adr/0028-ci-second-gate-and-task-branches.md)):
   CI — второй гейт (concurrency, cargo-кэш, docs-lint в `check.sh`);
   commit-msg — Conventional Commits + task-guard + fixture-guard (ревью
