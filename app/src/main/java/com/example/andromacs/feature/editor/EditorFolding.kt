@@ -149,6 +149,10 @@ internal object EditorFolding {
          * the headline down intact: it shifts like a line below the edit.
          */
         fun startLine(line: Int): Int? = when {
+            // A newline inserted INSIDE an existing folded headline splits that
+            // headline: reveal it instead of shifting the key onto the new body
+            // line. Only a deliberate insertion at line start moves the node.
+            delta > 0 && !insertedAtLineStart && line == editedLine -> null
             line >= oldEnd || (insertedAtLineStart && line == editedLine) ->
                 (line + delta).takeIf { it in 0 until maxOf(1, newLineCount) }
 

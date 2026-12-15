@@ -575,7 +575,12 @@ class AppContainer(context: Context) {
      * the editor routes receive it explicitly — a route constructed without
      * it (tests, previews) folds in memory only.
      */
-    val foldingStore: EditorFoldingStore by lazy { FileEditorFoldingStore(appContext) }
+    val foldingStore: EditorFoldingStore by lazy {
+        FileEditorFoldingStore(
+            context = appContext,
+            livePaths = { indexDao.getAllFiles().mapTo(mutableSetOf()) { it.relativePath } },
+        )
+    }
 
     /**
      * Project-replace session (S-044 FR-R2/FR-R3, T-257): activity-scoped

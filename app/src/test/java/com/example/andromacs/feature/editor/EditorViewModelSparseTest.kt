@@ -219,5 +219,23 @@ class EditorViewModelSparseTest {
         assertEquals(TextRange(0, 0), adapter.selection)
     }
 
+    @Test
+    fun sparseCannotCreateHiddenMcTargetsOrFanOutIntoThem() = runTest {
+        val source = "* Alpha\nAlpha\n* Beta\nAlpha\n"
+        val viewModel = loaded(source)
+        viewModel.orgMatchSparseTree("Alpha")
+        advanceUntilIdle()
+        assertEquals(listOf(SourceRange(0, 8)), viewModel.projectionVisibleRanges())
+
+        // Only the headline Alpha is visible; both other occurrences are hidden.
+        viewModel.setMark(2)
+        viewModel.movePointTo(2, 7, "hardware", "test-setup")
+        assertTrue(viewModel.mcMarkAll(7))
+
+        assertFalse(viewModel.mcState.value.active)
+        assertFalse(viewModel.mcInsert("X"))
+        assertEquals(source, viewModel.buffer().editableText().toString())
+    }
+
     private fun EditorViewModel.buffer() = (state.value as EditorState.Loaded).buffer
 }

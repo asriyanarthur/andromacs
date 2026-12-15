@@ -3,6 +3,7 @@ package com.example.andromacs.feature.editor
 import com.example.andromacs.core.parser.FoldingKey
 import com.example.andromacs.core.parser.FoldingState
 import java.io.File
+import java.io.IOException
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -16,7 +17,11 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,6 +54,67 @@ class EditorFoldingStoreTest {
 
         fun release() {
             while (queue.isNotEmpty()) queue.removeFirst().run()
+        }
+    }
+
+    @Test
+    fun saveGarbageCollectsPathsMissingFromTheLiveIndex() = runTest {
+        val context = RuntimeEnvironment.getApplication()
+        val file = File(context.filesDir, "andromacs-folding.el")
+        file.delete()
+        val live = mutableSetOf("gone.org", "live.org")
+        val store = FileEditorFoldingStore(
+            context,
+            UnconfinedTestDispatcher(testScheduler),
+            livePaths = { live },
+        )
+        try {
+            store.save("gone.org", FoldingState(collapsed = setOf(FoldingKey(0, 1))))
+            live -= "gone.org"
+            store.save("live.org", FoldingState())
+
+            assertNull(store.load("gone.org"))
+            assertEquals(FoldingState(), store.load("live.org"))
+            assertFalse(file.readText().contains("gone.org"))
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun failedTemporaryWritePreservesThePreviousValidSnapshot() = runTest {
+        val context = RuntimeEnvironment.getApplication()
+        val file = File(context.filesDir, "andromacs-folding.el")
+        val temporary = File(context.filesDir, "andromacs-folding.el.tmp")
+        file.delete()
+        temporary.delete()
+        val original = FoldingState(collapsed = setOf(FoldingKey(0, 1)))
+        val store = FileEditorFoldingStore(context, UnconfinedTestDispatcher(testScheduler))
+        try {
+            store.save("a.org", original)
+            val before = file.readBytes()
+            val failing = FileEditorFoldingStore(
+                context,
+                UnconfinedTestDispatcher(testScheduler),
+                tempWriter = { target, _ ->
+                    target.writeText("partial")
+                    throw IOException("injected")
+                },
+            )
+            var failed = false
+            try {
+                failing.save("a.org", FoldingState())
+            } catch (_: IOException) {
+                failed = true
+            }
+
+            assertTrue(failed)
+            assertArrayEquals(before, file.readBytes())
+            assertFalse(temporary.exists())
+            assertEquals(original, store.load("a.org"))
+        } finally {
+            file.delete()
+            temporary.delete()
         }
     }
 

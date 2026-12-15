@@ -23,6 +23,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -409,6 +410,32 @@ class EditorViewModelStructuralTest {
     }
 
     @Test
+    fun moveLastSiblingUpWithoutFinalNewlineKeepsTwoHeadlinesAndNoFinalNewline() = runTest {
+        val (viewModel, save, _) = loaded("* A\n* B")
+
+        assertEquals(OrgSubtreeResult.OK, viewModel.orgMoveSubtree(point = 4, up = true))
+        advanceUntilIdle()
+
+        assertEquals("* B\n* A", viewModel.text())
+        assertTrue(viewModel.undo())
+        assertEquals("* A\n* B", viewModel.text())
+        assertEquals(0, save.saves)
+    }
+
+    @Test
+    fun moveLastSiblingUpPreservesCrlfAndTheMissingFinalNewline() = runTest {
+        val original = "* A\r\n* B"
+        val (viewModel, _, _) = loaded(original)
+
+        assertEquals(OrgSubtreeResult.OK, viewModel.orgMoveSubtree(point = 4, up = true))
+        advanceUntilIdle()
+
+        assertArrayEquals("* B\r\n* A".toByteArray(), viewModel.buffer().toBytes())
+        assertTrue(viewModel.undo())
+        assertArrayEquals(original.toByteArray(), viewModel.buffer().toBytes())
+    }
+
+    @Test
     fun moveWithoutASiblingChangesNothing() = runTest {
         val (viewModel, _, _) = loaded()
 
@@ -579,6 +606,22 @@ class EditorViewModelStructuralTest {
         assertEquals(listOf(SourceRange(0, 8)), viewModel.projectionVisibleRanges())
         advanceUntilIdle()
         assertEquals(listOf(SourceRange(0, 8)), viewModel.projectionVisibleRanges())
+    }
+
+    @Test
+    fun newlineInsideAFoldedHeadlineRevealsItImmediately() = runTest {
+        val (viewModel, _, _) = loaded("* Alpha\nbody\n* Beta\n")
+        viewModel.orgCycle(0)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.onProjectionEdit(EditorBuffer.RangeEdit(4, 4, "\n")))
+        runCurrent() // before the 300 ms parse
+
+        val current = viewModel.text()
+        assertEquals("* Al\npha\nbody\n* Beta\n", current)
+        assertEquals(listOf(SourceRange(0, current.length)), viewModel.projectionVisibleRanges())
+        advanceUntilIdle()
+        assertEquals(listOf(SourceRange(0, current.length)), viewModel.projectionVisibleRanges())
     }
 
     // --- properties ----------------------------------------------------------

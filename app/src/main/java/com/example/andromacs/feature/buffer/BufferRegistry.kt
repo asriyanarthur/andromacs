@@ -205,6 +205,11 @@ class BufferRegistry(
     /** The live editor VM of [path] (kill-save pipeline), or `null`. */
     fun editor(path: String): EditorViewModel? = editorViewModels[path]
 
+    /** Flushes every pending folding snapshot when the activity stops (S-046 FR-3). */
+    fun flushFolding() {
+        editorViewModels.values.forEach(EditorViewModel::flushFolding)
+    }
+
     // --- process-death restore (FR-B8) --------------------------------------
 
     /** Entries worth persisting: the file buffers in MRU order, no special slots. */

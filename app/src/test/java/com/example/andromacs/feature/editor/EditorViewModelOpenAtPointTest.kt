@@ -7,13 +7,16 @@ import com.example.andromacs.core.io.save.SaveSuccess
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.feature.links.IdLinkRepository
 import com.example.andromacs.feature.links.IdResolution
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -65,11 +68,16 @@ class EditorViewModelOpenAtPointTest {
     private class FakeRepository(
         private val text: String,
         private val otherFiles: Map<String, String> = emptyMap(),
+        private val gatePath: String? = null,
+        private val loadGate: CompletableDeferred<Unit>? = null,
     ) : EditorDocumentRepository {
-        override suspend fun load(relativePath: String): EditorLoadResult = when {
-            relativePath == "links.org" -> EditorLoadResult.Loaded(EditorBuffer.fromText(text))
-            relativePath in otherFiles -> EditorLoadResult.Loaded(EditorBuffer.fromText(otherFiles.getValue(relativePath)))
-            else -> EditorLoadResult.Failure(EditorErrorReason.NOT_IN_MIRROR)
+        override suspend fun load(relativePath: String): EditorLoadResult {
+            if (relativePath == gatePath) loadGate?.await()
+            return when {
+                relativePath == "links.org" -> EditorLoadResult.Loaded(EditorBuffer.fromText(text))
+                relativePath in otherFiles -> EditorLoadResult.Loaded(EditorBuffer.fromText(otherFiles.getValue(relativePath)))
+                else -> EditorLoadResult.Failure(EditorErrorReason.NOT_IN_MIRROR)
+            }
         }
 
         override suspend fun revision(relativePath: String): Long? = 7L
@@ -80,10 +88,14 @@ class EditorViewModelOpenAtPointTest {
             SaveOutcome.Saved(SaveSuccess(relativePath, FileFingerprint.of(bytes), 8L, false))
     }
 
-    private class FakeIdRepository(private val answer: IdResolution) : IdLinkRepository {
+    private class FakeIdRepository(
+        private val answer: IdResolution,
+        private val gate: CompletableDeferred<Unit>? = null,
+    ) : IdLinkRepository {
         var asked: String? = null
 
         override suspend fun resolve(id: String): IdResolution {
+            gate?.await()
             asked = id
             return answer
         }
@@ -92,10 +104,12 @@ class EditorViewModelOpenAtPointTest {
     private fun TestScope.loaded(
         idRepository: IdLinkRepository? = null,
         otherFiles: Map<String, String> = emptyMap(),
+        gatePath: String? = null,
+        loadGate: CompletableDeferred<Unit>? = null,
     ): EditorViewModel {
         val viewModel = EditorViewModel(
             relativePath = "links.org",
-            repository = FakeRepository(text, otherFiles),
+            repository = FakeRepository(text, otherFiles, gatePath, loadGate),
             saveRepository = FakeSaveRepository(),
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
             idLinkRepository = idRepository,
@@ -147,6 +161,46 @@ class EditorViewModelOpenAtPointTest {
         assertEquals(OrgOpenTarget.File("notes/other.org", 2), resolve(viewModel, "[[file:notes/other.org::*Beta]]"))
         assertEquals(OrgOpenTarget.HeadingNotFound, resolve(viewModel, "[[file:notes/other.org::*Nope]]"))
         assertFalse(viewModel.isDirty)
+    }
+
+    @Test
+    fun otherFileHeadingAnswerFromAnOlderBufferDoesNotNavigate() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val viewModel = loaded(
+            otherFiles = mapOf("notes/other.org" to "* Root\nroot body\n** Beta\n"),
+            gatePath = "notes/other.org",
+            loadGate = gate,
+        )
+        var answer: OrgOpenTarget? = null
+        val command = launch {
+            answer = resolve(viewModel, "[[file:notes/other.org::*Beta]]")
+        }
+        runCurrent()
+        assertTrue(viewModel.mxInsertText(viewModel.buffer().editableText().length, "new edit\n"))
+        gate.complete(Unit)
+        advanceUntilIdle()
+        command.join()
+
+        assertEquals(OrgOpenTarget.HeadingNotFound, answer)
+    }
+
+    @Test
+    fun idAnswerFromAnOlderBufferIsRejected() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val repository = FakeIdRepository(
+            IdResolution.Found("links.org", lineOf("* Alpha")),
+            gate,
+        )
+        val viewModel = loaded(repository)
+        var answer: OrgOpenTarget? = null
+        val command = launch { answer = resolve(viewModel, "[[id:$ID]]") }
+        runCurrent()
+        assertTrue(viewModel.mxInsertText(viewModel.buffer().editableText().length, "new edit\n"))
+        gate.complete(Unit)
+        advanceUntilIdle()
+        command.join()
+
+        assertEquals(OrgOpenTarget.IdNotFound, answer)
     }
 
     @Test

@@ -54,6 +54,7 @@ import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventKind
+import com.example.andromacs.core.parser.FoldingState
 import com.example.andromacs.core.parser.Headline
 import com.example.andromacs.core.parser.OccurMatch
 import com.example.andromacs.core.parser.OrgDocument
@@ -547,8 +548,9 @@ class EditorViewModel(
     /** Debounced anchor refresh of the latest buffer (AC-4). */
     private var orgParseRefresh: Job? = null
 
-    /** Ordered tail of folding writes for this buffer (latest-write-wins). */
+    /** Pending debounced/background-flush folding write for this buffer. */
     private var foldingPersistJob: Job? = null
+    private var pendingFoldingSnapshot: FoldingState? = null
 
     /** Monotonic token of the last sparse notice. */
     private var sparseNoticeToken = 0L
@@ -679,15 +681,37 @@ class EditorViewModel(
         }
     }
 
-    /** Latest-write-wins, in invocation order, for this buffer's folding snapshots. */
+    /** Coalesces a burst of visibility changes; the latest snapshot wins. */
     private fun persistFolding() {
-        val store = foldingStore ?: return
-        val snapshot = folding.state.copy(titles = folding.titles)
-        val previous = foldingPersistJob
+        if (foldingStore == null) return
+        pendingFoldingSnapshot = folding.state.copy(titles = folding.titles)
+        foldingPersistJob?.cancel()
         foldingPersistJob = viewModelScope.launch {
-            previous?.join()
-            runCatching { store.save(relativePath, snapshot) }
+            delay(FOLDING_PERSIST_DEBOUNCE_MS)
+            writePendingFolding()
         }
+    }
+
+    /** S-046 FR-3: leaving for the background does not wait for the debounce. */
+    fun flushFolding() {
+        if (pendingFoldingSnapshot == null) return
+        foldingPersistJob?.cancel()
+        foldingPersistJob = viewModelScope.launch { writePendingFolding() }
+    }
+
+    private suspend fun writePendingFolding() {
+        val store = foldingStore ?: return
+        val snapshot = pendingFoldingSnapshot ?: return
+        try {
+            store.save(relativePath, snapshot)
+        } catch (cancellation: CancellationException) {
+            // A replacement/flush owns the same pending slot now; the cancelled
+            // writer must not clear it before that replacement gets to save.
+            throw cancellation
+        } catch (_: Exception) {
+            // View-state persistence is best effort (S-046), never an editor error.
+        }
+        if (pendingFoldingSnapshot == snapshot) pendingFoldingSnapshot = null
     }
 
     /**
@@ -1059,7 +1083,7 @@ class EditorViewModel(
                 val heading = resolved.heading
                 if (resolved.path != relativePath) {
                     if (heading != null) {
-                        otherFileHeadingTarget(resolved.path, heading)
+                        otherFileHeadingTarget(resolved.path, heading, buffer)
                     } else {
                         OrgOpenTarget.File(resolved.path, line)
                     }
@@ -1072,14 +1096,21 @@ class EditorViewModel(
                 }
             }
 
-            is ResolvedLink.Id -> when (val found = idLinkRepository?.resolve(resolved.id) ?: IdResolution.NotFound) {
-                is IdResolution.Found -> if (found.filePath == relativePath) {
-                    OrgOpenTarget.Local(found.startLine)
+            is ResolvedLink.Id -> {
+                val found = idLinkRepository?.resolve(resolved.id) ?: IdResolution.NotFound
+                if (!isCurrent(buffer)) {
+                    OrgOpenTarget.IdNotFound
                 } else {
-                    OrgOpenTarget.File(found.filePath, found.startLine)
-                }
+                    when (found) {
+                        is IdResolution.Found -> if (found.filePath == relativePath) {
+                            OrgOpenTarget.Local(found.startLine)
+                        } else {
+                            OrgOpenTarget.File(found.filePath, found.startLine)
+                        }
 
-                IdResolution.NotFound -> OrgOpenTarget.IdNotFound
+                        IdResolution.NotFound -> OrgOpenTarget.IdNotFound
+                    }
+                }
             }
 
             is ResolvedLink.External -> OrgOpenTarget.External(resolved.url)
@@ -1092,9 +1123,14 @@ class EditorViewModel(
      * the same parser/title rules as a local link. No target EditorBuffer is
      * registered or made writable: AppRoot receives only path + resolved line.
      */
-    private suspend fun otherFileHeadingTarget(path: String, heading: String): OrgOpenTarget {
+    private suspend fun otherFileHeadingTarget(
+        path: String,
+        heading: String,
+        sourceBuffer: EditorBuffer,
+    ): OrgOpenTarget {
         val loaded = withContext(ioDispatcher) { repository.load(path) } as? EditorLoadResult.Loaded
             ?: return OrgOpenTarget.HeadingNotFound
+        if (!isCurrent(sourceBuffer)) return OrgOpenTarget.HeadingNotFound
         val document = withContext(ioDispatcher) {
             runCatching {
                 OrgDocumentReader.read(
@@ -1105,8 +1141,10 @@ class EditorViewModel(
                 )
             }.getOrNull()
         } ?: return OrgOpenTarget.HeadingNotFound
+        if (!isCurrent(sourceBuffer)) return OrgOpenTarget.HeadingNotFound
         val line = EditorOrgLink.headlineLine(document, heading)
             ?: return OrgOpenTarget.HeadingNotFound
+        if (!isCurrent(sourceBuffer)) return OrgOpenTarget.HeadingNotFound
         return OrgOpenTarget.File(path, line)
     }
 
@@ -1554,6 +1592,7 @@ class EditorViewModel(
      * collector publishes `dirty = false` from the Loading transition.
      */
     fun releaseBuffer() {
+        flushFolding()
         loadJob?.cancel()
         saveJob?.cancel()
         history = null
@@ -1818,6 +1857,19 @@ class EditorViewModel(
         val buffer = loaded.buffer
         val length = buffer.editableTextView().length
         if (edit.start !in 0..length || edit.end !in edit.start..length) return false
+        if (edit.start != edit.end) {
+            val visible = projectionVisibleRanges()
+            val insideOneRun = visible.any { range ->
+                edit.start >= range.start && edit.end <= range.endExclusive
+            }
+            if (!insideOneRun) {
+                // Direct source commands (ordinary Tab, date picker) share this
+                // host with compiled IME edits. A non-empty edit across runs
+                // still gets the mandatory reveal+reject, never hidden delete.
+                projectionReveal(visible, ProjectionSelection(edit.start, edit.end))
+                return false
+            }
+        }
         val next = buffer.replaceRanges(listOf(edit))
         if (next === buffer) return false
         val from = edit.start
@@ -3788,6 +3840,64 @@ class EditorViewModel(
         return min to max
     }
 
+    private data class McVisibility(val ranges: List<SourceRange>, val length: Int)
+
+    private fun hasOrgVisibilityFilter(): Boolean = folding.collapsed.isNotEmpty() || sparse.isActive
+
+    /**
+     * Folding/sparse visibility of the WHOLE buffer. The edit window is not an
+     * MC barrier: mark-all deliberately reaches matches outside that window.
+     * Narrowing keeps its own bounds in [mcBounds] and the core operations.
+     */
+    private fun mcOrgVisibility(): McVisibility? {
+        val buffer = (_state.value as? EditorState.Loaded)?.buffer ?: return null
+        val document = motionDocument(buffer)
+        val length = document.documentLength()
+        val hidden = EditorFolding.hiddenRanges(
+            anchors = folding.anchors,
+            collapsed = folding.collapsed,
+            lineCount = buffer.lineCount,
+        ) { line -> document.lineStartOffset(line) } + sparse.hiddenRanges(buffer.lineCount) { line ->
+            document.lineStartOffset(line)
+        }
+        val base = SourceRange(0, length)
+        val ranges = if (hidden.isEmpty()) {
+            listOf(base)
+        } else {
+            EditorFolding.visibleRuns(base, hidden, SourceRange(0, 0))
+        }
+        return McVisibility(ranges, length)
+    }
+
+    private fun isVisibleMcPoint(point: Int, visibility: McVisibility): Boolean =
+        visibility.ranges.any { range ->
+            (point >= range.start && point < range.endExclusive) ||
+                (point == range.endExclusive && point == visibility.length)
+        }
+
+    private fun isVisibleMcEdit(edit: EditorBuffer.RangeEdit, visibility: McVisibility): Boolean {
+        if (edit.start == edit.end) return isVisibleMcPoint(edit.start, visibility)
+        return visibility.ranges.any { range ->
+            edit.start >= range.start && edit.end <= range.endExclusive
+        }
+    }
+
+    /** Hidden fake targets are dropped BEFORE they can activate/extend MC. */
+    private fun mcVisibleOutcome(outcome: MarkOutcome): MarkOutcome = when (outcome) {
+        is MarkOutcome.Ok -> {
+            if (!hasOrgVisibilityFilter()) return outcome
+            val visibility = mcOrgVisibility()
+                ?: return outcome.copy(cursors = emptyList())
+            outcome.copy(
+                cursors = outcome.cursors.filter { cursor ->
+                    isVisibleMcPoint(cursor.point, visibility) &&
+                        (cursor.mark?.let { isVisibleMcPoint(it, visibility) } != false)
+                },
+            )
+        }
+        is MarkOutcome.Err -> outcome
+    }
+
     /**
      * Master-курсор для fan-out: point — [mcMasterPoint]; mark — активный mark
      * VM либо тач-выделение поля (законный источник региона, паритет S-059).
@@ -3863,9 +3973,9 @@ class EditorViewModel(
         point: Int,
         emptyHint: String = "no more matches found.",
     ): Boolean {
-        when (outcome) {
-            is MarkOutcome.Ok -> mcEnterOrExtend(outcome.cursors, point, emptyHint)
-            is MarkOutcome.Err -> mcHint(outcome.message)
+        when (val visible = mcVisibleOutcome(outcome)) {
+            is MarkOutcome.Ok -> mcEnterOrExtend(visible.cursors, point, emptyHint)
+            is MarkOutcome.Err -> mcHint(visible.message)
         }
         return true
     }
@@ -3880,7 +3990,9 @@ class EditorViewModel(
         val (min, max) = mcBounds(buffer)
         // Регион — mark VM либо тач-выделение (паритет S-059, M-2 ревью M85).
         val p = point.coerceIn(min, max)
-        val outcome = MultiCursorState.editLines(buffer, mark ?: mcTouchMark(), p, min, max)
+        val outcome = mcVisibleOutcome(
+            MultiCursorState.editLines(buffer, mark ?: mcTouchMark(), p, min, max),
+        )
         if (outcome is MarkOutcome.Ok && outcome.cursors.isNotEmpty()) {
             // FR-1: mark снимается; master остаётся в point.
             mark = null
@@ -4400,6 +4512,23 @@ class EditorViewModel(
     private fun applyMcEdit(result: FanOutResult, edits: List<EditorBuffer.RangeEdit>, hint: String? = null) {
         val loaded = _state.value as? EditorState.Loaded ?: return
         val old = loaded.buffer
+        // Fail closed BEFORE history/source mutation. Marking filters targets at
+        // creation; this is the second guard for motion/insert/yank/delete/IME.
+        if (hasOrgVisibilityFilter()) {
+            val visibility = mcOrgVisibility()
+            val editsVisible = visibility != null && edits.all { isVisibleMcEdit(it, visibility) }
+            val motionVisible = visibility != null &&
+                isVisibleMcPoint(result.masterPoint, visibility) &&
+                result.cursors.all { cursor ->
+                    isVisibleMcPoint(cursor.point, visibility) &&
+                        (cursor.mark?.let { isVisibleMcPoint(it, visibility) } != false)
+                }
+            if (!editsVisible || !motionVisible) {
+                mcExit()
+                keepPointVisible()
+                return
+            }
+        }
         // m-1 (ревью M85): no-op fan-out (содержимое не изменилось) не пишет
         // undo-снапшот и не трогает save-state; сравнение по содержанию, не
         // по ссылке (replaceRanges может вернуть новый instance-тождество).
@@ -5281,6 +5410,9 @@ class EditorViewModel(
 
         /** Debounce of the anchor refresh after an edit (AC-4). */
         private const val ORG_ANCHOR_REFRESH_MS = 300L
+
+        /** Coalescing of folding snapshots (S-046 FR-2/NFR-2). */
+        private const val FOLDING_PERSIST_DEBOUNCE_MS = 1_000L
 
         /** Journal record of one org-cycle (T-388 AC-1). */
         internal const val ORG_CYCLE_EVENT = "ui.editor.org_cycle"

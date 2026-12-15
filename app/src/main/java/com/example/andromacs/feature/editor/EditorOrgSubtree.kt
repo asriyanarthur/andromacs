@@ -72,11 +72,22 @@ internal object EditorOrgSubtree {
         val second = if (first === moved) sibling else moved
         val firstRange = range(first, buffer.lineCount, motion)
         val secondRange = range(second, buffer.lineCount, motion)
+        val secondText = text(buffer, secondRange)
+        val firstText = text(buffer, firstRange)
+        // The old second block may be EOF WITHOUT a final newline. Once another
+        // block follows it, it needs a separator; the moved first block must then
+        // give up its old trailing LF, or the swap would invent a final newline.
+        val needsSeparator = secondText.isNotEmpty() && !secondText.endsWith('\n')
+        val movedFirst = if (needsSeparator && firstText.endsWith('\n')) {
+            firstText.dropLast(1)
+        } else {
+            firstText
+        }
         return EditorBuffer.RangeEdit(
             firstRange.first,
             // Adjacent siblings are contiguous: the union is one span.
             (secondRange.last + 1).coerceAtLeast(firstRange.last + 1),
-            text(buffer, secondRange) + text(buffer, firstRange),
+            secondText + (if (needsSeparator) "\n" else "") + movedFirst,
         )
     }
 

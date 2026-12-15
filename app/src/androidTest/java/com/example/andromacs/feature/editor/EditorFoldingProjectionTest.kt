@@ -114,6 +114,25 @@ class EditorFoldingProjectionTest : EditorRouteImeTestBase() {
     }
 
     @Test
+    fun ordinaryTabAcrossAFoldJointRevealsAndRejectsWithoutDeletingHiddenBytes() {
+        val source = "* Alpha\nbody alpha\n* Beta\nplain\n"
+        setRouteContent(source)
+        emacsFocusAndHome()
+        pressKey(AndroidKeyEvent.KEYCODE_TAB)
+        waitText("* Alpha\n* Beta\nplain\n")
+
+        // Visible [2,18) maps to canonical [2,29), crossing the hidden body.
+        ime { setSelection(2, 18) }
+        assertEquals(TextRange(2, 18), editorSelection())
+        pressKey(AndroidKeyEvent.KEYCODE_TAB)
+
+        // First command only reveals the fold; no hidden source is deleted.
+        waitText(source)
+        assertFlags(cleanFlags)
+        composeRule.onNodeWithTag("editor-undo").assertIsNotEnabled()
+    }
+
+    @Test
     fun tabInOrgTable_keepsTheTableBinding() {
         val table = "| a | b |\n|---+---|\n| 1 | 2 |\n"
         setRouteContent(table)

@@ -15,6 +15,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -79,19 +80,8 @@ class EditorViewModelFoldingRevealTest {
             SaveOutcome.Saved(SaveSuccess(relativePath, FileFingerprint.of(bytes), 8L, false))
     }
 
-    /** Folding persistence of the test: every save is recorded, nothing is stored on disk. */
-    private open class RecordingStore : EditorFoldingStore {
-        val saved = mutableListOf<Pair<String, FoldingState>>()
-
-        override suspend fun load(relativePath: String): FoldingState? = null
-
-        override suspend fun save(relativePath: String, state: FoldingState) {
-            saved += relativePath to state
-        }
-    }
-
-    /** Holds only the first save, making an out-of-order second write deterministic. */
-    private class DelayedFirstSaveStore : RecordingStore() {
+    /** Holds the first actual write; its coroutine cancellation releases it. */
+    private class HeldFirstSaveStore : RecordingStore() {
         private val first = CompletableDeferred<Unit>()
         private var calls = 0
 
@@ -100,9 +90,16 @@ class EditorViewModelFoldingRevealTest {
             if (calls == 1) first.await()
             saved += relativePath to state
         }
+    }
 
-        fun releaseFirst() {
-            first.complete(Unit)
+    /** Folding persistence of the test: every save is recorded, nothing is stored on disk. */
+    private open class RecordingStore : EditorFoldingStore {
+        val saved = mutableListOf<Pair<String, FoldingState>>()
+
+        override suspend fun load(relativePath: String): FoldingState? = null
+
+        override suspend fun save(relativePath: String, state: FoldingState) {
+            saved += relativePath to state
         }
     }
 
@@ -163,17 +160,54 @@ class EditorViewModelFoldingRevealTest {
     }
 
     @Test
-    fun foldingPersistenceIsSerializedSoTheLastToggleWins() = runTest {
-        val store = DelayedFirstSaveStore()
+    fun foldingPersistenceCoalescesABurstAndTheLastToggleWins() = runTest {
+        val store = RecordingStore()
         val (viewModel, _) = loaded(store)
-        viewModel.orgCycle(lines[0]) // collapsed, first save held
+        viewModel.orgCycle(lines[0]) // collapsed
         runCurrent()
+        assertTrue(store.saved.isEmpty())
         viewModel.orgCycle(lines[0]) // expanded
         runCurrent()
-        store.releaseFirst()
-        advanceUntilIdle()
+        advanceTimeBy(500)
+        viewModel.orgCycle(lines[0]) // collapsed; restarts the debounce
+        runCurrent()
+        advanceTimeBy(999)
+        runCurrent()
+        assertTrue(store.saved.isEmpty())
+        advanceTimeBy(1)
+        runCurrent()
 
-        assertEquals(listOf(true, false), store.saved.map { it.second.collapsed.isNotEmpty() })
+        assertEquals(listOf(true), store.saved.map { it.second.collapsed.isNotEmpty() })
+    }
+
+    @Test
+    fun backgroundFlushWritesAPendingFoldingSnapshotImmediately() = runTest {
+        val store = RecordingStore()
+        val (viewModel, _) = loaded(store)
+        viewModel.orgCycle(lines[0])
+        runCurrent()
+        assertTrue(store.saved.isEmpty())
+
+        viewModel.flushFolding()
+        runCurrent()
+
+        assertEquals(1, store.saved.size)
+        assertTrue(store.saved.single().second.collapsed.isNotEmpty())
+    }
+
+    @Test
+    fun flushCancellingAnInFlightSaveDoesNotEraseThePendingSnapshot() = runTest {
+        val store = HeldFirstSaveStore()
+        val (viewModel, _) = loaded(store)
+        viewModel.orgCycle(lines[0])
+        advanceTimeBy(1_000)
+        runCurrent() // the first writer is now suspended inside save
+
+        viewModel.flushFolding()
+        runCurrent()
+
+        assertEquals(1, store.saved.size)
+        assertTrue(store.saved.single().second.collapsed.isNotEmpty())
     }
 
     @Test

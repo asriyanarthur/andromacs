@@ -140,6 +140,8 @@ class MainActivity : ComponentActivity() {
         // S-035 FR-B (T-193): уход в фон не должен терять отложенный коммит
         // истории (дебаунс 30 с) — фиксируем накопленные сохранения сразу.
         container.gitVersioning.flush()
+        // S-046 FR-3: folding не ждёт свой дебаунс при уходе в фон.
+        container.bufferRegistry.flushFolding()
         super.onStop()
         AppLog.event("lifecycle.app.background", EventKind.LIFECYCLE)
     }
