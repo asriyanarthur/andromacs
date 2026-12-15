@@ -1,6 +1,7 @@
 package com.example.andromacs.feature.editor
 
 import androidx.compose.ui.text.TextRange
+import com.example.andromacs.core.editor.EmacsMotion
 import com.example.andromacs.core.editor.ProjectionSelection
 import com.example.andromacs.core.editor.SourceRange
 import com.example.andromacs.core.editor.EditorBuffer
@@ -8,6 +9,7 @@ import com.example.andromacs.core.io.FileFingerprint
 import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.core.io.save.SaveSuccess
 import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.ui.edit.KillRing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -20,6 +22,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -60,12 +63,13 @@ class EditorViewModelSparseTest {
             SaveOutcome.Saved(SaveSuccess(relativePath, FileFingerprint.of(bytes), 8L, false))
     }
 
-    private fun TestScope.loaded(source: String = text): EditorViewModel {
+    private fun TestScope.loaded(source: String = text, killRing: KillRing = KillRing()): EditorViewModel {
         val viewModel = EditorViewModel(
             relativePath = "sparse.org",
             repository = FakeRepository(source),
             saveRepository = FakeSaveRepository(),
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            killRing = killRing,
         )
         viewModel.load()
         advanceUntilIdle()
@@ -235,6 +239,95 @@ class EditorViewModelSparseTest {
         assertFalse(viewModel.mcState.value.active)
         assertFalse(viewModel.mcInsert("X"))
         assertEquals(source, viewModel.buffer().editableText().toString())
+    }
+
+    @Test
+    fun ordinaryYankAcrossSparseGapRevealsAndRejectsBeforeMutation() = runTest {
+        val source = "* Same\nbody one\n* Same\nbody two\n"
+        val viewModel = loaded(source)
+        assertEquals(OrgSubtreeResult.OK, viewModel.orgCopySubtree(0))
+        viewModel.orgMatchSparseTree("Same")
+        advanceUntilIdle()
+        viewModel.setMark(2)
+        viewModel.movePointTo(2, 14, "hardware", "test-setup")
+
+        assertNull(viewModel.yank(14))
+
+        assertEquals(source, viewModel.buffer().editableText().toString())
+        assertFalse(viewModel.isDirty)
+        assertTrue(viewModel.projectionVisibleRanges().any { it.start <= 2 && it.endExclusive >= 14 })
+    }
+
+    @Test
+    fun sparseMcMotionNeverPublishesHiddenActiveTargets() = runTest {
+        val source = "* Same\nbody one\n* Same\nbody two\n"
+        val viewModel = loaded(source)
+        viewModel.orgMatchSparseTree("Same")
+        advanceUntilIdle()
+
+        viewModel.setMark(2)
+        viewModel.movePointTo(2, 6, "hardware", "test-setup")
+        assertTrue(viewModel.mcMarkAll(6))
+        assertTrue(viewModel.mcState.value.active)
+        assertTrue(viewModel.mcKeyboardQuit())
+
+        viewModel.mcMove(EmacsMotion.Command.NEXT_LINE, 40, "test")
+
+        val state = viewModel.mcState.value
+        val visible = viewModel.projectionVisibleRanges()
+        fun isVisible(point: Int) = visible.any { point >= it.start && point < it.endExclusive }
+        assertTrue(isVisible(state.masterPoint))
+        assertTrue(state.cursors.all { cursor ->
+            isVisible(cursor.point) && (cursor.mark?.let(::isVisible) != false)
+        })
+    }
+
+    @Test
+    fun sparseMcInsertAtVisibleLineEndIsNotRejectedAgainstOldRanges() = runTest {
+        val source = "* Same\nbody one\n* Same\nbody two\n"
+        val viewModel = loaded(source)
+        viewModel.orgMatchSparseTree("Same")
+        advanceUntilIdle()
+        viewModel.setMark(2)
+        viewModel.movePointTo(2, 6, "hardware", "test-setup")
+        assertTrue(viewModel.mcMarkAll(6))
+        assertTrue(viewModel.mcKeyboardQuit())
+
+        assertTrue(viewModel.mcInsert("X"))
+
+        assertEquals("* SameX\nbody one\n* SameX\nbody two\n", viewModel.buffer().editableText().toString())
+        assertTrue(viewModel.mcState.value.active)
+    }
+
+    @Test
+    fun sparseMcDeleteYankAndImeUseTheSameNewCoordinateRemap() = runTest {
+        val source = "* Same\nbody one\n* Same\nbody two\n"
+        val viewModel = loaded(source, KillRing().apply { push("Y") })
+        viewModel.orgMatchSparseTree("Same")
+        advanceUntilIdle()
+        viewModel.setMark(2)
+        viewModel.movePointTo(2, 6, "hardware", "test-setup")
+        assertTrue(viewModel.mcMarkAll(6))
+        assertTrue(viewModel.mcKeyboardQuit())
+
+        assertTrue(viewModel.mcInsert("X"))
+        assertTrue(viewModel.mcDeleteBackward())
+        assertEquals(source, viewModel.buffer().editableText().toString())
+        assertTrue(viewModel.mcYank() != null)
+        assertEquals("* SameY\nbody one\n* SameY\nbody two\n", viewModel.buffer().editableText().toString())
+        assertTrue(
+            viewModel.projectionFanOut(
+                EditorBuffer.RangeEdit(7, 7, "!"),
+                ProjectionSelection.point(7),
+            ),
+        )
+
+        assertEquals("* SameY!\nbody one\n* SameY!\nbody two\n", viewModel.buffer().editableText().toString())
+        assertTrue(viewModel.mcState.value.active)
+        val visible = viewModel.projectionVisibleRanges()
+        assertTrue(viewModel.mcState.value.cursors.all { cursor ->
+            visible.any { cursor.point >= it.start && cursor.point < it.endExclusive }
+        })
     }
 
     private fun EditorViewModel.buffer() = (state.value as EditorState.Loaded).buffer

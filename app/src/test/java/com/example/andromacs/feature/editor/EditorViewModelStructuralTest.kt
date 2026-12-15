@@ -133,6 +133,73 @@ class EditorViewModelStructuralTest {
 
     private fun EditorViewModel.text() = buffer().editableText().toString()
 
+    @Test
+    fun ordinaryYankAcrossAFoldRevealsAndRejectsBeforeMutation() = runTest {
+        val (viewModel, _, _) = loaded()
+        assertEquals(OrgSubtreeResult.OK, viewModel.orgCopySubtree(lines[0]))
+        viewModel.orgCycle(lines[0])
+        advanceUntilIdle()
+
+        val mark = lines[0] + 2
+        val point = lines[4] + 2
+        viewModel.setMark(mark)
+        viewModel.movePointTo(mark, point, "hardware", "test-setup")
+        val before = viewModel.text()
+        val undoBefore = viewModel.historyState.value.canUndo
+
+        val inserted = viewModel.yank(point)
+
+        assertNull(inserted)
+        assertEquals(before, viewModel.text())
+        assertFalse(viewModel.isDirty)
+        assertEquals(undoBefore, viewModel.historyState.value.canUndo)
+        assertEquals(listOf(SourceRange(0, before.length)), viewModel.projectionVisibleRanges())
+    }
+
+    @Test
+    fun yankPopAfterFoldingItsInsertionRejectsWithoutConsumingTheRingThenRetriesVisible() = runTest {
+        val (viewModel, _, ring) = loaded()
+        ring.push("* Old\nbody old\n")
+        ring.push("* New\nbody new\n")
+        assertTrue(viewModel.yank(0) != null)
+        viewModel.orgCycle(0)
+        advanceUntilIdle()
+        val before = viewModel.text()
+        assertTrue(viewModel.yankPopAvailable)
+
+        assertNull(viewModel.yankPop())
+
+        assertEquals(before, viewModel.text())
+        assertTrue(viewModel.yankPopAvailable)
+        assertTrue(viewModel.projectionVisibleRanges().any { it.start == 0 && it.endExclusive >= 15 })
+        assertTrue(viewModel.yankPop() != null)
+        assertTrue(viewModel.text().startsWith("* Old\nbody old\n"))
+    }
+
+    @Test
+    fun queryReplaceMatchHiddenBeforeConfirmRevealsAndRejectsWithoutAdvancing() = runTest {
+        val (viewModel, _, _) = loaded()
+        assertEquals(
+            ReplaceStartResult.Started,
+            viewModel.startQueryReplace("body alpha", "REPLACED", false, 0),
+        )
+        val match = viewModel.replaceState.value?.match
+        viewModel.orgCycle(0)
+        advanceUntilIdle()
+        val before = viewModel.text()
+
+        viewModel.confirmReplace()
+
+        assertEquals(before, viewModel.text())
+        assertFalse(viewModel.isDirty)
+        assertEquals(match, viewModel.replaceState.value?.match)
+        assertTrue(viewModel.projectionVisibleRanges().any { range ->
+            match != null && match.absoluteStart >= range.start && match.absoluteEnd <= range.endExclusive
+        })
+        viewModel.confirmReplace()
+        assertTrue(viewModel.text().contains("REPLACED"))
+    }
+
     // --- cut -----------------------------------------------------------------
 
     @Test

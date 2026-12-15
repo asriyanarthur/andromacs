@@ -1835,6 +1835,34 @@ class EditorViewModel(
     }
 
     /**
+     * ADR-0027 §5: a non-empty ordinary replace belongs to ONE visible run.
+     * Otherwise only reveal what it touches; source/history stay untouched.
+     * Structural Org commands deliberately do not use this ordinary guard.
+     */
+    /** The SAME [B,E] clamp for early guards and the eventual ordinary write. */
+    private fun clampOrdinaryRange(buffer: EditorBuffer, start: Int, endExclusive: Int): Pair<Int, Int> {
+        val total = buffer.editableLength
+        var from = start.coerceIn(0, total)
+        var to = endExclusive.coerceIn(from, total)
+        val narrowing = _narrowing.value
+        val partialEnd = narrowing.endOffset
+        if (narrowing.window != null && partialEnd != null) {
+            val begin = motionDocument(buffer).lineStartOffset(narrowing.window.startLine)
+            from = from.coerceIn(begin, partialEnd)
+            to = to.coerceIn(from, partialEnd)
+        }
+        return from to to
+    }
+
+    private fun rejectHiddenReplace(start: Int, endExclusive: Int): Boolean {
+        if (start == endExclusive) return false
+        val visible = projectionVisibleRanges()
+        if (visible.any { start >= it.start && endExclusive <= it.endExclusive }) return false
+        projectionReveal(visible, ProjectionSelection(start, endExclusive))
+        return true
+    }
+
+    /**
      * Applies one edit the text field projection compiled (T-387, ADR-0027 §5):
      * [edit] replaces `[start, end)` of the LF text inside the visible range.
      * Outside MC this is the only write path of a typed edit — `replaceRanges`
@@ -1857,19 +1885,7 @@ class EditorViewModel(
         val buffer = loaded.buffer
         val length = buffer.editableTextView().length
         if (edit.start !in 0..length || edit.end !in edit.start..length) return false
-        if (edit.start != edit.end) {
-            val visible = projectionVisibleRanges()
-            val insideOneRun = visible.any { range ->
-                edit.start >= range.start && edit.end <= range.endExclusive
-            }
-            if (!insideOneRun) {
-                // Direct source commands (ordinary Tab, date picker) share this
-                // host with compiled IME edits. A non-empty edit across runs
-                // still gets the mandatory reveal+reject, never hidden delete.
-                projectionReveal(visible, ProjectionSelection(edit.start, edit.end))
-                return false
-            }
-        }
+        if (rejectHiddenReplace(edit.start, edit.end)) return false
         val next = buffer.replaceRanges(listOf(edit))
         if (next === buffer) return false
         val from = edit.start
@@ -2662,7 +2678,7 @@ class EditorViewModel(
             finishReplaceSession()
             return
         }
-        applyReplacement(session, loaded.buffer, current)
+        if (!applyReplacement(session, loaded.buffer, current)) return
         AppLog.event(
             "ui.editor.replace_confirm",
             attributes = mapOf("replaced" to session.replacedCount.toString()),
@@ -2693,16 +2709,21 @@ class EditorViewModel(
      */
     fun replaceAll() {
         val session = replaceSession ?: return
+        var rejected = false
         while (true) {
             val loaded = _state.value as? EditorState.Loaded ?: break
             val current = locateReplaceMatch(session, loaded.buffer) ?: break
-            applyReplacement(session, loaded.buffer, current)
+            if (!applyReplacement(session, loaded.buffer, current)) {
+                rejected = true
+                break
+            }
         }
         AppLog.event(
             "ui.editor.replace_all",
             attributes = mapOf("replaced" to session.replacedCount.toString()),
         )
-        finishReplaceSession()
+        // A hidden match is revealed, not skipped in an infinite scan loop.
+        if (!rejected) finishReplaceSession()
     }
 
     /** «Стоп» (q): ends the session; applied replacements stay (FR-R2.4 pattern). */
@@ -2805,7 +2826,7 @@ class EditorViewModel(
         session: ReplaceSession,
         buffer: EditorBuffer,
         match: LocatedReplaceMatch,
-    ) {
+    ): Boolean {
         val total = buffer.editableLength
         var start = match.absoluteStart.coerceIn(0, total)
         var end = match.absoluteEnd.coerceIn(start, total)
@@ -2818,6 +2839,7 @@ class EditorViewModel(
             start = start.coerceIn(b, partialEnd)
             end = end.coerceIn(start, partialEnd)
         }
+        if (rejectHiddenReplace(start, end)) return false
         val next = replaceTextRange(buffer, start, end, match.replacement)
         val replLen = lfText(match.replacement).length
         val delta = replLen - (end - start)
@@ -2831,6 +2853,7 @@ class EditorViewModel(
         }
         session.searchFrom = start + replLen
         if (session.wrapped) session.wrapLimit += delta
+        return true
     }
 
     /** Publishes the next match and jumps the window/cursor to its line. */
@@ -3599,12 +3622,19 @@ class EditorViewModel(
      * не возникает: совпадение с головой — no-op; `M-y` буфер не читает.
      */
     fun yank(point: Int, interprogramPaste: String? = null): Region? {
+        val loaded = _state.value as? EditorState.Loaded ?: return null
+        val (start, end) = clampOrdinaryRange(
+            loaded.buffer,
+            minOf(mark ?: point, point),
+            maxOf(mark ?: point, point),
+        )
+        // Reject before importing/pushing: a visibility-only command must not
+        // mutate even the ring. replaceRange repeats the guard after EGV clamp.
+        if (rejectHiddenReplace(start, end)) return null
         if (!interprogramPaste.isNullOrEmpty() && interprogramPaste != killRing.head()) {
             killRing.push(interprogramPaste)
         }
         val text = killRing.head() ?: return null
-        val start = minOf(mark ?: point, point)
-        val end = maxOf(mark ?: point, point)
         val inserted = replaceRange(start, end, text) ?: return null
         lastYank = inserted
         // Вставка — «новая» точка: mark снимается, как в Emacs (yank
@@ -3621,6 +3651,8 @@ class EditorViewModel(
      */
     fun yankPop(): Region? {
         val previous = lastYank ?: return null
+        // Do not consume ring history for a rejected hidden replacement.
+        if (rejectHiddenReplace(previous.start, previous.endExclusive)) return null
         val text = killRing.older() ?: return null
         val inserted = replaceRange(previous.start, previous.endExclusive, text) ?: return null
         lastYank = inserted
@@ -3646,19 +3678,9 @@ class EditorViewModel(
     private fun replaceRange(start: Int, endExclusive: Int, text: String): Region? {
         val loaded = _state.value as? EditorState.Loaded ?: return null
         val buffer = loaded.buffer
-        val total = buffer.editableLength
-        var from = start.coerceIn(0, total)
-        var to = endExclusive.coerceIn(from, total)
-        // T-373: partial-режим — входы клампятся к доступной области [B, E]
-        // (Emacs: правка за EGV невозможна). Null-режим не клампится —
-        // поведение прежнее (нулевое изменение, R-ARCH).
-        val narrowing = _narrowing.value
-        val partialEnd = narrowing.endOffset
-        if (narrowing.window != null && partialEnd != null) {
-            val b = motionDocument(buffer).lineStartOffset(narrowing.window.startLine)
-            from = from.coerceIn(b, partialEnd)
-            to = to.coerceIn(from, partialEnd)
-        }
+        // T-373: early guard and write share the exact same [B,E] clamp.
+        val (from, to) = clampOrdinaryRange(buffer, start, endExclusive)
+        if (rejectHiddenReplace(from, to)) return null
         val next = replaceTextRange(buffer, from, to, text)
         if (next === buffer) return null
         // T-373: LF-длина вставки (координатная консистентность editableText;
@@ -3867,6 +3889,24 @@ class EditorViewModel(
             EditorFolding.visibleRuns(base, hidden, SourceRange(0, 0))
         }
         return McVisibility(ranges, length)
+    }
+
+    /**
+     * Accepted MC edits never touch a hidden range. Remap the OLD visible runs
+     * in descending edit order: earlier OLD offsets stay valid, and the answer
+     * describes the NEW buffer without waiting for the debounced Org parse.
+     */
+    private fun remappedMcVisibility(
+        old: McVisibility,
+        edits: List<EditorBuffer.RangeEdit>,
+        newBuffer: EditorBuffer,
+    ): McVisibility {
+        var ranges = old.ranges
+        for (edit in edits.sortedWith(compareByDescending<EditorBuffer.RangeEdit> { it.start }.thenByDescending { it.end })) {
+            val delta = lfText(edit.replacement).length - (edit.end - edit.start)
+            ranges = VisibleProjection.remapRanges(ranges, edit.start, edit.end, delta)
+        }
+        return McVisibility(ranges, motionDocument(newBuffer).documentLength())
     }
 
     private fun isVisibleMcPoint(point: Int, visibility: McVisibility): Boolean =
@@ -4124,6 +4164,22 @@ class EditorViewModel(
         val buffer = loaded.buffer
         val (min, max) = mcBounds(buffer)
         val result = state.move(buffer, mcMaster(), command, min, max)
+        if (hasOrgVisibilityFilter()) {
+            val visibility = mcOrgVisibility()
+            val visible = visibility != null &&
+                isVisibleMcPoint(result.masterPoint, visibility) &&
+                result.cursors.all { cursor ->
+                    isVisibleMcPoint(cursor.point, visibility) &&
+                        (cursor.mark?.let { isVisibleMcPoint(it, visibility) } != false)
+                }
+            if (!visible) {
+                // Motion has no source edit to reject: leave MC instead of
+                // publishing even one frame with active hidden destinations.
+                mcExit()
+                keepPointVisible()
+                return selectionEnd
+            }
+        }
         mark = result.masterMark
         mcMasterPoint = result.masterPoint
         mcLastYankLength = null
@@ -4515,13 +4571,18 @@ class EditorViewModel(
         // Fail closed BEFORE history/source mutation. Marking filters targets at
         // creation; this is the second guard for motion/insert/yank/delete/IME.
         if (hasOrgVisibilityFilter()) {
-            val visibility = mcOrgVisibility()
-            val editsVisible = visibility != null && edits.all { isVisibleMcEdit(it, visibility) }
-            val motionVisible = visibility != null &&
-                isVisibleMcPoint(result.masterPoint, visibility) &&
+            val oldVisibility = mcOrgVisibility()
+            val editsVisible = oldVisibility != null && edits.all { isVisibleMcEdit(it, oldVisibility) }
+            val newVisibility = if (oldVisibility != null && editsVisible) {
+                remappedMcVisibility(oldVisibility, edits, result.buffer)
+            } else {
+                null
+            }
+            val motionVisible = newVisibility != null &&
+                isVisibleMcPoint(result.masterPoint, newVisibility) &&
                 result.cursors.all { cursor ->
-                    isVisibleMcPoint(cursor.point, visibility) &&
-                        (cursor.mark?.let { isVisibleMcPoint(it, visibility) } != false)
+                    isVisibleMcPoint(cursor.point, newVisibility) &&
+                        (cursor.mark?.let { isVisibleMcPoint(it, newVisibility) } != false)
                 }
             if (!editsVisible || !motionVisible) {
                 mcExit()
