@@ -1,0 +1,162 @@
+appId: com.example.andromacs
+name: "113 T-388: property и явные subtree-команды — buffer edit + один undo"
+
+---
+# S-066 FR-5/FR-13: property, move/copy/cut работают на живом EditorBuffer.
+# Фикстура НОВАЯ: zz-t388.org; caret на Beta ставит isearch (headline + body).
+# R-TRACE: состояние записано после каждой команды; финал — исходный clean source.
+
+# Состояние: seed восстановлен, 00 выбрал папку, старт — повестка.
+- launchApp
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 60000
+# Состояние: drawer закрыт.
+- swipe:
+    start: "10%, 50%"
+    end: "90%, 50%"
+    duration: 500
+- repeat:
+    times: 3
+    while:
+      notVisible: "Обновить список"
+    commands:
+      - swipe:
+          start: "10%, 50%"
+          end: "90%, 50%"
+          duration: 500
+- extendedWaitUntil:
+    visible: "Обновить список"
+    timeout: 20000
+- tapOn: "Фильтр по имени или пути"
+- inputText: "zz-t388"
+- extendedWaitUntil:
+    visible: "zz-t388\\.org"
+    timeout: 20000
+# Состояние: editor, исходный порядок Beta → Gamma, caret в EOF.
+- tapOn: "zz-t388.org"
+- extendedWaitUntil:
+    visible: '(?s).*\*\* Beta\nBeta body\.\n\*\* Gamma.*'
+    timeout: 30000
+- tapOn: {id: "editor-mx-fab"}
+- tapOn: "Поле команды M-x"
+- inputText: "isearch"
+- tapOn: ".*Найти в открытом файле.*"
+- tapOn: "Искать в открытом файле"
+- inputText: "Beta"
+- extendedWaitUntil:
+    visible: "1/2"
+    timeout: 15000
+- hideKeyboard
+- back
+
+# Состояние: caret на Beta; M-x org-set-property открывает key/value диалог.
+- tapOn: {id: "editor-mx-fab"}
+- tapOn: "Поле команды M-x"
+- inputText: "org-set-property"
+- tapOn: ".*Свойства заголовка.*"
+- tapOn: "Свойство"
+- inputText: "CATEGORY"
+- tapOn: "Значение"
+- inputText: "t388-test"
+- tapOn: "Установить"
+# Состояние: drawer создан ОДНОЙ правкой Beta; source dirty, диск ещё не тронут.
+- assertVisible: '(?s).*\*\* Beta\n:PROPERTIES:\n:CATEGORY: t388-test\n:END:\nBeta body\..*'
+- assertVisible: "*UUU:----F1"
+- tapOn: {id: "editor-mx-fab"}
+- tapOn: "Поле команды M-x"
+- inputText: "undo"
+- tapOn: ".*Отменить правку.*"
+# Состояние: один undo полностью убрал drawer; порядок и текст исходные.
+- assertNotVisible: ".*t388-test.*"
+- assertVisible: '(?s).*\*\* Beta\nBeta body\.\n\*\* Gamma.*'
+- assertVisible: "-UUU:----F1"
+
+# Состояние: caret снова на Beta; move-down меняет местами Beta и Gamma одним edit.
+- tapOn: {id: "editor-mx-fab"}
+- tapOn: "Поле команды M-x"
+- inputText: "org-move-subtree-down"
+- tapOn: ".*Переместить поддерево ниже.*"
+- assertVisible: '(?s).*Alpha body\.\n\*\* Gamma\nGamma body\.\n\*\* Beta\nBeta body\.\n\* Delta.*'
+- assertVisible: "*UUU:----F1"
+- tapOn: {id: "editor-mx-fab"}
+- tapOn: "Поле команды M-x"
+- inputText: "undo"
+- tapOn: ".*Отменить правку.*"
+# Состояние: undo вернул Beta перед Gamma и исходный clean source.
+- assertVisible: '(?s).*\*\* Beta\nBeta body\.\n\*\* Gamma\nGamma body\..*'
+- assertVisible: "-UUU:----F1"
+
+# Состояние после undo: caret мог следовать за moved subtree. Isearch «Beta»
+# ставит его на исходный заголовок независимо от undo-геометрии.
+- tapOn: {id: "editor-mx-fab"}
+- tapOn: "Поле команды M-x"
+- inputText: "isearch"
+- tapOn: ".*Найти в открытом файле.*"
+- tapOn: "Искать в открытом файле"
+- inputText: "Beta"
+- extendedWaitUntil:
+    visible: "1/2"
+    timeout: 15000
+- hideKeyboard
+- back
+
+# Состояние: copy под point НЕ меняет source/visibility и не создаёт undo.
+- tapOn: {id: "editor-mx-fab"}
+- tapOn: "Поле команды M-x"
+- inputText: "org-copy-subtree"
+- tapOn: ".*Копировать поддерево.*"
+- assertVisible: '(?s).*\*\* Beta\nBeta body\.\n\*\* Gamma.*'
+- assertVisible: "-UUU:----F1"
+# Состояние: yank в point вставляет ровно скопированное Beta-поддерево один раз.
+- tapOn: {id: "editor-mx-fab"}
+- tapOn: "Поле команды M-x"
+- inputText: "yank"
+- tapOn: ".*Вставить последнее скопированное.*"
+- assertVisible: '(?s).*\*\* Beta\nBeta body\.\n\*\* Beta\nBeta body\.\n\*\* Gamma.*'
+- assertVisible: "*UUU:----F1"
+- tapOn: {id: "editor-mx-fab"}
+- tapOn: "Поле команды M-x"
+- inputText: "undo"
+- tapOn: ".*Отменить правку.*"
+# Состояние: один undo убрал только копию; оригинал Beta остался.
+- assertVisible: '(?s).*\*\* Beta\nBeta body\.\n\*\* Gamma.*'
+- assertVisible: "-UUU:----F1"
+
+# Состояние: повторный isearch гарантирует point на Beta перед cut.
+- tapOn: {id: "editor-mx-fab"}
+- tapOn: "Поле команды M-x"
+- inputText: "isearch"
+- tapOn: ".*Найти в открытом файле.*"
+- tapOn: "Искать в открытом файле"
+- inputText: "Beta"
+- extendedWaitUntil:
+    visible: "1/2"
+    timeout: 15000
+- hideKeyboard
+- back
+
+# Состояние: cut явно удаляет Beta-поддерево; Gamma/Delta не затронуты.
+- tapOn: {id: "editor-mx-fab"}
+- tapOn: "Поле команды M-x"
+- inputText: "org-cut-subtree"
+- tapOn: ".*Вырезать поддерево.*"
+# Gboard иначе показывает удалённый текст в clipboard-подсказке вне приложения.
+- hideKeyboard
+- extendedWaitUntil:
+    notVisible: '(?s).*\*\* Beta.*'
+    timeout: 15000
+- assertNotVisible: ".*Beta body.*"
+- assertVisible: '(?s).*Alpha body\.\n\*\* Gamma\nGamma body\.\n\* Delta\nDelta body\..*'
+- assertVisible: "*UUU:----F1"
+- tapOn: {id: "editor-mx-fab"}
+- tapOn: "Поле команды M-x"
+- inputText: "undo"
+- tapOn: ".*Отменить правку.*"
+# Состояние: один undo вернул всё поддерево; финал — исходный clean EditorRoute.
+- extendedWaitUntil:
+    visible: '(?s).*\*\* Beta\nBeta body\.\n\*\* Gamma\nGamma body\..*'
+    timeout: 15000
+- assertVisible: "-UUU:----F1"
+- assertVisible:
+    id: "editor-text"

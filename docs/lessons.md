@@ -17,6 +17,19 @@
 
 ### T-388 — folding/sparse в проекции editor-only (M87, в работе)
 
+- **Новый writer в kill ring обязан учитывать system clipboard (Maestro, 2026-12-15):**
+  `C-y` реализует Emacs interprogram-paste и импортирует непустой внешний clipboard,
+  если он отличается от головы ring. Поэтому команды `org-cut/copy-subtree`, как и
+  `M-w`, публикуют canonical kill в clipboard; иначе немедленный yank вставляет
+  старый системный текст вместо только что скопированного поддерева. Регрессия —
+  stale clipboard → copy → yank на реальном поле.
+- **Отрицательные текстовые ассерты Maestro видят и IME (E2E, 2026-12-15):**
+  `assertNotVisible` по тексту удалённой строки может упасть на clipboard-
+  подсказке Gboard, хотя поле приложения уже правильное. Перед assert —
+  `hideKeyboard`; для выбора команды M-x использовать её описание, а не id,
+  совпадающий с текстом input; point ставить isearch, а не серией DPAD после
+  drawer-IME. Это harness-правило, не ослабление продуктового oracle.
+
 - **Направление `org-cycle` определяет эффективная видимость, не один folding-флаг
   (dogfood sparse, 2026-12-15):** folding и sparse — независимые маски. Если тело
   уже скрыто sparse, `cycle()` по одному folding-флагу ошибочно выбирает collapse,

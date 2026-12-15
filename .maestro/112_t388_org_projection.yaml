@@ -1,0 +1,145 @@
+appId: com.example.andromacs
+name: "112 T-388: folding, sparse и org-query — одна редактируемая проекция"
+
+---
+# S-066 FR-3/FR-4: M-x folding, substring sparse и НАСТОЯЩИЙ Emacs outline/query.
+# Фикстура НОВАЯ: zz-t388.org (8 строк + LF; без TODO/SCHEDULED, повестка не
+# меняется). Cursor на Beta ставит isearch (два матча: headline + body).
+# R-TRACE: каждый блок начинается комментарием о состоянии предыдущего шага.
+
+# Состояние: seed восстановлен run.sh, 00 выбрал папку, старт — повестка.
+- launchApp
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 60000
+# Состояние: drawer закрыт; открываем свайпом с проверкой и повтором.
+- swipe:
+    start: "10%, 50%"
+    end: "90%, 50%"
+    duration: 500
+- repeat:
+    times: 3
+    while:
+      notVisible: "Обновить список"
+    commands:
+      - swipe:
+          start: "10%, 50%"
+          end: "90%, 50%"
+          duration: 500
+- extendedWaitUntil:
+    visible: "Обновить список"
+    timeout: 20000
+- tapOn: "Фильтр по имени или пути"
+- inputText: "zz-t388"
+- extendedWaitUntil:
+    visible: "zz-t388\\.org"
+    timeout: 20000
+# Состояние: editor zz-t388.org, все тела видимы, source clean.
+- tapOn: "zz-t388.org"
+- extendedWaitUntil:
+    visible: '(?s).*Alpha body.*Beta body.*Gamma body.*Delta body.*'
+    timeout: 30000
+- assertVisible:
+    id: "editor-status"
+
+# Состояние: caret на «** Beta» (0-based line 2).
+- tapOn: {id: "editor-mx-fab"}
+- tapOn: "Поле команды M-x"
+- inputText: "isearch"
+- tapOn: ".*Найти в открытом файле.*"
+- tapOn: "Искать в открытом файле"
+- inputText: "Beta"
+- extendedWaitUntil:
+    visible: "1/2"
+    timeout: 15000
+- hideKeyboard
+- back
+- tapOn: {id: "editor-mx-fab"}
+- tapOn: "Поле команды M-x"
+- inputText: "org-cycle"
+- tapOn: ".*Свернуть/развернуть поддерево.*"
+# Состояние: Beta body скрыто; заголовки и остальные тела не изменились.
+- assertNotVisible: ".*Beta body.*"
+- assertVisible: '(?s).*Alpha body.*Gamma body.*Delta body.*'
+- assertVisible: '(?s).*\*\* Beta.*'
+
+# Состояние: point остаётся на Beta; повторный cycle раскрывает тело.
+- tapOn: {id: "editor-mx-fab"}
+- tapOn: "Поле команды M-x"
+- inputText: "org-cycle"
+- tapOn: ".*Свернуть/развернуть поддерево.*"
+- extendedWaitUntil:
+    visible: ".*Beta body.*"
+    timeout: 15000
+
+# Состояние: весь source развёрнут; global cycle оставляет только Alpha/Delta.
+- tapOn: {id: "editor-mx-fab"}
+- tapOn: "Поле команды M-x"
+- inputText: "org-global-cycle"
+- tapOn: ".*Глобальный цикл свёрнутости.*"
+- assertVisible: '(?s).*\* Alpha.*\* Delta.*'
+- assertNotVisible: '(?s).*\*\* Beta.*'
+- assertNotVisible: ".*Alpha body.*Beta body.*Gamma body.*Delta body.*"
+# Состояние: второй global cycle возвращает все строки, без dirty/undo.
+- tapOn: {id: "editor-mx-fab"}
+- tapOn: "Поле команды M-x"
+- inputText: "org-global-cycle"
+- tapOn: ".*Глобальный цикл свёрнутости.*"
+- extendedWaitUntil:
+    visible: '(?s).*Alpha body.*Beta body.*Gamma body.*Delta body.*'
+    timeout: 15000
+
+# Состояние: substring sparse «Gamma» оставляет Gamma + предка Alpha.
+- tapOn: {id: "editor-mx-fab"}
+- tapOn: "Поле команды M-x"
+- inputText: "org-match-sparse-tree"
+- tapOn: ".*Сузить по фильтру.*"
+- tapOn: "Текст заголовка"
+- inputText: "Gamma"
+- tapOn: "Применить"
+- assertVisible: '(?s).*\* Alpha\n\*\* Gamma\n.*'
+- assertNotVisible: '(?s).*\*\* Beta.*'
+- assertNotVisible: '(?s).*\* Delta.*'
+- assertNotVisible: ".*Alpha body.*Gamma body.*"
+
+# Состояние: пустой substring query снимает sparse, весь source снова виден.
+- tapOn: {id: "editor-mx-fab"}
+- tapOn: "Поле команды M-x"
+- inputText: "org-match-sparse-tree"
+- tapOn: ".*Сузить по фильтру.*"
+- tapOn: "Применить"
+- extendedWaitUntil:
+    visible: '(?s).*Alpha body.*Beta body.*Gamma body.*Delta body.*'
+    timeout: 15000
+
+# Состояние: M-x org-query открывает MATCH-диалог clean буфера.
+- tapOn: {id: "editor-mx-fab"}
+- tapOn: "Поле команды M-x"
+- inputText: "org-query"
+- tapOn: ".*Emacs-запрос по файлу.*"
+- tapOn: "MATCH-запрос"
+- inputText: "LEVEL=2"
+- tapOn: "Выполнить"
+# Состояние: настоящий Emacs ответил; источник виден до закрытия диалога.
+- extendedWaitUntil:
+    visible: "Результаты \\(Emacs\\)"
+    timeout: 30000
+- assertVisible: "Результаты \\(Emacs\\)"
+- takeScreenshot: "t388-org-query-result"
+# Состояние: Beta и Gamma (LEVEL=2) + Alpha-предок — в той же sparse-проекции.
+- tapOn: "Закрыть"
+- assertVisible: '(?s).*\* Alpha\n\*\* Beta\n\*\* Gamma\n.*'
+- assertNotVisible: ".*Alpha body.*Beta body.*Gamma body.*Delta body.*"
+- assertNotVisible: '(?s).*\* Delta.*'
+
+# Состояние: blank sparse снимает и engine-проекцию; финал — исходный clean source.
+- tapOn: {id: "editor-mx-fab"}
+- tapOn: "Поле команды M-x"
+- inputText: "org-match-sparse-tree"
+- tapOn: ".*Сузить по фильтру.*"
+- tapOn: "Применить"
+- extendedWaitUntil:
+    visible: '(?s).*Alpha body.*Beta body.*Gamma body.*Delta body.*'
+    timeout: 15000
+- assertVisible: "-UUU:----F1"
+# R-TRACE: финал — EditorRoute zz-t388.org, ни drawer, ни Outline, ни диалог.
