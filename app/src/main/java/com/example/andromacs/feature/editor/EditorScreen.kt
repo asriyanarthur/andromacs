@@ -345,6 +345,7 @@ fun EditorRoute(
             killRing = killRing,
             foldingStore = foldingStore,
             idLinkRepository = idLinkRepository,
+            engine = engine,
         ),
     )
     // T-388 (S-066 FR-6): the view model resolves from the live buffer; the
@@ -409,6 +410,8 @@ fun EditorRoute(
     }
     // T-388 (S-066 FR-4): the one-shot result of the sparse query.
     val sparseNotice by viewModel.sparseNotice.collectAsState()
+    // T-388 (S-016 FR-8/FR-9): Emacs MATCH drives the same sparse projection.
+    val orgQueryState by viewModel.orgQueryState.collectAsState()
     // S-044 FR-R1 (T-256): сессия query-replace живёт в VM (переживает
     // поворот); экран рисует диалог ввода/панель подтверждения и подсветку.
     val replaceSession by viewModel.replaceState.collectAsState()
@@ -604,6 +607,9 @@ fun EditorRoute(
             onOrgHideSubAll = viewModel::orgHideSubAll,
             onOrgMatchSparseTree = viewModel::orgMatchSparseTree,
             sparseNotice = sparseNotice,
+            orgQueryState = orgQueryState,
+            onOrgQuery = viewModel::orgQuery,
+            onClearOrgQuery = viewModel::clearOrgQuery,
             onIsHeadlineLine = viewModel::isHeadlineLine,
             // T-388 (S-066 FR-6): org-open-at-point.
             orgLink = orgLink,
@@ -921,6 +927,10 @@ fun EditorScreen(
     onOrgMatchSparseTree: (String) -> Unit = {},
     /** One-shot result of the last sparse query (VM, token-observable). */
     sparseNotice: EditorSparseNotice? = null,
+    /** Engine-backed MATCH state and callbacks (T-388). */
+    orgQueryState: EditorOrgQueryState = EditorOrgQueryState.Idle,
+    onOrgQuery: (String) -> Unit = {},
+    onClearOrgQuery: () -> Unit = {},
     /** `true` when the point sits on an Org headline (Tab routing). */
     onIsHeadlineLine: (Int) -> Boolean = { false },
     /** Table Tab action (S-033 FR-B1); consumed before the Org routing. */
@@ -1150,6 +1160,9 @@ fun EditorScreen(
                     onOrgHideSubAll = onOrgHideSubAll,
                     onOrgMatchSparseTree = onOrgMatchSparseTree,
                     sparseNotice = sparseNotice,
+                    orgQueryState = orgQueryState,
+                    onOrgQuery = onOrgQuery,
+                    onClearOrgQuery = onClearOrgQuery,
                     onIsHeadlineLine = onIsHeadlineLine,
                     onTableTab = onTableTab,
                     orgLink = orgLink,
@@ -1363,6 +1376,10 @@ private fun EditorContent(
     onOrgMatchSparseTree: (String) -> Unit = {},
     /** One-shot result of the last sparse query (VM, token-observable). */
     sparseNotice: EditorSparseNotice? = null,
+    /** Engine-backed MATCH state and callbacks (T-388). */
+    orgQueryState: EditorOrgQueryState = EditorOrgQueryState.Idle,
+    onOrgQuery: (String) -> Unit = {},
+    onClearOrgQuery: () -> Unit = {},
     /** `true` when the point sits on an Org headline (Tab routing). */
     onIsHeadlineLine: (Int) -> Boolean = { false },
     /** Table Tab action (S-033 FR-B1); consumed before the Org routing. */
@@ -2080,6 +2097,9 @@ private fun EditorContent(
             sparseQuery = ""
         }
     }
+    // T-388 (S-016): engine MATCH dialog. Its result is applied by the VM to
+    // the same projection; this flag only controls whether the dialog is shown.
+    var orgQueryDialogOpen by rememberSaveable { mutableStateOf(false) }
 
     // T-388 (S-066 FR-6): org-open-at-point. The resolution runs in this
     // scope (the VM suspends on the parse and the id index); the dialog only
@@ -2587,6 +2607,7 @@ private fun EditorContent(
             MxCommands.ORG_REFILE,
             MxCommands.ORG_VERSION_HISTORY,
             MxCommands.ORG_EXPORT,
+            MxCommands.ORG_QUERY,
             MxCommands.ORG_CLOCKTABLE,
             MxCommands.PROJECT_REPLACE,
             MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
@@ -2643,14 +2664,21 @@ private fun EditorContent(
             -> runOrgVisibilityCommand(command.id, fromKey = false)
             // T-388 (S-066 FR-6): ссылка под курсором — тот же диспетчер, что C-c C-o.
             MxCommands.ORG_OPEN_AT_POINT -> runOrgOpenAtPoint()
-            // S-066 cutover: явный временный отказ оставшимся командам
             // T-388 (S-066 FR-4): sparse tree runs in the editor projection.
             MxCommands.ORG_MATCH_SPARSE_TREE -> {
                 beginVisibilityChange()
                 sparseDialogOpen = true
             }
-            MxCommands.ORG_QUERY,
-            -> mxMessageRes = R.string.editor_mx_not_ready
+            // T-388 (S-016): Emacs reads the mirror, so a dirty live buffer
+            // must be saved first rather than mixed with a stale engine answer.
+            MxCommands.ORG_QUERY -> {
+                if (buffer.isDirty) {
+                    mxMessageRes = R.string.editor_mx_save_first
+                } else {
+                    beginVisibilityChange()
+                    orgQueryDialogOpen = true
+                }
+            }
             // S-048 FR-1b (T-279): режим обрезки длинных строк — флип
             // настройки (запись в DataStore делает AppRoot); текст не меняется.
             MxCommands.TOGGLE_TRUNCATE_LINES -> onToggleTruncateLines()
@@ -4425,6 +4453,21 @@ private fun EditorContent(
                 onOrgMatchSparseTree(sparseQuery)
             },
             onDismiss = { sparseDialogOpen = false },
+        )
+    }
+
+    // T-388 (S-016 FR-8/FR-9): the dialog stays open on the result so the
+    // Emacs source and an empty/truncated answer are explicit. Closing it only
+    // hides the dialog; the sparse projection it produced stays in the editor.
+    if (orgQueryDialogOpen) {
+        EditorOrgQueryDialog(
+            state = orgQueryState,
+            onRun = onOrgQuery,
+            onReset = onClearOrgQuery,
+            onClose = {
+                orgQueryDialogOpen = false
+                onClearOrgQuery()
+            },
         )
     }
 

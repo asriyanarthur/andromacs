@@ -335,6 +335,9 @@ internal class EditorSparseController {
     var query: String? = null
         private set
 
+    /** Native substring queries gain new matches on a dirty parse; engine answers do not. */
+    private var refreshMatchesOnParse: Boolean = true
+
     /** Headline lines retained by the current query (matches + ancestors). */
     private var retainedLines: Set<Int> = emptySet()
 
@@ -355,6 +358,7 @@ internal class EditorSparseController {
 
     fun reset() {
         query = null
+        refreshMatchesOnParse = true
         retainedLines = emptySet()
         revealedLines = emptySet()
         lastDocument = null
@@ -367,21 +371,46 @@ internal class EditorSparseController {
      * headlines and body lines are hidden.
      */
     fun apply(document: OrgDocument, rawQuery: String): EditorSparseOutcome {
+        val query = rawQuery.trim().takeUnless { it.isEmpty() }
+        val matches = query?.let { matchingHeadlineLines(document, it) }.orEmpty()
+        return applyMatchedLines(document, rawQuery, matches, refreshMatchesOnParse = true)
+    }
+
+    /**
+     * Applies the headlines returned by `outline/query` (T-388). The VM has
+     * already resolved every item against this exact parse. Unlike the native
+     * substring query, an engine MATCH is not reinterpreted on later parses:
+     * the tree is fixed by this explicit command, as in Emacs.
+     */
+    fun applyEngineMatches(
+        document: OrgDocument,
+        rawQuery: String,
+        matchedLines: Set<Int>,
+    ): EditorSparseOutcome =
+        applyMatchedLines(document, rawQuery, matchedLines, refreshMatchesOnParse = false)
+
+    private fun applyMatchedLines(
+        document: OrgDocument,
+        rawQuery: String,
+        matchedLines: Set<Int>,
+        refreshMatchesOnParse: Boolean,
+    ): EditorSparseOutcome {
         val nextQuery = rawQuery.trim().takeUnless { it.isEmpty() }
         // "No sparse tree" and "a sparse tree with no visible line" are both
         // an empty line set: the activity itself is part of the change.
         val wasActive = isActive
         val before = visibleLines()
         query = nextQuery
+        this.refreshMatchesOnParse = refreshMatchesOnParse
         lastDocument = document
-        retainedLines = retainedHeadlineLines(document, nextQuery)
+        retainedLines = retainedHeadlineLines(document, matchedLines)
         // A new query replaces the old targeted reveals: they belonged to the
         // old sparse tree and must not leak into the new projection.
         revealedLines = emptySet()
         val after = visibleLines()
         return EditorSparseOutcome(
             query = nextQuery,
-            matchCount = if (nextQuery == null) 0 else countMatches(document, nextQuery),
+            matchCount = if (nextQuery == null) 0 else matchedLines.size,
             changed = wasActive != isActive || before != after,
         )
     }
@@ -396,8 +425,13 @@ internal class EditorSparseController {
         }
         // Emacs parity: the tree is set once by the command, typing does not
         // re-run it. A headline that stops matching stays visible — a line
-        // must never vanish under the caret — and a new match joins.
-        retainedLines = retainedLines + retainedHeadlineLines(document, query)
+        // must never vanish under the caret. Native substring queries retain
+        // their historical addition of new matches; an engine MATCH answer is
+        // never evaluated as if its operators were title text.
+        if (refreshMatchesOnParse) {
+            val matches = query?.let { matchingHeadlineLines(document, it) }.orEmpty()
+            retainedLines = retainedLines + retainedHeadlineLines(document, matches)
+        }
         // Keep the explicitly revealed lines: an edit above them did not make
         // them stale, and dropping the reveal on a dirty parse would widen or
         // hide a target the user just navigated to. A line past the new end
@@ -522,43 +556,35 @@ internal class EditorSparseController {
         return out
     }
 
-    private fun retainedHeadlineLines(document: OrgDocument, query: String?): Set<Int> {
-        val text = query?.trim()?.takeUnless { it.isEmpty() } ?: return emptySet()
-        val filter = OutlineFilter(text = text)
+    private fun matchingHeadlineLines(document: OrgDocument, query: String): Set<Int> {
+        val filter = OutlineFilter(text = query)
         val out = mutableSetOf<Int>()
 
-        fun visit(headline: Headline): Boolean {
-            val matched = filter.matches(headline)
-            val childRetained = headline.children.any { child ->
-                // The side effect is intentional: this single traversal computes
-                // both the answer ("does this branch contain a match?") and the
-                // retained lines of that branch.
-                visit(child).also { retained ->
-                    if (retained) out += child.startLine
-                }
-            }
-            val retained = matched || childRetained
-            if (retained) out += headline.startLine
-            return retained
-        }
-
-        document.roots.forEach { root ->
-            if (visit(root)) out += root.startLine
-        }
-        return out
-    }
-
-    private fun countMatches(document: OrgDocument, query: String): Int {
-        val filter = OutlineFilter(text = query)
-        var count = 0
-
         fun visit(headline: Headline) {
-            if (filter.matches(headline)) count++
+            if (filter.matches(headline)) out += headline.startLine
             headline.children.forEach(::visit)
         }
 
         document.roots.forEach(::visit)
-        return count
+        return out
+    }
+
+    /** Matches plus every ancestor chain, in one traversal of the parser tree. */
+    private fun retainedHeadlineLines(document: OrgDocument, matchedLines: Set<Int>): Set<Int> {
+        if (matchedLines.isEmpty()) return emptySet()
+        val out = mutableSetOf<Int>()
+
+        fun visit(headline: Headline): Boolean {
+            var retained = headline.startLine in matchedLines
+            headline.children.forEach { child ->
+                if (visit(child)) retained = true
+            }
+            if (retained) out += headline.startLine
+            return retained
+        }
+
+        document.roots.forEach { visit(it) }
+        return out
     }
 
     /** Headlines whose subtree contains [line], outermost first. */

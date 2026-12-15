@@ -366,6 +366,18 @@
     <string name="editor_sparse_hint">Текст заголовка</string>
     <string name="editor_sparse_run">Применить</string>
     <string name="editor_sparse_no_matches">Совпадений нет; поле показывает только caret.</string>
+    <!-- T-388 (S-016 FR-8/FR-9): org-query через Emacs в ту же sparse-проекцию. -->
+    <string name="editor_org_query_title">Org-запрос (Emacs)</string>
+    <string name="editor_org_query_hint">MATCH-запрос</string>
+    <string name="editor_org_query_run">Выполнить</string>
+    <string name="editor_org_query_loading">Emacs отвечает…</string>
+    <string name="editor_org_query_source">Результаты (Emacs)</string>
+    <string name="editor_org_query_matches">Совпадений: %1$d. Они показаны в текущем буфере.</string>
+    <string name="editor_org_query_empty">Ничего не найдено. Видимая проекция пуста.</string>
+    <string name="editor_org_query_truncated">Emacs вернул только первый ограниченный набор совпадений.</string>
+    <string name="editor_org_query_stale">Буфер изменился во время запроса. Повторите запрос.</string>
+    <string name="editor_org_query_failed">Emacs не ответил. Перезапустите движок в настройках и повторите.</string>
+    <string name="editor_org_query_failed_detail">Emacs не ответил: %1$s. Перезапустите движок в настройках и повторите.</string>
     <string name="search_title">Поиск</string>
     <string name="search_placeholder">Заголовок Org</string>
     <string name="search_empty_query">Введите запрос, чтобы найти заголовки.</string>

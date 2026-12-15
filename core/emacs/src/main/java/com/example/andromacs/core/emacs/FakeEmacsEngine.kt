@@ -44,6 +44,13 @@ class FakeEmacsEngine(
     var agendaBuildCalls: Int = 0
         private set
 
+    /** `outline/query` calls and the last request, for editor MATCH tests (T-388). */
+    var outlineQueryCalls: Int = 0
+        private set
+
+    var lastOutlineQueryRequest: OutlineQueryParams? = null
+        private set
+
     fun enqueueSuccess(value: Any) {
         replies += FakeReply.Success(value)
     }
@@ -83,7 +90,11 @@ class FakeEmacsEngine(
     override suspend fun outlineQuery(
         request: OutlineQueryParams,
         timeout: Duration,
-    ): EngineResult<OutlineQueryResult> = next(timeout)
+    ): EngineResult<OutlineQueryResult> {
+        outlineQueryCalls++
+        lastOutlineQueryRequest = request
+        return next(timeout)
+    }
 
     override suspend fun agendaBuild(
         request: AgendaBuildParams,

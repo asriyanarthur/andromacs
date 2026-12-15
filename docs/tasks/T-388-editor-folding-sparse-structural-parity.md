@@ -1,8 +1,8 @@
 # T-388: Folding, sparse и structural parity в editor-only
 
 - **ID:** T-388
-- **Статус:** `in-progress` (круги 1–4 — ядро folding, decoration, sparse,
-  reveal/Tab на устройстве/структурный паритет; org-query, occur-навигация,
+- **Статус:** `in-progress` (круги 1–5 — ядро folding, decoration, sparse,
+  reveal/Tab на устройстве/структурный паритет и org-query; occur-навигация,
   Maestro + visual, финальный гейт — следующие круги)
 - **Milestone:** M87 (S-066, этап 4b)
 - **Спека/ADR:** [S-066](../specs/S-066-editor-only-org-buffer.md) §3/§5/§6,
@@ -41,10 +41,10 @@
   `StartupFoldingTest.kt`, `OutlineTreeTest.kt`; app `MxCommandsTest`,
   `EditorKeymapParityTest`, JVM `EditorFoldingTest`, `EditorViewModelFoldingRevealTest`,
   `EditorViewModelSparseTest`, `EditorViewModelStructuralTest`, `EditorOrgLinkTest`,
-  `EditorViewModelOpenAtPointTest`; instrumented `EditorFoldingProjectionTest`,
-  `EditorSparseProjectionTest`, `EditorStructuralEditTest` и
-  `EditorOccurNavigationProjectionTest` (база `EditorRouteImeTestBase` — реальный
-  InputConnection).
+  `EditorViewModelOpenAtPointTest`, `EditorViewModelOrgQueryTest`; instrumented
+  `EditorFoldingProjectionTest`, `EditorSparseProjectionTest`, `EditorStructuralEditTest`,
+  `EditorOrgQueryProjectionTest` и `EditorOccurNavigationProjectionTest`
+  (база `EditorRouteImeTestBase` — реальный InputConnection).
 - Изменённые/новые Maestro flows с обязательной R-TRACE.
 
 ## Acceptance criteria
@@ -69,8 +69,11 @@
   reveal+reject. Explicit Org delete/move hidden subtree по свежему parse даёт один batch/
   undo, stale parse отклоняется, point/reveal соответствуют ADR-0027 §5.
 - **AC-6.** Keymap↔M-x registry parity; временный `editor_mx_not_ready` для перечисленных
-  команд удалён. MC/search/occur/narrowing и composition guards T-387 зелёные; fan-out
-  только через общий batch+hidden/stale guard, скрытых активных целей после visibility нет.
+  команд удалён. `org-query` передаёт MATCH через `outline/query`, применяет совпадения к
+  той же sparse-проекции только для clean и неизменного за запрос буфера; dirty/stale/error
+  не меняют её, источник/пустой/truncated результат видны. MC/search/occur/narrowing и
+  composition guards T-387 зелёные; fan-out только через общий batch+hidden/stale guard,
+  скрытых активных целей после visibility нет.
 - **AC-7.** Unit, все именованные ниже instrumented классы, точечные Maestro + check.sh +
   visual light/dark + R-REVIEW-IND + debug deploy зелёные без обязательных SKIP/NOT-RUN.
   Новые flows прогнаны автором до гейта; каждый AC имеет XML/log `build/T-388-*`.
@@ -80,7 +83,7 @@
 ```bash
 . scripts/env.sh
 ./gradlew :core:parser:test :core:keys:test :app:testDebugUnitTest
-T388_ORG_GUARDS='com.example.andromacs.feature.editor.EditorFoldingProjectionTest,com.example.andromacs.feature.editor.EditorSparseProjectionTest,com.example.andromacs.feature.editor.EditorStructuralEditTest,com.example.andromacs.feature.editor.EditorOccurNavigationProjectionTest,com.example.andromacs.feature.editor.EditorFindReplaceTest,com.example.andromacs.feature.editor.EditorNarrowedYankTest,com.example.andromacs.feature.editor.EditorMxCommandsTest,com.example.andromacs.feature.editor.EditorMultiCursorTest'
+T388_ORG_GUARDS='com.example.andromacs.feature.editor.EditorFoldingProjectionTest,com.example.andromacs.feature.editor.EditorSparseProjectionTest,com.example.andromacs.feature.editor.EditorStructuralEditTest,com.example.andromacs.feature.editor.EditorOrgQueryProjectionTest,com.example.andromacs.feature.editor.EditorOccurNavigationProjectionTest,com.example.andromacs.feature.editor.EditorFindReplaceTest,com.example.andromacs.feature.editor.EditorNarrowedYankTest,com.example.andromacs.feature.editor.EditorMxCommandsTest,com.example.andromacs.feature.editor.EditorMultiCursorTest'
 ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.class="$T388_ORG_GUARDS"
 ./scripts/check.sh
@@ -161,3 +164,4 @@ device 20/20; пункты Dogfood 1–6 подтверждены владель
 | 2026-12-15 | **Dogfood-фикс decoration при прокрутке:** владелец нашёл, что после touch-scroll/C-v/M-v «…» остаётся на старой экранной позиции вместо конца своего заголовка. Корень: decorator статичен и текст внутри него скроллится; block-cursor/MC прибавляли `top = -scrollState.value`, а fold decoration рисовал `midY` без `top`. Теперь у всех decorations один viewport translation; S-066 FR-3 и Dogfood п.1 уточнены. Пиксельный real-field репродьюсер touch-scroll: RED (точка осталась при scroll=3546 после ухода заголовка) → GREEN; `C-v` покрыт тем же oracle. Полный app JVM **1527/1527**, `EditorFoldingProjectionTest` **11/11**. Урок — [lessons.md](../lessons.md), раздел T-388 |
 | 2026-12-15 | **Dogfood 2 FAIL — локальный `org-cycle` внутри sparse/после isearch:** владелец подтвердил, что query находит matches, но `TAB`/unfold не показывает тело ни совпавшей, ни найденной через isearch задачи. Корень по коду: `projectionVisibleRanges()` объединяет независимые `folding.hiddenRanges + sparse.hiddenRanges`; `orgCycle()` меняет только первый набор, поэтому sparse-маска продолжает скрывать body. Контроль на **GNU Emacs 31.1 / Org 9.8.7** (batch, реальные `org-match-sparse-tree` + `org-cycle`): match body исходно HIDDEN → первый `TAB` VISIBLE → второй `TAB` HIDDEN, соседние sparse-ветки не раскрываются. `org-reveal` на hidden body + последующий `TAB` даёт тот же локальный цикл. Следовательно, нужен sparse-local reveal при unfold и его возврат при повторном fold, а не снятие всего sparse и не no-op. Код в проверке не менялся |
 | 2026-12-15 | **Dogfood 2 fix — sparse-local `org-cycle`:** `EditorSparseController.hasHiddenSubtreeLines` определяет направление по фактической видимости тела; при скрытом теле `revealLines` раскрывает только subtree (и обычный fold, если он уже стоял), повторный collapse вызывает `hideSubtreeLines`, убирая local reveals тела, но оставляя headline, matches/ancestors и другие targeted reveals. Обычный folding вне sparse не меняется; persist вызывается только при реальной смене folding keys. RED → GREEN: JVM match binary cycle + partial targeted reveal многострочного тела; real-field `TAB` на pre-folded match с «…» и `isearch → org-cycle` на найденном заголовке. Полный app JVM **1529/1529**, device `EditorSparseProjectionTest` + `EditorFoldingProjectionTest` **20/20**. S-066 FR-4 и Dogfood п.2 обновлены; ожидается ретест владельца |
+| 2026-12-15 | **Круг 5 — `org-query` в той же sparse-проекции (AC-6):** M-x больше не возвращает `not_ready`; EditorRoute передаёт VM текущий EmacsEngine, MATCH идёт через `outline/query` с общим таймаутом 3 с и явными Loading/Results/Unavailable/Failed/Dirty/Stale. Ответ применяется только к clean identity буфера, начавшего запрос, с повторной проверкой после off-main parse; каждый `OutlineItem` сверяется с живым parse по startLine/level/title, любая рассинхронизация сохраняет прежнюю проекцию. Совпадения + ancestors идут через `EditorSparseController.applyEngineMatches`; поздний parse НЕ трактует MATCH как substring, targeted reveal/cycle и dirty/undo/source guards общие. Диалог помечает «Результаты (Emacs)», показывает пустой/truncated исход и ошибки без второго списка/Outline. OQ-S050-1 закрыт, S-050/S-066 уточнены. Проверки: полный app JVM **1537/1537** + `:core:emacs:test` (`build/T-388-org-query-jvm.log`); instrumented **55/55** — новый `EditorOrgQueryProjectionTest` (2, real field + dirty save-first) и sparse/folding/structural/M-x регрессии (`build/T-388-org-query-instr-all.log`). Два первых красных запуска относились к самому тесту (нет focused InputConnection; виртуальный EOF сохраняет финальный `\n`), продукт не менялся; финальный прогон зелёный. **Осталось:** instrumented occur-навигация, Maestro + visual, `check.sh`, R-REVIEW-IND, merge и финальный деплой |

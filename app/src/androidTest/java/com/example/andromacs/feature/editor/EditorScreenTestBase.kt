@@ -20,6 +20,7 @@ import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.core.emacs.EmacsEngine
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.ui.navigation.BackSignals
@@ -75,6 +76,7 @@ abstract class EditorScreenTestBase(
         truncateLinesEnabled: Boolean = false,
         onToggleTruncateLines: () -> Unit = {},
         onOpenAgenda: (() -> Unit)? = null,
+        engine: (() -> EmacsEngine)? = null,
     ) {
         composeRule.setContent {
             AndromacsTheme {
@@ -88,6 +90,7 @@ abstract class EditorScreenTestBase(
                     truncateLinesEnabled = truncateLinesEnabled,
                     onToggleTruncateLines = onToggleTruncateLines,
                     onOpenAgenda = onOpenAgenda,
+                    engine = engine,
                 )
             }
         }

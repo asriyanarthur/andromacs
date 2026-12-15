@@ -249,6 +249,27 @@ class EditorFoldingTest {
     }
 
     @Test
+    fun engineMatchIsNotReinterpretedAsATitleSubstringOnLaterParses() {
+        val controller = EditorSparseController()
+        controller.applyEngineMatches(sparseDocument(), "LEVEL=2", matchedLines = setOf(2))
+        assertEquals(setOf(0, 2), controller.visibleLines())
+
+        val withLiteralMatchText = OrgDocument(
+            path = "sparse.org",
+            lines = 8,
+            roots = listOf(
+                headline(1, "Alpha", 0, 6, children = listOf(headline(2, "Bee", 2, 4), headline(2, "Zeta", 4, 6))),
+                headline(1, "LEVEL=2", 6, 8),
+            ),
+        )
+        controller.onParsed(withLiteralMatchText)
+
+        // MATCH operators are not title text, and an engine answer is fixed
+        // until the user explicitly runs another query.
+        assertEquals(setOf(0, 2), controller.visibleLines())
+    }
+
+    @Test
     fun aLineTypedOnInsideASparseTreeStaysVisible() {
         val controller = EditorSparseController()
         controller.apply(sparseDocument(), "nothing-matches") // the caret-only projection

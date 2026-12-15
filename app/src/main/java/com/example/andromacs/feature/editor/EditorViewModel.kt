@@ -39,6 +39,13 @@ import com.example.andromacs.core.editor.TodoEditResult
 import com.example.andromacs.core.editor.TodoKeywordEdit
 import com.example.andromacs.core.editor.TodoTarget
 import com.example.andromacs.core.editor.WindowEdit
+import com.example.andromacs.core.emacs.EmacsEngine
+import com.example.andromacs.core.emacs.EmacsErrorCode
+import com.example.andromacs.core.emacs.EngineAvailability
+import com.example.andromacs.core.emacs.EngineResult
+import com.example.andromacs.core.emacs.OutlineItem
+import com.example.andromacs.core.emacs.OutlineQueryParams
+import com.example.andromacs.core.emacs.OutlineQueryResult
 import com.example.andromacs.core.io.link.LinkResolver
 import com.example.andromacs.core.io.link.ResolvedLink
 import com.example.andromacs.core.io.save.ConflictOutcome
@@ -76,6 +83,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Availability of undo/redo (T-031). Kept separate from [EditorState] so the
@@ -258,6 +267,13 @@ class EditorViewModel(
      * answers [OrgOpenTarget.IdNotFound], nothing is looked up.
      */
     private val idLinkRepository: IdLinkRepository? = null,
+    /**
+     * Current Emacs engine for `org-query` (T-388, S-016). Resolved per call so
+     * an engine restart is observed by an already open editor; `null` in direct
+     * tests leaves the native projection untouched and reports Unavailable.
+     */
+    private val engine: (() -> EmacsEngine)? = null,
+    private val engineTimeoutMillis: Long = 3_000,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<EditorState>(EditorState.Loading)
@@ -517,6 +533,12 @@ class EditorViewModel(
 
     /** See [_sparseNotice]. */
     val sparseNotice: StateFlow<EditorSparseNotice?> = _sparseNotice.asStateFlow()
+
+    /** Engine-backed `org-query`; its success drives the same [sparse] controller. */
+    private val _orgQueryState = MutableStateFlow<EditorOrgQueryState>(EditorOrgQueryState.Idle)
+    val orgQueryState: StateFlow<EditorOrgQueryState> = _orgQueryState.asStateFlow()
+
+    private var orgQueryJob: Job? = null
 
     /** Parse of the buffer the anchors/folding describe; identity-cached. */
     private var orgParse: Pair<EditorBuffer, OrgDocument>? = null
@@ -778,6 +800,7 @@ class EditorViewModel(
      * No byte, dirty state or undo record changes.
      */
     fun orgMatchSparseTree(rawQuery: String) {
+        clearOrgQuery()
         viewModelScope.launch {
             val loaded = _state.value as? EditorState.Loaded ?: return@launch
             val document = parsedOrgDocument(loaded.buffer) ?: return@launch
@@ -800,6 +823,175 @@ class EditorViewModel(
                 ),
             )
         }
+    }
+
+    /**
+     * Runs an Org MATCH query through `outline/query` (T-388, S-016 FR-8/FR-9)
+     * and applies the returned headlines to the SAME sparse projection. Emacs
+     * reads the mirror, so a dirty buffer is refused instead of mixing two
+     * revisions; a response is applied only to the exact buffer that started
+     * the request. Neither path edits text, dirty state or undo history.
+     */
+    fun orgQuery(rawQuery: String) {
+        val query = rawQuery.trim()
+        if (query.isEmpty()) {
+            orgMatchSparseTree("")
+            return
+        }
+        orgQueryJob?.cancel()
+        val loaded = _state.value as? EditorState.Loaded ?: return
+        if (loaded.buffer.isDirty) {
+            _orgQueryState.value = EditorOrgQueryState.Dirty
+            return
+        }
+        val current = engine?.invoke()
+        if (current == null) {
+            _orgQueryState.value = EditorOrgQueryState.Unavailable
+            return
+        }
+
+        val requestedBuffer = loaded.buffer
+        _orgQueryState.value = EditorOrgQueryState.Loading(query)
+        orgQueryJob = viewModelScope.launch {
+            var unavailable = false
+            val result: EngineResult<OutlineQueryResult>? = try {
+                withContext(ioDispatcher) {
+                    AppLog.measureSuspend(PERF_OUTLINE_QUERY) {
+                        withTimeoutOrNull(engineTimeoutMillis) {
+                            if (current.awaitAvailability() != EngineAvailability.AVAILABLE) {
+                                unavailable = true
+                                null
+                            } else {
+                                current.outlineQuery(
+                                    OutlineQueryParams(path = relativePath, query = query),
+                                    engineTimeoutMillis.milliseconds,
+                                )
+                            }
+                        }
+                    }
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                AppLog.event(
+                    name = ERROR_ORG_QUERY_EVENT,
+                    kind = EventKind.ERROR,
+                    attributes = mapOf("cause" to "exception"),
+                )
+                _orgQueryState.value = EditorOrgQueryState.Failed(error.message)
+                return@launch
+            }
+
+            when {
+                unavailable -> {
+                    AppLog.event(ERROR_ORG_QUERY_EVENT, EventKind.ERROR)
+                    _orgQueryState.value = EditorOrgQueryState.Unavailable
+                }
+
+                result == null -> {
+                    AppLog.event(
+                        name = ERROR_ORG_QUERY_EVENT,
+                        kind = EventKind.ERROR,
+                        attributes = mapOf("code" to EmacsErrorCode.TIMEOUT.code.toString()),
+                    )
+                    _orgQueryState.value = EditorOrgQueryState.Failed("Engine timeout")
+                }
+
+                result is EngineResult.Failure -> {
+                    AppLog.event(
+                        name = ERROR_ORG_QUERY_EVENT,
+                        kind = EventKind.ERROR,
+                        attributes = mapOf("code" to result.error.code.toString()),
+                    )
+                    _orgQueryState.value = if (result.error.code == EmacsErrorCode.METHOD_NOT_FOUND.code) {
+                        EditorOrgQueryState.Unavailable
+                    } else {
+                        EditorOrgQueryState.Failed(result.error.message)
+                    }
+                }
+
+                result is EngineResult.Success -> applyOrgQueryResult(
+                    requestedBuffer = requestedBuffer,
+                    query = query,
+                    result = result.value,
+                )
+            }
+        }
+    }
+
+    /** Applies a successful engine answer on the main thread after a version check. */
+    private suspend fun applyOrgQueryResult(
+        requestedBuffer: EditorBuffer,
+        query: String,
+        result: OutlineQueryResult,
+    ) {
+        val loaded = _state.value as? EditorState.Loaded
+        if (loaded == null || loaded.buffer !== requestedBuffer || loaded.buffer.isDirty) {
+            _orgQueryState.value = EditorOrgQueryState.Stale
+            return
+        }
+        val document = parsedOrgDocument(requestedBuffer)
+        if (document == null) {
+            _orgQueryState.value = EditorOrgQueryState.Failed(null)
+            return
+        }
+        // Parsing suspends too: an edit may have landed while it ran off-main.
+        val currentAfterParse = _state.value as? EditorState.Loaded
+        if (currentAfterParse == null || currentAfterParse.buffer !== requestedBuffer || currentAfterParse.buffer.isDirty) {
+            _orgQueryState.value = EditorOrgQueryState.Stale
+            return
+        }
+        val matchedLines = matchedHeadlineLines(document, result.items)
+        if (matchedLines == null) {
+            // A moved mirror or an incompatible answer must not hide unrelated
+            // lines of the live buffer. The previous projection stays intact.
+            _orgQueryState.value = EditorOrgQueryState.Stale
+            return
+        }
+
+        folding.onParsed(document)
+        val outcome = sparse.applyEngineMatches(document, query, matchedLines)
+        if (outcome.changed) {
+            keepPointVisible()
+            publishFolding()
+        }
+        _orgQueryState.value = EditorOrgQueryState.Results(
+            query = query,
+            matchCount = outcome.matchCount,
+            truncated = result.truncated,
+        )
+        AppLog.event(
+            name = ORG_QUERY_EVENT,
+            attributes = mapOf(
+                "source" to "emacs",
+                "matches" to outcome.matchCount.toString(),
+                "truncated" to result.truncated.toString(),
+            ),
+        )
+    }
+
+    /** Resolves engine items against the exact live parse; one mismatch rejects the whole answer. */
+    private fun matchedHeadlineLines(document: OrgDocument, items: List<OutlineItem>): Set<Int>? {
+        val byLine = mutableMapOf<Int, Headline>()
+        fun visit(headline: Headline) {
+            byLine[headline.startLine] = headline
+            headline.children.forEach(::visit)
+        }
+        document.roots.forEach(::visit)
+        val out = mutableSetOf<Int>()
+        for (item in items) {
+            val headline = byLine[item.startLine]
+            if (headline == null || headline.level != item.level || headline.title != item.title) return null
+            out += item.startLine
+        }
+        return out
+    }
+
+    /** Cancels the dialog request; an already applied sparse projection is left alone. */
+    fun clearOrgQuery() {
+        orgQueryJob?.cancel()
+        orgQueryJob = null
+        _orgQueryState.value = EditorOrgQueryState.Idle
     }
 
     /**
@@ -990,6 +1182,7 @@ class EditorViewModel(
     fun load() {
         loadJob?.cancel()
         saveJob?.cancel()
+        clearOrgQuery()
         loadJob = viewModelScope.launch {
             _state.value = EditorState.Loading
             _confirmDiscard.value = false
@@ -4874,6 +5067,9 @@ class EditorViewModel(
         /** Off-main parse for the Org anchors of the editor (T-388). */
         private const val PERF_EDITOR_ORG_PARSE = "perf.editor.org_parse"
 
+        /** Engine MATCH query of the current mirror file (S-016 NFR-10/11). */
+        private const val PERF_OUTLINE_QUERY = "perf.outline.query"
+
         /** Debounce of the anchor refresh after an edit (AC-4). */
         private const val ORG_ANCHOR_REFRESH_MS = 300L
 
@@ -4882,6 +5078,10 @@ class EditorViewModel(
 
         /** Journal record of one sparse-tree change (T-388 AC-2). */
         internal const val ORG_SPARSE_EVENT = "ui.editor.org_sparse_tree"
+
+        /** Engine-backed MATCH applied to the sparse projection; no query text is journalled. */
+        internal const val ORG_QUERY_EVENT = "ui.editor.org_query"
+        internal const val ERROR_ORG_QUERY_EVENT = "error.emacs.outline_query"
 
         /** Journal record of one `org-open-at-point` (T-388; no id/path payload, S-009 §9). */
         internal const val ORG_OPEN_AT_POINT_EVENT = "ui.editor.org_open_at_point"
@@ -4925,6 +5125,8 @@ class EditorViewModel(
             killRing: KillRing = KillRing(),
             foldingStore: EditorFoldingStore? = null,
             idLinkRepository: IdLinkRepository? = null,
+            engine: (() -> EmacsEngine)? = null,
+            engineTimeoutMillis: Long = 3_000,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -4942,6 +5144,8 @@ class EditorViewModel(
                     killRing = killRing,
                     foldingStore = foldingStore,
                     idLinkRepository = idLinkRepository,
+                    engine = engine,
+                    engineTimeoutMillis = engineTimeoutMillis,
                 ) as T
             }
         }
