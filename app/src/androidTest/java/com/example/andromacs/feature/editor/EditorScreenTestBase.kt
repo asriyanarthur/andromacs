@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.text.TextRange
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -37,9 +38,16 @@ import org.junit.runner.RunWith
  * До T-337 всё лежало в монолитном `EditorScreenTest` (89 тестов, T-028).
  */
 @RunWith(AndroidJUnit4::class)
-abstract class EditorScreenTestBase {
+abstract class EditorScreenTestBase(
+    /**
+     * The rule of the class. Tests that drive the real `InputConnection`
+     * (T-388) pass an activity-hosted rule through [EditorRouteImeTestBase];
+     * everything else keeps `createComposeRule()` exactly as before.
+     */
+    ruleFactory: () -> ComposeContentTestRule = { createComposeRule() },
+) {
     @get:Rule
-    val composeRule = createComposeRule()
+    val composeRule: ComposeContentTestRule = ruleFactory()
 
     protected val context = InstrumentationRegistry.getInstrumentation().targetContext
     protected val buffer = EditorBuffer.fromText("* TODO Task\nBody\n")

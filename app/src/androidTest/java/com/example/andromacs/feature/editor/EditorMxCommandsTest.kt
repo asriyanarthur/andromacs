@@ -384,17 +384,41 @@ class EditorMxCommandsTest : EditorScreenTestBase() {
     }
 
     @Test
-    fun mxCycle_temporarilyRefusesWithoutChangingTheBuffer() {
-        setRouteContent("* TODO Task\nBody\n")
-        val before = context.getString(R.string.editor_mx_not_ready)
+    fun mxCycle_onHeadlineFoldsSubtreeWithoutChangingTheSource() {
+        // S-066 FR-3 (T-388): the caret on the headline — M-< puts it at the
+        // buffer start, whatever the field chose as its initial caret. The
+        // headline owns a child: a fold hides the subtree (no body-only
+        // hiding, S-040 §3).
+        setRouteContent("* TODO Task\nBody\n** Sub\nsub body\n")
+        emacsFocusAndHome()
 
         openMxCommand("org-cycle")
         composeRule.onNodeWithTag("mx-item-org-cycle", useUnmergedTree = true).performClick()
 
-        composeRule.onNodeWithTag("editor-mx-message").assertTextEquals(before)
+        composeRule.waitUntil(5_000) { editorText() == "* TODO Task\n" }
+        composeRule.onNodeWithTag("editor-text").assertTextEquals("* TODO Task\n")
+        // Folding is a visibility change only: the source stays clean and
+        // there is no undo step for it (AC-1).
+        composeRule.onNodeWithTag("editor-status-flags", useUnmergedTree = true)
+            .assertTextEquals("-UUU:----F1")
+        composeRule.onNodeWithTag("editor-undo").assertIsNotEnabled()
+    }
+
+    @Test
+    fun mxCycle_outsideHeadline_reportsAndNeverEditsTheBuffer() {
+        // The palette command is a fold only. The Tab key's ordinary-input
+        // binding does not leak into it: outside a headline M-x org-cycle
+        // shows the message and the buffer keeps every byte (AC-1).
+        setRouteContent("* TODO Task\nBody\n") // the caret after load: the body line
+
+        openMxCommand("org-cycle")
+        composeRule.onNodeWithTag("mx-item-org-cycle", useUnmergedTree = true).performClick()
+
+        composeRule.onNodeWithTag("editor-mx-no-headline").assertIsDisplayed()
         composeRule.onNodeWithTag("editor-text").assertTextEquals("* TODO Task\nBody\n")
         composeRule.onNodeWithTag("editor-status-flags", useUnmergedTree = true)
             .assertTextEquals("-UUU:----F1")
+        composeRule.onNodeWithTag("editor-undo").assertIsNotEnabled()
     }
 
     @Test
