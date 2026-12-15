@@ -127,13 +127,14 @@ dirty EditorBuffer, god-ViewModel, parser-per-point/keystroke и скрытог�
 
 ## Точка возобновления
 
-Ветка `task/T-388`, круги 1–10 закоммичены (`70a1054d` — deletion/point/reload/titles);
-полный app JVM **1560/1560**, именованные device guards **95/95**, Maestro
-regression **8/8**. Все пункты Dogfood (1–6) подтверждены владельцем;
-EXPECTED_TOTAL=759. Последний connected имел одиночный Agenda picker FAIL,
-точечный поверх того же AVD — PASS (testing-flaky п.54). Далее финальный
-`check.sh` → R-REVIEW-IND round 4 → при PASS merge в `main` (ADR-0028) →
-финальный debug-деплой. Осознанные остатки круга 4 (не блокируют):
+Ветка `task/T-388`, круги 1–11 закоммичены (`a03cac06` — hidden edits/MC/store);
+полный app JVM **1570/1570**, folding+sparse device **22/22**, Maestro
+regression **8/8**, `check.sh` SUCCESS. Все пункты Dogfood (1–6) подтверждены
+владельцем; EXPECTED_TOTAL=760. Первый полный connected — **760/760**, контрольный
+на `a03cac06` и R-REVIEW-IND round 5 запущены; проверить
+`build/T-388-connected-760-final.log` и `docs/reviews/T-388-review-round5.md`.
+Далее при PASS merge в `main` (ADR-0028) → финальный debug-деплой. Осознанные
+остатки круга 4 (не блокируют):
 сканер лиц работает по видимому тексту — строка сразу после стыка может получить
 чужой контекст (список/таблица через разрыв); пакетные правки (occur-edit, MC
 fan-out) не сдвигают якоря до debounce-парса; Enter внутри строки свёрнутого

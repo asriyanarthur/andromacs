@@ -17,6 +17,15 @@
 
 ### T-388 — folding/sparse в проекции editor-only (M87, в работе)
 
+- **Off-screen ≠ скрыто folding/sparse (ревью/MC, 2026-12-15):** текущая
+  `projectionVisibleRanges` включает edit window и narrowing; нельзя использовать её
+  как единственный источник запрета MC mark-all — большой буфер законно правит совпадения
+  вне окна. Guard должен вычислять folding/sparse gaps по полному документу, а narrowing
+  оставить собственным bounds. Полный JVM ловит EGV/window регрессии точечного guard.
+- **Отменённый debounce-writer не владеет pending snapshot (2026-12-15):** при
+  cancel+replace/flush старая корутина не должна в `finally`/после `runCatching` очистить
+  общий pending-slot: новая корутина тогда завершится без записи. `CancellationException`
+  пробрасывать; slot очищает только завершившийся writer, если snapshot всё ещё актуален.
 - **Новый writer в kill ring обязан учитывать system clipboard (Maestro, 2026-12-15):**
   `C-y` реализует Emacs interprogram-paste и импортирует непустой внешний clipboard,
   если он отличается от головы ring. Поэтому команды `org-cut/copy-subtree`, как и

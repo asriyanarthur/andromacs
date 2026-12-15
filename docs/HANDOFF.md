@@ -1,4 +1,4 @@
-# HANDOFF — точка возобновления (2026-12-15, T-388 круг 10)
+# HANDOFF — точка возобновления (2026-12-15, T-388 круг 11)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md) и
 > [BACKLOG.md](BACKLOG.md). Здесь только точка возобновления (R-HANDOFF);
@@ -7,17 +7,16 @@
 
 ## Статус
 
-- **T-388 in-progress — ветка `task/T-388`, круги 1–10 закоммичены, NOT
-  pushed, `main` не тронут** ([T-388](tasks/T-388-editor-folding-sparse-structural-parity.md),
-  «Точка возобновления» там же). Реализация + Maestro 112/113 + visual готовы.
-  Ревью round 1–3 закрыто тестами: stale parse, OLD/NEW spans, sparse deletion и
-  subtree identity, point после visibility, external reload, persistence. Формат
-  folding persistence v2 несёт title; legacy без title fail-open. Зелёное: app JVM
-  **1560/1560**, device guards **95/95**, Maestro regression **8/8**
-  (`build/T-388-maestro-regression.log`). Последний connected: 758 полнота + один
-  Agenda picker FAIL → targeted PASS на том же AVD (testing-flaky п.54).
-  Дальше: финальный `check.sh` → R-REVIEW-IND round 4 → при PASS merge в `main`
-  (ADR-0028) → финальный debug-деплой. Остатки — в task-файле.
+- **T-388 in-progress — ветка `task/T-388`, круги 1–11 закоммичены (`a03cac06`),
+  NOT pushed, `main` не тронут** ([T-388](tasks/T-388-editor-folding-sparse-structural-parity.md),
+  «Точка возобновления» там же). Ревью round 1–4 закрыто правками: последний круг
+  добавил hidden-edit/MC guards, EOF/CRLF move, async-link identity и полный S-046
+  store policy (debounce/onStop/GC/atomic). Зелёное: app JVM **1570/1570**,
+  folding+sparse device **22/22**, Maestro regression **8/8**, `check.sh` SUCCESS.
+  Первый connected **760/760**; контрольный на `a03cac06` и последний
+  R-REVIEW-IND round 5 запущены. Проверить `build/T-388-connected-760-final.log`
+  и `docs/reviews/T-388-review-round5.md`; при отсутствии артефакта — перезапустить.
+  Дальше при PASS merge в `main` (ADR-0028) → финальный debug-деплой.
    Dogfood 2 fix принят: `TAB` локально циклит тело в sparse/после isearch;
    app JVM 1529/1529, sparse + folding device 20/20. APK собран на чистом
    `22b345d8` ([реестр](history/deployments.md)); **все пункты Dogfood (1–6)
@@ -98,7 +97,7 @@
 ## Следующие шаги
 
 1. **T-388 (ветка `task/T-388`):** продолжать с «Точки возобновления»
-   task-файла — ревью R-REVIEW-IND round 4, merge, финальный деплой. Уроки круга 4 —
+   task-файла — ревью R-REVIEW-IND round 5, merge, финальный деплой. Уроки круга 11 —
    [lessons.md](lessons.md), раздел T-388 (обязателен к прочтению перед
    правкой keymap/поля). Затем T-389 (полный гейт M87 + dogfood); T-394 — по
    команде (блокирует гейт T-389). Push — по команде.
@@ -109,7 +108,7 @@
 ## Машинные заметки
 
 - `. scripts/env.sh`; полный connected — `scripts/connected-shard.sh`
-  (`EXPECTED_TOTAL` = 759; при добавлении instrumented-тестов обновить — он
+  (`EXPECTED_TOTAL` = 760; при добавлении instrumented-тестов обновить — он
   же ловит утерянные тесты); Maestro — `.maestro/run.sh --only <список>
   --device <id> --no-build --keep-emulator` (в `--only` обязателен `00`;
   `65` на первом прогоне списка падает на шаге 13 — R-RERUN в паре с `00`).
