@@ -1,4 +1,4 @@
-# HANDOFF — точка возобновления (2026-12-15, T-388 СТОП после ревью 5)
+# HANDOFF — точка возобновления (2026-12-16, T-398 старт + R-ESC)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md) и
 > [BACKLOG.md](BACKLOG.md). Здесь только точка возобновления (R-HANDOFF);
@@ -14,12 +14,17 @@
   visible/source lines в windowed scroll. Код после FAIL не менялся. Доказанное зелёное:
   app JVM **1570/1570**, folding+sparse device **22/22**, Maestro regression **8/8**,
   `check.sh` SUCCESS; connected — 760 полнота, одиночный Agenda DEADLINE FAIL →
-  targeted PASS (testing-flaky п.54). **Шестой круг, merge и финальный деплой
-  запрещены до решения владельца:** принять остаток / R-ESC / разбить задачу.
+  targeted PASS (testing-flaky п.54). Шестой круг T-388 не запускать.
+  **Владелец выбрал новую задачу + R-ESC:** T-388 blocked до PASS T-398.
    Dogfood 2 fix принят: `TAB` локально циклит тело в sparse/после isearch;
    app JVM 1529/1529, sparse + folding device 20/20. APK собран на чистом
    `22b345d8` ([реестр](history/deployments.md)); **все пункты Dogfood (1–6)
    подтверждены владельцем**. Финальный гейт T-388 ещё впереди.
+- **T-398 in-progress — ветка `task/T-398` от `c8fa0f33`, main не тронут:**
+  [контракт](tasks/T-398-hidden-yank-mc-windowed-scroll.md) создан по решению
+  владельца, код ещё не менялся. Объём — C-1 hidden ordinary yank/replace,
+  C-2 MC motion + NEW coordinates, C-3 windowed visible↔source scroll. Сначала
+  R-ESC/архитектура и RED-репродьюсеры; новый ревью-лимит — пять кругов T-398.
 - **T-396 закрыта** ([ADR-0028](adr/0028-ci-second-gate-and-task-branches.md)):
   CI — второй гейт (concurrency, cargo-кэш, docs-lint в `check.sh`);
   commit-msg — Conventional Commits + task-guard + fixture-guard (ревью
@@ -95,11 +100,10 @@
 
 ## Следующие шаги
 
-1. **T-388 — ждать решения владельца после пятого FAIL:** принять остаток,
-   эскалировать по R-ESC или разбить задачу. Без решения не править код, не
-   запускать шестой круг, не сливать и не деплоить. Уроки —
-   [lessons.md](lessons.md), раздел T-388. Затем T-389 (полный гейт M87 +
-   dogfood); T-394 — по команде (блокирует гейт T-389). Push — по команде.
+1. **T-398 (ветка `task/T-398`):** R-ESC/архитектура → RED-репродьюсеры →
+   исправление C-1…C-3 → полные проверки → независимый PASS. Затем закрыть и
+   слить T-388+T-398 одним пакетом, финальный debug-деплой. Шестой круг T-388
+   не запускать. Далее T-389; T-394 — по команде. Push — по команде.
 2. Если владелец захочет остатки поля окна — завести задачу (кандидаты в
    «Статусе»); для кадра 132 мс — сначала журнал с `perf.editor.frames` и
    `perf.editor.window` серии быстрых `C-v`.
