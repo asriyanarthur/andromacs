@@ -1,4 +1,4 @@
-# HANDOFF — точка возобновления (2026-12-15, T-388 круг 6)
+# HANDOFF — точка возобновления (2026-12-15, T-388 круг 7)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md) и
 > [BACKLOG.md](BACKLOG.md). Здесь только точка возобновления (R-HANDOFF);
@@ -7,20 +7,18 @@
 
 ## Статус
 
-- **T-388 in-progress — ветка `task/T-388`, круги 1–6 закоммичены, NOT
+- **T-388 in-progress — ветка `task/T-388`, круги 1–7 закоммичены, NOT
   pushed, `main` не тронут** ([T-388](tasks/T-388-editor-folding-sparse-structural-parity.md),
-  «Точка возобновления» там же). Сделано: ядро folding, decoration, sparse,
-  targeted reveal, Tab на устройстве (голая клавиша не доходила до keymap —
-  исправлено), якоря по edit deltas, `C-x n s/w`, `org-open-at-point`,
-  `org-cut/copy/move-subtree`, `org-set-property` как правка буфера, маппинг
-  экрана через проекцию; `org-query` идёт через `outline/query` в ту же sparse-
-  проекцию (clean identity + stale guard, источник/empty/truncated видны);
-  occur раскрывает скрытую цель. Зелёное: app JVM **1537/1537**, все именованные
-  instrumented guards **92/92** (`build/T-388-c6-guards-instr.log`). Дальше:
-  **(1)** Maestro folding/sparse/свойств/поддерева с R-TRACE + visual light/dark;
-  **(2)** `check.sh` → R-PRE-REV → R-REVIEW-IND → merge в `main` (ADR-0028) →
-  debug-деплой. Осознанные остатки круга 4 — в «Точке возобновления» task-файла.
-   Dogfood 2 fix готов: `TAB` локально циклит тело в sparse/после isearch;
+  «Точка возобновления» там же). Folding/sparse/reveal/Tab, anchors, `C-x n s/w`,
+  ссылки, структурные команды и `org-query` (`outline/query` → та же sparse-
+  проекция с clean identity + stale guard) реализованы; occur раскрывает скрытую
+  цель. Maestro **112/113 PASS** с R-TRACE, visual light/dark —
+  `build/t388-c7-org-query-{light,dark}.png`. Clipboard-фикс cut/copy найден
+  flow и закрыт RED → GREEN. Зелёное: app JVM **1537/1537**, instrumented guards
+  **92/92** + structural **11/11**. Дальше: `check.sh` → R-PRE-REV →
+  R-REVIEW-IND → merge в `main` (ADR-0028) → финальный debug-деплой.
+  Осознанные остатки круга 4 — в «Точке возобновления» task-файла.
+   Dogfood 2 fix принят: `TAB` локально циклит тело в sparse/после isearch;
    app JVM 1529/1529, sparse + folding device 20/20. APK собран на чистом
    `22b345d8` ([реестр](history/deployments.md)); **все пункты Dogfood (1–6)
    подтверждены владельцем**. Финальный гейт T-388 ещё впереди.
@@ -100,7 +98,7 @@
 ## Следующие шаги
 
 1. **T-388 (ветка `task/T-388`):** продолжать с «Точки возобновления»
-   task-файла — Maestro + visual → `check.sh`, ревью R-REVIEW-IND, merge, деплой. Уроки круга 4 —
+   task-файла — `check.sh`, ревью R-REVIEW-IND, merge, финальный деплой. Уроки круга 4 —
    [lessons.md](lessons.md), раздел T-388 (обязателен к прочтению перед
    правкой keymap/поля). Затем T-389 (полный гейт M87 + dogfood); T-394 — по
    команде (блокирует гейт T-389). Push — по команде.
