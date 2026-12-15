@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -13,6 +14,10 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.example.andromacs.R
+import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.ui.theme.AndromacsTheme
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -209,6 +214,42 @@ class EditorStructuralEditTest : EditorRouteImeTestBase() {
         )
         assertFlags(dirtyFlags)
         composeRule.onNodeWithTag("editor-undo").performClick()
+        waitText(text)
+    }
+
+    @Test
+    fun staleCopyResultDoesNotReplaceTheSystemClipboard() {
+        val gate = CompletableDeferred<Unit>()
+        val binding = OrgStructuralBinding(
+            cut = { OrgSubtreeResult.NO_HEADLINE },
+            copy = {
+                gate.await()
+                OrgSubtreeResult.STALE_PARSE
+            },
+            move = { _, _ -> OrgSubtreeResult.NO_SIBLING },
+            setProperty = { _, _, _ -> MxSetPropertyResult.NO_HEADLINE },
+            killRingHead = { "NEW KILL" },
+        )
+        setClipboard("STALE")
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(EditorBuffer.fromText(text)),
+                    orgStructural = binding,
+                )
+            }
+        }
+
+        runMx("org-copy-subtree")
+        gate.complete(Unit)
+
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("editor-mx-message").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("editor-mx-message")
+            .assertTextEquals(context.getString(R.string.editor_org_stale_parse))
+        assertEquals("STALE", clipboardText())
         waitText(text)
     }
 

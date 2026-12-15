@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -113,6 +114,12 @@ class EditorViewModelStructuralTest {
 
         override fun dispatch(context: CoroutineContext, block: Runnable) {
             queue += block
+        }
+
+        val pending: Int get() = queue.size
+
+        fun releaseOne() {
+            if (queue.isNotEmpty()) queue.removeFirst().run()
         }
 
         fun release() {
@@ -235,6 +242,40 @@ class EditorViewModelStructuralTest {
         assertEquals(text, viewModel.text())
     }
 
+    @Test
+    fun cutOfAMatchedParentDropsItsOldSparseIndices() = runTest {
+        val (viewModel, _, _) = loaded()
+        viewModel.orgMatchSparseTree("Beta")
+        advanceUntilIdle()
+
+        assertEquals(OrgSubtreeResult.OK, viewModel.orgCutSubtree(lines[0]))
+        advanceUntilIdle()
+
+        assertEquals(gammaBlock + epsilonBlock, viewModel.text())
+        // Alpha/Beta were removed; only the navigation target Gamma is visible.
+        assertEquals(listOf(SourceRange(0, 8)), viewModel.projectionVisibleRanges())
+        assertTrue(viewModel.undo())
+        assertEquals(text, viewModel.text())
+    }
+
+    @Test
+    fun cutDropsAPreviousTargetedRevealOfTheRemovedSubtree() = runTest {
+        val (viewModel, _, _) = loaded()
+        viewModel.orgMatchSparseTree("Beta")
+        advanceUntilIdle()
+        viewModel.jumpToLine(5) // Gamma + body gamma become revealed
+        advanceUntilIdle()
+
+        assertEquals(OrgSubtreeResult.OK, viewModel.orgCutSubtree(lines[4]))
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(SourceRange(0, 8), SourceRange(19, 27), SourceRange(37, 47)),
+            viewModel.projectionVisibleRanges(),
+        )
+        assertEquals(alphaBlock + epsilonBlock, viewModel.text())
+    }
+
     // --- copy ----------------------------------------------------------------
 
     @Test
@@ -349,6 +390,24 @@ class EditorViewModelStructuralTest {
     }
 
     @Test
+    fun moveOfAMatchedParentMovesSparseLinesWithTheirContent() = runTest {
+        val (viewModel, _, _) = loaded()
+        viewModel.orgMatchSparseTree("Beta")
+        advanceUntilIdle()
+
+        assertEquals(OrgSubtreeResult.OK, viewModel.orgMoveSubtree(lines[0], up = false))
+        advanceUntilIdle()
+
+        assertEquals(gammaBlock + alphaBlock + epsilonBlock, viewModel.text())
+        val alphaStart = gammaBlock.length
+        val betaStart = alphaStart + lines[2]
+        assertEquals(
+            listOf(SourceRange(alphaStart, alphaStart + 8), SourceRange(betaStart, betaStart + 8)),
+            viewModel.projectionVisibleRanges(),
+        )
+    }
+
+    @Test
     fun moveWithoutASiblingChangesNothing() = runTest {
         val (viewModel, _, _) = loaded()
 
@@ -404,6 +463,104 @@ class EditorViewModelStructuralTest {
         assertEquals(text.replaceRange(lines[9], lines[9], "?!"), viewModel.text())
     }
 
+    @Test
+    fun cycleGlobalAndHideAllDiscardAHeldParseWhenTheBufferMoves() = runTest {
+        for (operation in listOf("cycle", "global", "hide")) {
+            val io = HeldDispatcher()
+            val (viewModel, _, _) = loaded(ioDispatcher = io)
+            assertTrue(viewModel.mxInsertText(lines[9], "!")) // B
+            when (operation) {
+                "cycle" -> viewModel.orgCycle(lines[0])
+                "global" -> viewModel.orgGlobalCycle()
+                else -> viewModel.orgHideSubAll()
+            }
+            runCurrent()
+            assertTrue(viewModel.mxInsertText(lines[9], "?")) // C
+            val selection = viewModel.selectionRequest.value
+            val version = viewModel.foldingVersion.value
+            io.release()
+            runCurrent()
+
+            assertEquals(operation, selection, viewModel.selectionRequest.value)
+            assertEquals(operation, version, viewModel.foldingVersion.value)
+            assertEquals(operation, text.replaceRange(lines[9], lines[9], "?!"), viewModel.text())
+        }
+    }
+
+    @Test
+    fun debouncedAnchorRefreshDoesNotApplyAHeldOlderParse() = runTest {
+        val io = HeldDispatcher()
+        val (viewModel, _, _) = loaded(ioDispatcher = io)
+        viewModel.orgCycle(lines[0])
+        runCurrent()
+        io.release()
+        advanceUntilIdle()
+        assertTrue(viewModel.foldedHeadlineLineEnds().isNotEmpty())
+
+        assertTrue(viewModel.mxInsertText(lines[9], "!")) // B; refresh is due
+        advanceTimeBy(300)
+        runCurrent() // parse B is held
+        assertTrue(viewModel.mxInsertText(lines[9], "?")) // C cancels/replaces it
+        val selection = viewModel.selectionRequest.value
+        val version = viewModel.foldingVersion.value
+        io.release()
+        runCurrent()
+
+        assertEquals(selection, viewModel.selectionRequest.value)
+        assertEquals(version, viewModel.foldingVersion.value)
+    }
+
+    @Test
+    fun initialFoldingDoesNotApplyAHeldParseAfterTheBufferMoves() = runTest {
+        val io = HeldDispatcher()
+        val startup = "#+STARTUP: overview\n" + text
+        val viewModel = EditorViewModel(
+            relativePath = "structural.org",
+            repository = FakeRepository(startup),
+            saveRepository = FakeSaveRepository(),
+            ioDispatcher = io,
+        )
+        viewModel.load()
+        runCurrent()
+        // Stop immediately after Loaded, with the initial Org parse still held.
+        var steps = 0
+        while (steps++ < 10) {
+            if (viewModel.state.value is EditorState.Loaded && io.pending > 0) break
+            io.releaseOne()
+            runCurrent()
+        }
+        assertTrue(viewModel.state.value is EditorState.Loaded)
+        assertTrue(io.pending > 0)
+        assertTrue(viewModel.mxInsertText(0, "new\n"))
+        val version = viewModel.foldingVersion.value
+
+        io.release()
+        runCurrent()
+
+        assertEquals(version, viewModel.foldingVersion.value)
+        assertEquals("new\n" + startup, viewModel.text())
+    }
+
+    @Test
+    fun localLinkResolutionFromAnOlderBufferIsRejected() = runTest {
+        val io = HeldDispatcher()
+        val source = "* Alpha\nbody\n[[*Alpha]]\n"
+        val (viewModel, _, _) = loaded(source, ioDispatcher = io)
+        assertTrue(viewModel.mxInsertText(source.length, "!")) // B
+        var result: OrgOpenTarget? = null
+        val command = launch {
+            result = viewModel.resolveOpenAtPoint(source.indexOf("[[") + 2)
+        }
+        runCurrent()
+        assertTrue(viewModel.mxInsertText(source.length, "?")) // C
+        io.release()
+        advanceUntilIdle()
+        command.join()
+
+        assertEquals(OrgOpenTarget.HeadingNotFound, result)
+        assertTrue(viewModel.isDirty)
+    }
+
     // --- properties ----------------------------------------------------------
 
     @Test
@@ -442,6 +599,42 @@ class EditorViewModelStructuralTest {
 
         advanceUntilIdle()
         assertEquals(before, visibleText())
+    }
+
+    @Test
+    fun propertyAboveAFoldedChildMovesTheFoldWithItsOldAnchor() = runTest {
+        val (viewModel, _, _) = loaded()
+        viewModel.orgCycle(lines[2]) // Beta folded; Alpha stays expanded
+        advanceUntilIdle()
+        assertEquals(listOf(SourceRange(0, 27), SourceRange(37, 99)), viewModel.projectionVisibleRanges())
+
+        assertEquals(MxSetPropertyResult.OK, viewModel.mxSetProperty(lines[0], "Effort", "2:00"))
+        runCurrent()
+
+        val drawer = ":PROPERTIES:\n:Effort: 2:00\n:END:\n"
+        val expected = listOf(
+            SourceRange(0, lines[3] + drawer.length),
+            SourceRange(lines[4] + drawer.length, text.length + drawer.length),
+        )
+        assertEquals(expected, viewModel.projectionVisibleRanges())
+        advanceUntilIdle()
+        assertEquals(expected, viewModel.projectionVisibleRanges())
+    }
+
+    @Test
+    fun propertyAboveASparseMatchShiftsTheOldLineIdentity() = runTest {
+        val (viewModel, _, _) = loaded()
+        viewModel.orgMatchSparseTree("Beta")
+        advanceUntilIdle()
+
+        assertEquals(MxSetPropertyResult.OK, viewModel.mxSetProperty(lines[0], "Effort", "2:00"))
+        runCurrent()
+
+        val drawerLength = ":PROPERTIES:\n:Effort: 2:00\n:END:\n".length
+        val expected = listOf(SourceRange(0, 8), SourceRange(lines[2] + drawerLength, lines[3] + drawerLength))
+        assertEquals(expected, viewModel.projectionVisibleRanges())
+        advanceUntilIdle()
+        assertEquals(expected, viewModel.projectionVisibleRanges())
     }
 
     @Test

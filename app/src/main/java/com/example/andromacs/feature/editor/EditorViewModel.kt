@@ -1186,8 +1186,9 @@ class EditorViewModel(
             next,
             editedLine = headlineLine,
             editedEndLineExclusive = target.headline.endLine,
-            revealSparseTouched = false,
+            updateSparseLineEdit = false,
         )
+        sparse.onSubtreeCut(headlineLine, target.headline.endLine)
         val anchor = minOf(headlineLine, maxOf(0, next.lineCount - 1))
         if (refreshStructuralProjection(next)) {
             applyJump(next, HeadingAtCursor.find(next, anchor) ?: anchor)
@@ -1238,8 +1239,9 @@ class EditorViewModel(
             next,
             editedLine = minOf(headline.startLine, sibling.startLine),
             editedEndLineExclusive = maxOf(headline.endLine, sibling.endLine),
-            revealSparseTouched = false,
+            updateSparseLineEdit = false,
         )
+        sparse.onSubtreeMove(headline, sibling)
         if (refreshStructuralProjection(next)) {
             applyJump(next, EditorOrgSubtree.movedLine(headline, sibling))
         }
@@ -1260,7 +1262,9 @@ class EditorViewModel(
         val line = mxHeadingLine(absoluteCursorOffset) ?: return MxSetPropertyResult.NO_HEADLINE
         return when (val result = PropertiesEditor.setProperty(buffer, mxPropertiesTarget(buffer, line), key, value)) {
             is PropertiesEditResult.Success -> {
-                if (result.buffer !== buffer) applyMxEdit(result.buffer, editedLine = line)
+                if (result.buffer !== buffer) {
+                    applyMxEdit(result.buffer, editedLine = line, revealSparseTouched = false)
+                }
                 AppLog.event("ui.editor.mx_set_property")
                 MxSetPropertyResult.OK
             }
@@ -2207,7 +2211,7 @@ class EditorViewModel(
             PlanningEdit.remove(loaded.buffer, headlineLine, type)
         }
         val next = (result as? PlanningEditResult.Success)?.buffer ?: return false
-        applyMxEdit(next, editedLine = headlineLine)
+        applyMxEdit(next, editedLine = headlineLine, revealSparseTouched = false)
         return true
     }
 
@@ -2247,7 +2251,7 @@ class EditorViewModel(
         // the same defensive fallback as mxCycleTodo (T-235).
         val next = (result as? PropertiesEditResult.Success)?.buffer
             ?: return MxCreateIdResult.NO_HEADLINE
-        applyMxEdit(next, editedLine = line)
+        applyMxEdit(next, editedLine = line, revealSparseTouched = false)
         AppLog.event("ui.id.create", attributes = mapOf("outcome" to "created"))
         return MxCreateIdResult.CREATED
     }
@@ -2496,7 +2500,7 @@ class EditorViewModel(
             )
         ) {
             is ClockResult.Success -> {
-                applyMxEdit(result.buffer, editedLine = line)
+                applyMxEdit(result.buffer, editedLine = line, revealSparseTouched = false)
                 MxClockResult.OK
             }
 
@@ -2516,7 +2520,7 @@ class EditorViewModel(
         val loaded = _state.value as? EditorState.Loaded ?: return MxClockResult.NO_ACTIVE
         return when (val result = ClockEngine.clockOut(loaded.buffer, LocalDateTime.now())) {
             is ClockResult.Success -> {
-                applyMxEdit(result.buffer, editedLine = 0)
+                applyMxEdit(result.buffer, editedLine = 0, revealSparseTouched = false)
                 MxClockResult.OK
             }
 
@@ -2862,8 +2866,10 @@ class EditorViewModel(
         foldingTouch: Pair<Int, Int>? = null,
         /** T-388: the edit inserts whole lines before the first byte of its line. */
         insertedAtLineStart: Boolean = false,
-        /** Cut/move: touched NEW indices are survivors, not lines typed by the user. */
+        /** Whether NEW lines inserted by the command become visible in sparse. */
         revealSparseTouched: Boolean = true,
+        /** Cut/move replace this generic edit by exact content-aware subtree remapping. */
+        updateSparseLineEdit: Boolean = true,
     ) {
         val loaded = _state.value as? EditorState.Loaded ?: return
         if (next === loaded.buffer) return
@@ -2879,31 +2885,48 @@ class EditorViewModel(
         publishEdited(updated)
         // T-388 (S-066 FR-15): anchors follow the edit immediately (typing
         // never waits for the parser), the debounced parse then validates.
-        val touched = when {
+        val touched: MxLineTouch? = when {
             // A package of edits (occur-edit): only the parse can place the lines.
             editSpans.size > 1 -> null
-            foldingTouch != null -> foldingTouch
-            editedEndLineExclusive > 0 -> editedLine to editedEndLineExclusive
-            // A single exact span needs no document scan.
-            editSpans.size == 1 -> editSpans.single().let { span ->
-                lineTouchForOffsets(updated, span.from, span.from + span.replacementLength)
-            }
+            // A single exact span needs no document scan, including keystrokes.
+            editSpans.size == 1 -> lineTouchForSpan(oldBuffer, updated, editSpans.single())
+            // Projection typing publishes its own span; do not add a document
+            // scan to the keystroke path. Its existing legacy span is retained.
+            foldingTouch != null -> MxLineTouch(foldingTouch, foldingTouch)
+            editedEndLineExclusive > 0 -> MxLineTouch(
+                editedLine to editedEndLineExclusive,
+                lineTouchFromTextDiff(oldBuffer, updated).previous,
+            )
             // The line count stayed: an in-line edit of the target line.
-            updated.lineCount == oldLineCount -> editedLine to (editedLine + 1)
+            updated.lineCount == oldLineCount -> {
+                val span = editedLine to (editedLine + 1)
+                MxLineTouch(span, span)
+            }
             // Property/planning/ID/clock edits know the target, but not the
-            // exact inserted span. Recover it instead of leaving stale anchors.
+            // exact inserted span. Recover OLD and NEW instead of comparing
+            // old anchors with a widened NEW range.
             else -> lineTouchFromTextDiff(oldBuffer, updated)
         }
         if (touched != null) {
-            folding.onLineEdit(oldLineCount, updated.lineCount, touched.first, touched.second, insertedAtLineStart)
-            sparse.onLineEdit(
+            folding.onLineEdit(
                 oldLineCount,
                 updated.lineCount,
-                touched.first,
-                touched.second,
+                touched.current.first,
+                touched.current.second,
                 insertedAtLineStart,
-                revealTouched = revealSparseTouched,
+                oldEditedEndLineExclusive = touched.previous.second,
             )
+            if (updateSparseLineEdit) {
+                sparse.onLineEdit(
+                    oldLineCount,
+                    updated.lineCount,
+                    touched.current.first,
+                    touched.current.second,
+                    insertedAtLineStart,
+                    oldEditedEndLineExclusive = touched.previous.second,
+                    revealTouched = revealSparseTouched,
+                )
+            }
         }
         scheduleOrgAnchorRefresh(updated)
 
@@ -2954,12 +2977,17 @@ class EditorViewModel(
         return first to maxOf(first + 1, after)
     }
 
+    /** The same edit in OLD anchors/lines and in the NEW buffer coordinates. */
+    private data class MxLineTouch(val current: Pair<Int, Int>, val previous: Pair<Int, Int>)
+
     /**
      * Recovers the exact contiguous edit of property/planning/ID/clock commands
      * when they do not publish an MxEditSpan. The target headline is NOT the
      * first touched line: a drawer inserted after it must leave its fold intact.
+     * An insertion has an EMPTY old span; using the widened NEW span against old
+     * anchors would incorrectly reveal a child that only shifted downwards.
      */
-    private fun lineTouchFromTextDiff(old: EditorBuffer, new: EditorBuffer): Pair<Int, Int> {
+    private fun lineTouchFromTextDiff(old: EditorBuffer, new: EditorBuffer): MxLineTouch {
         val oldText = old.editableTextView()
         val newText = new.editableTextView()
         var prefix = 0
@@ -2973,7 +3001,27 @@ class EditorViewModel(
         ) {
             suffix++
         }
-        return lineTouchForOffsets(new, prefix, newText.length - suffix)
+        val oldEnd = oldText.length - suffix
+        val previous = if (oldEnd == prefix) {
+            val line = old.lineOfOffset(prefix)
+            line to line
+        } else {
+            lineTouchForOffsets(old, prefix, oldEnd)
+        }
+        return MxLineTouch(lineTouchForOffsets(new, prefix, newText.length - suffix), previous)
+    }
+
+    private fun lineTouchForSpan(old: EditorBuffer, new: EditorBuffer, span: MxEditSpan): MxLineTouch {
+        val previous = if (span.from == span.to) {
+            val line = old.lineOfOffset(span.from)
+            line to line
+        } else {
+            lineTouchForOffsets(old, span.from, span.to)
+        }
+        return MxLineTouch(
+            lineTouchForOffsets(new, span.from, span.from + span.replacementLength),
+            previous,
+        )
     }
 
     /**

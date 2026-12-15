@@ -131,13 +131,17 @@ internal object EditorFolding {
         editedLine: Int,
         editedEndLineExclusive: Int,
         insertedAtLineStart: Boolean = false,
+        /** Exclusive end in OLD coordinates; null only for legacy direct calls. */
+        oldEditedEndLineExclusive: Int? = null,
     ): Shifted {
         if ((anchors.isEmpty() && collapsed.isEmpty()) || editedEndLineExclusive <= 0) {
             return Shifted(anchors, collapsed, titles)
         }
         val delta = newLineCount - oldLineCount
-        val touched = editedLine until editedEndLineExclusive
-        val inLine = delta == 0 && touched.count() == 1
+        val oldEnd = oldEditedEndLineExclusive ?: editedEndLineExclusive
+        val touched = editedLine until oldEnd
+        val currentTouched = editedLine until editedEndLineExclusive
+        val inLine = delta == 0 && (editedEndLineExclusive - editedLine) == 1
 
         /**
          * A headline start line under the edit; `null` — revealed. An
@@ -145,7 +149,7 @@ internal object EditorFolding {
          * the headline down intact: it shifts like a line below the edit.
          */
         fun startLine(line: Int): Int? = when {
-            line >= editedEndLineExclusive || (insertedAtLineStart && line == editedLine) ->
+            line >= oldEnd || (insertedAtLineStart && line == editedLine) ->
                 (line + delta).takeIf { it in 0 until maxOf(1, newLineCount) }
 
             line in touched -> if (inLine) line else null
@@ -154,7 +158,7 @@ internal object EditorFolding {
 
         /** An exclusive subtree end under the edit; `null` — the edit crossed it. */
         fun endLine(line: Int): Int? = when {
-            line >= editedEndLineExclusive || (insertedAtLineStart && line > editedLine) ->
+            line >= oldEnd || (insertedAtLineStart && line > editedLine) ->
                 (line + delta).takeIf { it in 1..newLineCount }
 
             line <= editedLine -> line
@@ -177,7 +181,7 @@ internal object EditorFolding {
             // The recorded title is the reference of the parse's check. An
             // in-line edit may have rewritten it: forget it, the parse that
             // keeps the fold records the verified title again.
-            val titleKept = !(inLine && key.startLine in touched)
+            val titleKept = !(inLine && key.startLine in currentTouched)
             if (titleKept) titles[key]?.let { title -> nextTitles[shifted] = title }
         }
         return Shifted(nextAnchors, nextCollapsed, nextTitles)
@@ -451,21 +455,62 @@ internal class EditorSparseController {
         editedLine: Int,
         editedEndLineExclusive: Int,
         insertedAtLineStart: Boolean = false,
+        oldEditedEndLineExclusive: Int? = null,
         revealTouched: Boolean = true,
     ) {
         if (!isActive || editedEndLineExclusive <= 0) return
         val delta = newLineCount - oldLineCount
-        // Lines inserted before the start of a line move that line too.
-        val firstMoved = if (insertedAtLineStart) editedLine else editedEndLineExclusive
+        // Shift OLD line identities by the OLD exclusive end. In particular an
+        // insertion has an empty old span: an old match below it is not touched
+        // merely because it falls inside the widened NEW range.
+        val oldEnd = oldEditedEndLineExclusive ?: editedEndLineExclusive
+        val firstMoved = if (insertedAtLineStart) editedLine else oldEnd
         fun shift(lines: Set<Int>): Set<Int> =
             lines.mapTo(mutableSetOf()) { if (it >= firstMoved) it + delta else it }
         retainedLines = shift(retainedLines)
         revealedLines = shift(revealedLines)
         val touched = editedLine until minOf(editedEndLineExclusive.coerceAtLeast(editedLine), newLineCount)
-        // Typing must keep the line under the caret visible. A destructive
-        // structural edit is different: those indices now name SURVIVORS, so
-        // cut/move shifts the old lines but leaves reveal to its target jump.
+        // Typing keeps the line under the caret visible. A command inserting a
+        // hidden drawer above a match does not type on those NEW lines, so it
+        // shifts old identities without revealing the inserted range. Cut/move
+        // skip this generic edit entirely and remap exact subtree identities.
         if (revealTouched) retainedLines = retainedLines + touched.filter { it >= 0 }
+    }
+
+    /** Drops lines removed by a subtree cut and shifts only lines below it. */
+    fun onSubtreeCut(startLine: Int, endLineExclusive: Int) {
+        if (!isActive || endLineExclusive <= startLine) return
+        val removed = endLineExclusive - startLine
+        fun remap(lines: Set<Int>): Set<Int> = lines.mapNotNullTo(mutableSetOf()) { line ->
+            when {
+                line in startLine until endLineExclusive -> null
+                line >= endLineExclusive -> line - removed
+                else -> line
+            }
+        }
+        retainedLines = remap(retainedLines)
+        revealedLines = remap(revealedLines)
+    }
+
+    /** Moves every retained/revealed line WITH its subtree in an adjacent sibling swap. */
+    fun onSubtreeMove(moved: Headline, sibling: Headline) {
+        if (!isActive) return
+        val down = moved.startLine < sibling.startLine
+        val movedSize = moved.endLine - moved.startLine
+        val siblingSize = sibling.endLine - sibling.startLine
+        val movedNewStart = if (down) moved.startLine + siblingSize else sibling.startLine
+        val siblingNewStart = if (down) moved.startLine else sibling.startLine + movedSize
+        fun remap(lines: Set<Int>): Set<Int> = lines.mapTo(mutableSetOf()) { line ->
+            when {
+                line in moved.startLine until moved.endLine ->
+                    movedNewStart + (line - moved.startLine)
+                line in sibling.startLine until sibling.endLine ->
+                    siblingNewStart + (line - sibling.startLine)
+                else -> line
+            }
+        }
+        retainedLines = remap(retainedLines)
+        revealedLines = remap(revealedLines)
     }
 
     /**
@@ -661,6 +706,7 @@ internal class EditorFoldingController {
         editedLine: Int,
         editedEndLineExclusive: Int,
         insertedAtLineStart: Boolean = false,
+        oldEditedEndLineExclusive: Int? = null,
     ) {
         val shifted = EditorFolding.applyEdit(
             anchors = anchors,
@@ -671,6 +717,7 @@ internal class EditorFoldingController {
             editedLine = editedLine,
             editedEndLineExclusive = editedEndLineExclusive,
             insertedAtLineStart = insertedAtLineStart,
+            oldEditedEndLineExclusive = oldEditedEndLineExclusive,
         )
         anchors = shifted.anchors
         state = FoldingState(collapsed = shifted.collapsed)

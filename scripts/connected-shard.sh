@@ -240,8 +240,9 @@ log "Итог: $TOTAL тестов суммарно, фаз с падениям�
 # T-393 круг ревью 1 (M-1): +2 EditorTypingPerfProbeTest (C-y на home-подобном
 # и мелком файле) = 710.
 # T-388 (2026-12-15): folding/sparse/structural/org-query/occur guards; полный
-# двухшардовый прогон дал 757 (361+20 и 355+21), без пропавших/дублированных.
-EXPECTED_TOTAL="${EXPECTED_TOTAL:-757}"
+# двухшардовый прогон дал 757 (361+20 и 355+21), без пропавших/дублированных;
+# ревью round 2 добавил +1 stale clipboard instrumented = 758.
+EXPECTED_TOTAL="${EXPECTED_TOTAL:-758}"
 if [[ "$TOTAL" -ne "$EXPECTED_TOTAL" ]]; then
   fail "Полнота сьюта: $TOTAL ≠ ожидаемых $EXPECTED_TOTAL (потери или дубли шардов)"
   exit 1
