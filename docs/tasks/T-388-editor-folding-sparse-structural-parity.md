@@ -128,11 +128,12 @@ JVM `:app:testDebugUnitTest` зелёный, instrumented 107/107 на `emulator
 fan-out) не сдвигают якоря до debounce-парса; Enter внутри строки свёрнутого
 заголовка раскрывает узел (консервативно, FR-15).
 
-Промежуточный dogfood-APK после фикса пункта 1 собран на чистом `98003f5c`
-(2026-12-15): `:app:assembleDebug` SUCCESS, копия в `~/all/small-proj/`, sha256
-совпадает; факт и ограничения — в [реестре](../history/deployments.md). Полный
-app JVM 1527/1527, real-field folding 9/9; ждём повторную проверку владельца.
-Этот деплой не закрывает AC-7 и не заменяет оставшиеся гейты.
+Промежуточный dogfood-APK после фиксов fold тела leaf/EOF и scroll-decoration
+собран на чистом `f0408bc3` (2026-12-15): `:app:assembleDebug` SUCCESS, копия в
+`~/all/small-proj/`, sha256 совпадает; факт и ограничения — в
+[реестре](../history/deployments.md). Полный app JVM 1527/1527, real-field
+folding 11/11; ждём повторную проверку владельца. Этот деплой не закрывает
+AC-7 и не заменяет оставшиеся гейты.
 
 Старт после T-387 done. Полный гейт и владельческий AC-7 — только T-389.
 

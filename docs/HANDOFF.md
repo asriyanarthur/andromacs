@@ -23,10 +23,11 @@
   merge в `main` (ADR-0028) → debug-деплой. Осознанные остатки круга 4 — в
   «Точке возобновления» task-файла. Сессия OpenCode продолжила после Codex
   (незакоммичённый diff Codex вошёл в круг 4).
-   Dogfood пункта 1 исправлен: fold тела leaf-задачи, включая EOF, с видимым
-   заголовком; app JVM 1527/1527, real-field folding 9/9. Промежуточный APK
-   собран на чистом `98003f5c` (2026-12-15, [реестр](history/deployments.md));
-   ждёт повторной проверки владельца, финальный гейт T-388 ещё впереди.
+   Dogfood исправлен: fold тела leaf-задачи, включая EOF, и «…» движется со
+   своим заголовком при scroll, без старых точек на экране; app JVM 1527/1527,
+   real-field folding 11/11. Промежуточный APK собран на чистом `f0408bc3`
+   (2026-12-15, [реестр](history/deployments.md)); ждёт повторной проверки
+   владельца, финальный гейт T-388 ещё впереди.
 - **T-396 закрыта** ([ADR-0028](adr/0028-ci-second-gate-and-task-branches.md)):
   CI — второй гейт (concurrency, cargo-кэш, docs-lint в `check.sh`);
   commit-msg — Conventional Commits + task-guard + fixture-guard (ревью
