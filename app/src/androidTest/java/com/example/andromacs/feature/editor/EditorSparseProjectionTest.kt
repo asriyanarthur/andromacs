@@ -101,6 +101,26 @@ class EditorSparseProjectionTest : EditorRouteImeTestBase() {
     }
 
     @Test
+    fun tabOnSparseMatch_revealsAndFoldsItsBodyWithoutClearingSparse() {
+        setRouteContent(text)
+        caretOnLine(2) // "** Beta" in the expanded source
+        pressKey(AndroidKeyEvent.KEYCODE_TAB) // an existing fold with the «…» decoration
+        runSparseQuery("Beta")
+        waitText(betaSparse)
+        caretOnLine(1) // "** Beta"
+
+        pressKey(AndroidKeyEvent.KEYCODE_TAB)
+        waitText("* Alpha\n** Beta\nbody beta\n")
+        assertFlags(cleanFlags)
+        composeRule.onNodeWithTag("editor-undo").assertIsNotEnabled()
+
+        pressKey(AndroidKeyEvent.KEYCODE_TAB)
+        waitText(betaSparse)
+        assertFlags(cleanFlags)
+        composeRule.onNodeWithTag("editor-undo").assertIsNotEnabled()
+    }
+
+    @Test
     fun noMatchQuery_showsACaretOnlyProjectionAndTheNotice() {
         setRouteContent(text)
 
@@ -145,6 +165,28 @@ class EditorSparseProjectionTest : EditorRouteImeTestBase() {
         // The jump target and its ancestor chain are visible; the second range
         // (Delta, Epsilon) stays hidden — no wholesale widening.
         assertFalse(editorText().contains("Delta"))
+        assertFlags(cleanFlags)
+        composeRule.onNodeWithTag("editor-undo").assertIsNotEnabled()
+    }
+
+    @Test
+    fun orgCycleAfterIsearchHeadlineReveal_cyclesThatEntryWithoutClearingSparse() {
+        setFindRouteContent(text)
+        runSparseQuery("Beta")
+        waitText(betaSparse)
+        runMx("isearch-forward")
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("editor-find-bar").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("editor-find-input").performTextInput("Gamma")
+        val revealedHeadline = "* Alpha\n** Beta\n* Gamma\n"
+        waitText(revealedHeadline)
+
+        runMx("org-cycle")
+        waitText(gammaRevealed)
+
+        runMx("org-cycle")
+        waitText(revealedHeadline)
         assertFlags(cleanFlags)
         composeRule.onNodeWithTag("editor-undo").assertIsNotEnabled()
     }

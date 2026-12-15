@@ -17,6 +17,13 @@
 
 ### T-388 — folding/sparse в проекции editor-only (M87, в работе)
 
+- **Направление `org-cycle` определяет эффективная видимость, не один folding-флаг
+  (dogfood sparse, 2026-12-15):** folding и sparse — независимые маски. Если тело
+  уже скрыто sparse, `cycle()` по одному folding-флагу ошибочно выбирает collapse,
+  и тело не появляется даже при смене decoration. Сначала проверить скрытые строки
+  subtree: reveal локально дополняет sparse, повторный fold убирает только этот
+  reveal. Тестировать и unfolded match, и pre-folded match с «…», и частичный
+  isearch reveal (одна строка многострочного тела).
 - **Decorator не скроллится — скроллится только текст (dogfood, 2026-12-15):**
   координаты `TextLayoutResult` внутри `drawWithContent` остаются документными.
   Block-cursor и MC уже прибавляли `top = -scrollState.value`, а fold «…» нет,

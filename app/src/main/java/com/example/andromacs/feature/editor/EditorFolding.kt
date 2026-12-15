@@ -465,6 +465,31 @@ internal class EditorSparseController {
         return changed
     }
 
+    /**
+     * Whether any body line of the subtree is hidden by the sparse projection.
+     * `org-cycle` uses the actual visibility, not only the ordinary folding
+     * state: a sparse-hidden subtree must EXPAND on the first Tab (Emacs parity).
+     */
+    fun hasHiddenSubtreeLines(startLine: Int, subtreeEndLine: Int): Boolean {
+        if (!isActive) return false
+        val visible = visibleLines()
+        return (startLine + 1 until subtreeEndLine).any { line -> line !in visible }
+    }
+
+    /**
+     * Returns a locally expanded subtree to its sparse visibility on repeat
+     * fold. The headline itself stays revealed; retained matches/ancestors are
+     * independent and remain visible. Other targeted reveals outside the range
+     * are untouched.
+     */
+    fun hideSubtreeLines(startLine: Int, subtreeEndLine: Int): Boolean {
+        if (!isActive) return false
+        val next = revealedLines.filterNot { line -> line > startLine && line < subtreeEndLine }.toSet()
+        if (next == revealedLines) return false
+        revealedLines = next
+        return true
+    }
+
     /** Visible source lines of the sparse projection, in source order. */
     fun visibleLines(): Set<Int> = retainedLines + revealedLines
 

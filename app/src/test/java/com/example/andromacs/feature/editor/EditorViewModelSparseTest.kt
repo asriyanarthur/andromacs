@@ -60,10 +60,10 @@ class EditorViewModelSparseTest {
             SaveOutcome.Saved(SaveSuccess(relativePath, FileFingerprint.of(bytes), 8L, false))
     }
 
-    private fun TestScope.loaded(): EditorViewModel {
+    private fun TestScope.loaded(source: String = text): EditorViewModel {
         val viewModel = EditorViewModel(
             relativePath = "sparse.org",
-            repository = FakeRepository(text),
+            repository = FakeRepository(source),
             saveRepository = FakeSaveRepository(),
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
         )
@@ -106,6 +106,60 @@ class EditorViewModelSparseTest {
             ),
             viewModel.projectionVisibleRanges(),
         )
+        assertFalse(viewModel.isDirty)
+    }
+
+    @Test
+    fun orgCycleOnSparseMatchRevealsAndFoldsOnlyThatSubtree() = runTest {
+        val viewModel = loaded()
+        viewModel.orgMatchSparseTree("Beta")
+        advanceUntilIdle()
+        val sparse = listOf(SourceRange(0, 8), SourceRange(13, 21))
+
+        viewModel.orgCycle(point = 15) // "** Beta"
+        advanceUntilIdle()
+
+        assertEquals(listOf(SourceRange(0, 8), SourceRange(13, 31)), viewModel.projectionVisibleRanges())
+        assertFalse(viewModel.isDirty)
+
+        viewModel.orgCycle(point = 15)
+        advanceUntilIdle()
+
+        assertEquals(sparse, viewModel.projectionVisibleRanges())
+        assertEquals(text, viewModel.buffer().editableText())
+        assertFalse(viewModel.isDirty)
+    }
+
+    @Test
+    fun orgCycleAfterPartialTargetedRevealRevealsTheWholeEntryThenFoldsToItsHeadline() = runTest {
+        val source = "* Alpha\nbody alpha\n** Beta\nbody beta\n" +
+            "* Gamma\nbody gamma one\nbody gamma two\n* Delta\nbody delta\n"
+        val viewModel = loaded(source)
+        viewModel.orgMatchSparseTree("Beta")
+        advanceUntilIdle()
+        viewModel.jumpToLine(5) // Gamma + "body gamma one"; its second body line stays hidden.
+        advanceUntilIdle()
+        assertEquals(
+            listOf(SourceRange(0, 8), SourceRange(19, 27), SourceRange(37, 60)),
+            viewModel.projectionVisibleRanges(),
+        )
+
+        viewModel.orgCycle(point = 39) // "* Gamma"
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(SourceRange(0, 8), SourceRange(19, 27), SourceRange(37, 75)),
+            viewModel.projectionVisibleRanges(),
+        )
+
+        viewModel.orgCycle(point = 39)
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(SourceRange(0, 8), SourceRange(19, 27), SourceRange(37, 45)),
+            viewModel.projectionVisibleRanges(),
+        )
+        assertEquals(source, viewModel.buffer().editableText())
         assertFalse(viewModel.isDirty)
     }
 

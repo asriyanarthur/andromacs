@@ -688,14 +688,36 @@ class EditorViewModel(
             val motion = motionDocument(buffer)
             val safePoint = point.coerceIn(0, motion.documentLength())
             val line = motion.lineOfOffset(safePoint)
-            when (val outcome = folding.cycle(line, safePoint) { l -> motion.lineStartOffset(l) }) {
+            val lineStartOffset: (Int) -> Int = { l -> motion.lineStartOffset(l) }
+            val anchor = folding.anchors.firstOrNull { it.key.startLine == line }
+            val collapsedBefore = folding.collapsed
+            val outcome = if (anchor != null && sparse.hasHiddenSubtreeLines(line, anchor.subtreeEndLine)) {
+                // Emacs sparse parity: a body hidden by sparse EXPANDS on the
+                // first Tab even when the ordinary folding state is expanded.
+                // Reveal this subtree only; the query and other branches stay.
+                sparse.revealLines(line, anchor.subtreeEndLine - 1)
+                if (anchor.key in folding.collapsed) {
+                    folding.cycle(line, safePoint, lineStartOffset)
+                } else {
+                    OrgCycleOutcome.Toggled(anchor.key, collapsed = false, point = safePoint)
+                }
+            } else {
+                val cycled = folding.cycle(line, safePoint, lineStartOffset)
+                if (cycled is OrgCycleOutcome.Toggled && cycled.collapsed && anchor != null) {
+                    // Repeat fold removes only this subtree's local sparse
+                    // reveals; its headline and unrelated reveals stay visible.
+                    sparse.hideSubtreeLines(line, anchor.subtreeEndLine)
+                }
+                cycled
+            }
+            when (outcome) {
                 is OrgCycleOutcome.Toggled -> {
                     if (outcome.point != safePoint) {
                         publishSelection(outcome.point, outcome.point)
                     }
                     keepPointVisible()
                     publishFolding()
-                    persistFolding()
+                    if (folding.collapsed != collapsedBefore) persistFolding()
                     AppLog.event(
                         name = ORG_CYCLE_EVENT,
                         attributes = mapOf("collapsed" to outcome.collapsed.toString()),
