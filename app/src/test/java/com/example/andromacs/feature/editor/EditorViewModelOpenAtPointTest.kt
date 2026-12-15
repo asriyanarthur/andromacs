@@ -53,7 +53,8 @@ class EditorViewModelOpenAtPointTest {
         "See [[*Gamma]], [[*gamma]], [[*Nope]] and [[file:links.org::5]].\n" +
         "** Beta\n" +
         "id [[id:$ID]] ext [[https://example.com/x][site]] bad [[ ]] escape [[file:../escape.org]]\n" +
-        "other [[file:notes/other.org::12]] own [[file:links.org::*Beta]]\n" +
+        "other [[file:notes/other.org::12]] own [[file:links.org::*Beta]] " +
+        "heading [[file:notes/other.org::*Beta]] missing [[file:notes/other.org::*Nope]]\n" +
         "* Gamma\n" +
         "body\n"
 
@@ -61,9 +62,15 @@ class EditorViewModelOpenAtPointTest {
     private fun lineOf(marker: String): Int = text.substring(0, text.indexOf(marker)).count { it == '\n' }
     private fun inLink(link: String): Int = text.indexOf(link) + 3
 
-    private class FakeRepository(private val text: String) : EditorDocumentRepository {
-        override suspend fun load(relativePath: String): EditorLoadResult =
-            EditorLoadResult.Loaded(EditorBuffer.fromText(text))
+    private class FakeRepository(
+        private val text: String,
+        private val otherFiles: Map<String, String> = emptyMap(),
+    ) : EditorDocumentRepository {
+        override suspend fun load(relativePath: String): EditorLoadResult = when {
+            relativePath == "links.org" -> EditorLoadResult.Loaded(EditorBuffer.fromText(text))
+            relativePath in otherFiles -> EditorLoadResult.Loaded(EditorBuffer.fromText(otherFiles.getValue(relativePath)))
+            else -> EditorLoadResult.Failure(EditorErrorReason.NOT_IN_MIRROR)
+        }
 
         override suspend fun revision(relativePath: String): Long? = 7L
     }
@@ -82,10 +89,13 @@ class EditorViewModelOpenAtPointTest {
         }
     }
 
-    private fun TestScope.loaded(idRepository: IdLinkRepository? = null): EditorViewModel {
+    private fun TestScope.loaded(
+        idRepository: IdLinkRepository? = null,
+        otherFiles: Map<String, String> = emptyMap(),
+    ): EditorViewModel {
         val viewModel = EditorViewModel(
             relativePath = "links.org",
-            repository = FakeRepository(text),
+            repository = FakeRepository(text, otherFiles),
             saveRepository = FakeSaveRepository(),
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
             idLinkRepository = idRepository,
@@ -126,6 +136,17 @@ class EditorViewModelOpenAtPointTest {
         val viewModel = loaded()
 
         assertEquals(OrgOpenTarget.File("notes/other.org", 11), resolve(viewModel, "[[file:notes/other.org::12]]"))
+    }
+
+    @Test
+    fun fileLinkToAnotherFileResolvesItsHeadingAndRejectsAMissingOne() = runTest {
+        val viewModel = loaded(
+            otherFiles = mapOf("notes/other.org" to "* Root\nroot body\n** Beta\n"),
+        )
+
+        assertEquals(OrgOpenTarget.File("notes/other.org", 2), resolve(viewModel, "[[file:notes/other.org::*Beta]]"))
+        assertEquals(OrgOpenTarget.HeadingNotFound, resolve(viewModel, "[[file:notes/other.org::*Nope]]"))
+        assertFalse(viewModel.isDirty)
     }
 
     @Test

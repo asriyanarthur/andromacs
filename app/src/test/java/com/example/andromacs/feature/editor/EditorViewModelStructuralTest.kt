@@ -209,6 +209,32 @@ class EditorViewModelStructuralTest {
         assertNull(ring.head())
     }
 
+    @Test
+    fun cutInsideSparseDoesNotRevealSurvivingBodyLines() = runTest {
+        val (viewModel, save, _) = loaded()
+        viewModel.orgMatchSparseTree("Beta")
+        advanceUntilIdle()
+
+        assertEquals(OrgSubtreeResult.OK, viewModel.orgCutSubtree(lines[4])) // Gamma
+        advanceUntilIdle()
+
+        // New source = alphaBlock + epsilonBlock. Only the old matches and the
+        // navigation target (the new Epsilon headline) are visible.
+        val epsilonStart = alphaBlock.length
+        assertEquals(
+            listOf(
+                SourceRange(0, 8),
+                SourceRange(19, 27),
+                SourceRange(epsilonStart, epsilonStart + "* Epsilon\n".length),
+            ),
+            viewModel.projectionVisibleRanges(),
+        )
+        assertEquals(alphaBlock + epsilonBlock, viewModel.text())
+        assertEquals(0, save.saves)
+        assertTrue(viewModel.undo())
+        assertEquals(text, viewModel.text())
+    }
+
     // --- copy ----------------------------------------------------------------
 
     @Test
@@ -228,6 +254,25 @@ class EditorViewModelStructuralTest {
         // The fold survives the copy.
         advanceUntilIdle()
         assertTrue(viewModel.foldedHeadlineLineEnds().isNotEmpty())
+    }
+
+    @Test
+    fun copyOnAStaleParseIsRefusedAndDoesNotPublish() = runTest {
+        val io = HeldDispatcher()
+        val (viewModel, _, ring) = loaded(ioDispatcher = io)
+        assertTrue(viewModel.mxInsertText(lines[9], "!"))
+        var result: OrgSubtreeResult? = null
+        val command = launch { result = viewModel.orgCopySubtree(lines[1]) }
+        runCurrent() // copy waits for the parse of that buffer
+
+        assertTrue(viewModel.mxInsertText(lines[9], "?"))
+        io.release()
+        advanceUntilIdle()
+        command.join()
+
+        assertEquals(OrgSubtreeResult.STALE_PARSE, result)
+        assertNull(ring.head())
+        assertEquals(text.replaceRange(lines[9], lines[9], "?!"), viewModel.text())
     }
 
     // --- move ----------------------------------------------------------------
@@ -280,6 +325,30 @@ class EditorViewModelStructuralTest {
     }
 
     @Test
+    fun moveInsideSparseRevealsOnlyTheMovedHeadlineNotTheUnionOfBothSubtrees() = runTest {
+        val (viewModel, save, _) = loaded()
+        viewModel.orgMatchSparseTree("Beta")
+        advanceUntilIdle()
+
+        assertEquals(OrgSubtreeResult.OK, viewModel.orgMoveSubtree(lines[4], up = false))
+        advanceUntilIdle()
+
+        val movedStart = (alphaBlock + epsilonBlock).length
+        assertEquals(
+            listOf(
+                SourceRange(0, 8),
+                SourceRange(19, 27),
+                SourceRange(movedStart, movedStart + "* Gamma\n".length),
+            ),
+            viewModel.projectionVisibleRanges(),
+        )
+        assertEquals(alphaBlock + epsilonBlock + gammaBlock, viewModel.text())
+        assertEquals(0, save.saves)
+        assertTrue(viewModel.undo())
+        assertEquals(text, viewModel.text())
+    }
+
+    @Test
     fun moveWithoutASiblingChangesNothing() = runTest {
         val (viewModel, _, _) = loaded()
 
@@ -292,6 +361,47 @@ class EditorViewModelStructuralTest {
         assertFalse(viewModel.isDirty)
         val (plain, _, _) = loaded("plain text\nno headline here\n")
         assertEquals(OrgSubtreeResult.NO_HEADLINE, plain.orgMoveSubtree(3, up = true))
+    }
+
+    @Test
+    fun sparseAnswerFromAnOlderBufferIsNotApplied() = runTest {
+        val io = HeldDispatcher()
+        val (viewModel, _, _) = loaded(ioDispatcher = io)
+        assertTrue(viewModel.mxInsertText(0, "one\n")) // B
+        viewModel.orgMatchSparseTree("Beta")
+        runCurrent() // parse B is held
+
+        assertTrue(viewModel.mxInsertText(0, "two\n")) // C; sparse was not yet active
+        io.release()
+        runCurrent()
+
+        val current = "two\none\n" + text
+        assertEquals(current, viewModel.text())
+        // The stale command is rejected: no line indices of B become a mask for C.
+        assertEquals(listOf(SourceRange(0, current.length)), viewModel.projectionVisibleRanges())
+    }
+
+    @Test
+    fun occurParseFromAnOlderBufferPublishesNeitherPointNorReveal() = runTest {
+        val io = HeldDispatcher()
+        val (viewModel, _, _) = loaded(ioDispatcher = io)
+        viewModel.orgMatchSparseTree("Beta")
+        io.release()
+        advanceUntilIdle()
+        assertTrue(viewModel.mxInsertText(lines[9], "!")) // B
+        viewModel.jumpToLine(5)
+        runCurrent() // held parse of B
+
+        assertTrue(viewModel.mxInsertText(lines[9], "?")) // C before B completed
+        // Isolate the occur publication from the selection produced by typing.
+        val selectionAfterEdits = viewModel.selectionRequest.value
+        val foldingAfterEdits = viewModel.foldingVersion.value
+        io.release()
+        runCurrent() // deliberately before the 300 ms refresh
+
+        assertEquals(selectionAfterEdits, viewModel.selectionRequest.value)
+        assertEquals(foldingAfterEdits, viewModel.foldingVersion.value)
+        assertEquals(text.replaceRange(lines[9], lines[9], "?!"), viewModel.text())
     }
 
     // --- properties ----------------------------------------------------------
@@ -314,6 +424,24 @@ class EditorViewModelStructuralTest {
         // Two buffer changes so far: two undo steps, the property one on top.
         assertTrue(viewModel.undo())
         assertEquals(dirty, viewModel.text())
+    }
+
+    @Test
+    fun propertyInsideAFoldDoesNotExposeItsBodyBeforeOrAfterTheParse() = runTest {
+        val (viewModel, _, _) = loaded()
+        viewModel.orgCycle(lines[0])
+        advanceUntilIdle()
+        fun visibleText() = viewModel.projectionVisibleRanges().joinToString("") { range ->
+            viewModel.buffer().editableTextView().subSequence(range.start, range.endExclusive).toString()
+        }
+        val before = visibleText()
+
+        assertEquals(MxSetPropertyResult.OK, viewModel.mxSetProperty(lines[0], "Effort", "2:00"))
+        runCurrent() // deliberately NOT advancing the 300 ms anchor debounce
+        assertEquals(before, visibleText())
+
+        advanceUntilIdle()
+        assertEquals(before, visibleText())
     }
 
     @Test

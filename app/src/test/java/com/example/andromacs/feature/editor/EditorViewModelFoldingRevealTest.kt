@@ -9,6 +9,7 @@ import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.core.io.save.SaveSuccess
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.FoldingState
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -16,6 +17,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -78,13 +80,29 @@ class EditorViewModelFoldingRevealTest {
     }
 
     /** Folding persistence of the test: every save is recorded, nothing is stored on disk. */
-    private class RecordingStore : EditorFoldingStore {
+    private open class RecordingStore : EditorFoldingStore {
         val saved = mutableListOf<Pair<String, FoldingState>>()
 
         override suspend fun load(relativePath: String): FoldingState? = null
 
         override suspend fun save(relativePath: String, state: FoldingState) {
             saved += relativePath to state
+        }
+    }
+
+    /** Holds only the first save, making an out-of-order second write deterministic. */
+    private class DelayedFirstSaveStore : RecordingStore() {
+        private val first = CompletableDeferred<Unit>()
+        private var calls = 0
+
+        override suspend fun save(relativePath: String, state: FoldingState) {
+            calls++
+            if (calls == 1) first.await()
+            saved += relativePath to state
+        }
+
+        fun releaseFirst() {
+            first.complete(Unit)
         }
     }
 
@@ -129,6 +147,33 @@ class EditorViewModelFoldingRevealTest {
         assertFalse(viewModel.isDirty)
         assertFalse(viewModel.historyState.value.canUndo)
         assertEquals(text, viewModel.buffer().editableText())
+    }
+
+    @Test
+    fun defaultExpandedLoadSkipsTheInitialOrgParseUntilTheFirstFold() = runTest {
+        val (viewModel, _) = loaded()
+        fun parses() = AppLog.log.recentRecords().count { it.name == "perf.editor.org_parse" }
+        assertEquals(0, parses())
+
+        viewModel.orgCycle(lines[0])
+        advanceUntilIdle()
+
+        assertTrue(viewModel.foldedHeadlineLineEnds().isNotEmpty())
+        assertEquals(1, parses())
+    }
+
+    @Test
+    fun foldingPersistenceIsSerializedSoTheLastToggleWins() = runTest {
+        val store = DelayedFirstSaveStore()
+        val (viewModel, _) = loaded(store)
+        viewModel.orgCycle(lines[0]) // collapsed, first save held
+        runCurrent()
+        viewModel.orgCycle(lines[0]) // expanded
+        runCurrent()
+        store.releaseFirst()
+        advanceUntilIdle()
+
+        assertEquals(listOf(true, false), store.saved.map { it.second.collapsed.isNotEmpty() })
     }
 
     @Test
@@ -272,6 +317,26 @@ class EditorViewModelFoldingRevealTest {
         assertFalse(viewModel.isDirty)
         // No fold changed: a sparse reveal is no folding persistence write.
         assertTrue(store.saved.isEmpty())
+    }
+
+    @Test
+    fun sparseRangeEndingAtALineStartDoesNotRevealThatNextLine_forwardOrReversed() = runTest {
+        val selections = listOf(
+            ProjectionSelection(lines[2], lines[4]),
+            ProjectionSelection(lines[4], lines[2]),
+        )
+        for (selection in selections) {
+            val (viewModel, _) = loaded()
+            viewModel.orgMatchSparseTree("Beta")
+            advanceUntilIdle()
+
+            val shown = viewModel.projectionReveal(viewModel.projectionVisibleRanges(), selection)
+
+            // [Beta,Gamma) includes Beta's body, but not the Gamma headline at
+            // the exclusive end. Direction must not change that boundary.
+            assertEquals(listOf(SourceRange(0, 8), SourceRange(19, 37)), shown)
+            assertFalse(viewModel.isDirty)
+        }
     }
 
     @Test

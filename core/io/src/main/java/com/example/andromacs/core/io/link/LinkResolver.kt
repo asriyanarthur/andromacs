@@ -11,8 +11,8 @@ sealed interface ResolvedLink {
      *
      * @property path normalized mirror-relative path
      * @property line 0-based line from `::NN` (Org is 1-based), or `null`
-     * @property heading heading from `::*Heading`, or `null` (v1: target file
-     *   opens at the top; heading search inside another file is deferred)
+     * @property heading heading from `::*Heading`, or `null`; the app layer
+     *   resolves it through a read-only target-file parse (T-388)
      */
     data class File(
         val path: String,
@@ -49,8 +49,8 @@ sealed interface ResolvedLink {
  *   [ScanPath]; `..`, absolute paths, `~`, backslashes and NUL are rejected
  *   (a link must never escape the mirror);
  * - `file:x.org::42` → 0-based `line = 41` (Org line numbers are 1-based);
- * - `file:x.org::*Heading` → [ResolvedLink.File.heading] (v1: opens the file at
- *   the top; searching the heading in another file is deferred);
+ * - `file:x.org::*Heading` → [ResolvedLink.File.heading]; the app opens the target at
+ *   the resolved line (T-388);
  * - a link without a scheme is an internal headline reference;
  * - `id:UUID` is reported as [ResolvedLink.Id] for the app-layer index lookup
  *   (S-009 §18 FR-ID2, T-234); an empty id is [ResolvedLink.Invalid] and a

@@ -451,6 +451,7 @@ internal class EditorSparseController {
         editedLine: Int,
         editedEndLineExclusive: Int,
         insertedAtLineStart: Boolean = false,
+        revealTouched: Boolean = true,
     ) {
         if (!isActive || editedEndLineExclusive <= 0) return
         val delta = newLineCount - oldLineCount
@@ -461,7 +462,10 @@ internal class EditorSparseController {
         retainedLines = shift(retainedLines)
         revealedLines = shift(revealedLines)
         val touched = editedLine until minOf(editedEndLineExclusive.coerceAtLeast(editedLine), newLineCount)
-        retainedLines = retainedLines + touched.filter { it >= 0 }
+        // Typing must keep the line under the caret visible. A destructive
+        // structural edit is different: those indices now name SURVIVORS, so
+        // cut/move shifts the old lines but leaves reveal to its target jump.
+        if (revealTouched) retainedLines = retainedLines + touched.filter { it >= 0 }
     }
 
     /**
