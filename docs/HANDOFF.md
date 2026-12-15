@@ -1,4 +1,4 @@
-# HANDOFF — точка возобновления (2026-12-16, T-398 старт + R-ESC)
+# HANDOFF — точка возобновления (2026-12-16, T-398: C-3)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md) и
 > [BACKLOG.md](BACKLOG.md). Здесь только точка возобновления (R-HANDOFF);
@@ -20,11 +20,13 @@
    app JVM 1529/1529, sparse + folding device 20/20. APK собран на чистом
    `22b345d8` ([реестр](history/deployments.md)); **все пункты Dogfood (1–6)
    подтверждены владельцем**. Финальный гейт T-388 ещё впереди.
-- **T-398 in-progress — ветка `task/T-398` от `c8fa0f33`, main не тронут:**
-  [контракт](tasks/T-398-hidden-yank-mc-windowed-scroll.md) создан по решению
-  владельца, код ещё не менялся. Объём — C-1 hidden ordinary yank/replace,
-  C-2 MC motion + NEW coordinates, C-3 windowed visible↔source scroll. Сначала
-  R-ESC/архитектура и RED-репродьюсеры; новый ревью-лимит — пять кругов T-398.
+- **T-398 in-progress — HEAD `08ea25d0`, main не тронут:** C-1/C-2
+  закоммичены, полный JVM **1577/1577**. C-3 production ещё НЕ реализован;
+  в дереве только `EditorWindowedScrollTest.kt` и `EditorSparseProjectionTest.kt`
+  с тремя RED (fold/sparse/giant), логи и детали — в «Точке возобновления»
+  [T-398](tasks/T-398-hidden-yank-mc-windowed-scroll.md). R-ESC architect отменён
+  для переноса сессии, отчёта нет; новая сессия сначала повторяет R-ARCH C-3,
+  затем доводит тесты до GREEN. Ожидаемый EXPECTED_TOTAL после них — 763.
 - **T-396 закрыта** ([ADR-0028](adr/0028-ci-second-gate-and-task-branches.md)):
   CI — второй гейт (concurrency, cargo-кэш, docs-lint в `check.sh`);
   commit-msg — Conventional Commits + task-guard + fixture-guard (ревью
@@ -100,10 +102,11 @@
 
 ## Следующие шаги
 
-1. **T-398 (ветка `task/T-398`):** R-ESC/архитектура → RED-репродьюсеры →
-   исправление C-1…C-3 → полные проверки → независимый PASS. Затем закрыть и
-   слить T-388+T-398 одним пакетом, финальный debug-деплой. Шестой круг T-388
-   не запускать. Далее T-389; T-394 — по команде. Push — по команде.
+1. **T-398 (ветка `task/T-398`):** сохранить два незакоммичённых RED-файла C-3;
+   повторить R-ARCH именно windowed visible↔source + giant-fold → реализация →
+   GREEN → полные проверки → независимый PASS. C-1/C-2 уже на `08ea25d0`.
+   Затем закрыть и слить T-388+T-398 одним пакетом, финальный debug-деплой.
+   Шестой круг T-388 не запускать. Далее T-389; T-394 — по команде. Push — по команде.
 2. Если владелец захочет остатки поля окна — завести задачу (кандидаты в
    «Статусе»); для кадра 132 мс — сначала журнал с `perf.editor.frames` и
    `perf.editor.window` серии быстрых `C-v`.

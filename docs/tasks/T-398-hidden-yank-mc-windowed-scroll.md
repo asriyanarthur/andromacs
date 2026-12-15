@@ -107,11 +107,25 @@ scripts/connected-shard.sh --warm
 
 ## Точка возобновления
 
-Создана по решению владельца после пятого FAIL T-388. Код T-398 ещё не менялся.
-Сначала R-ESC/архитектурный разбор C-1…C-3, затем RED-репродьюсеры и реализация.
+Ветка `task/T-398`, HEAD `08ea25d0`: **C-1/C-2 закоммичены**, полный JVM
+**1577/1577** (`build/T-398-c1-c2-full-jvm-final.log`). Общий ordinary guard после
+единого [B,E] clamp покрывает projection/yank/yank-pop/query-replace; rejected yank
+не меняет ring, query traversal не продвигается. MC motion fail-closed, source edits
+проверяются по OLD runs, результат — по NEW runs через descending
+`VisibleProjection.remapRanges`; narrowing/EGV/off-screen регрессы зелёные.
+
+**C-3 ещё НЕ реализован.** В рабочем дереве только два instrumented-файла с тремя
+RED-тестами: `EditorWindowedScrollTest.kt` (fold + giant fold) и
+`EditorSparseProjectionTest.kt` (sparse). RED-логи: `build/T-398-scroll-fold-red.log`,
+`build/T-398-scroll-sparse-giant-red.log`. Production C-3 не менялся. R-ESC architect
+`K3.1 Pro #max` был отменён для смены сессии, отчёта нет — новой сессии сначала
+повторить R-ARCH по C-3 (report/old-anchor/counter-scroll/residual/status + giant-fold),
+затем реализацию до GREEN. `EXPECTED_TOTAL` пока 760; после трёх новых тестов — 763.
+Не запускать ревью T-388, не сливать и не деплоить до T-398 PASS.
 
 ## История изменений
 
 | Дата | Что изменилось |
 |---|---|
 | 2026-12-16 | Создана задача после решения владельца «Новая задача + R-ESC»; исход — T-388 round 5 FAIL 1/2/0 |
+| 2026-12-16 | **Круг 1 (переходный):** C-1/C-2 реализованы и закоммичены (`08ea25d0`), полный JVM 1577/1577; C-3 — три instrumented RED (fold/sparse/giant), только тесты остаются в дереве. R-ESC architect отменён для переноса в новую сессию, отчёта нет; продолжить с R-ARCH C-3 |
