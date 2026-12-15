@@ -15,6 +15,23 @@
 > нужные разделы; целиком журнал не читается. Записи про Outline сохранены как
 > история приёмов: сам Outline удалён в T-384.
 
+### T-398 — projected windowed scroll (M87)
+
+- **Projection scroll имеет два независимых сигнала:** обычный report переводит
+  visible line в source line через snapshot той же проекции (и обратно для
+  anchor/residual), причём source line index тоже обязан принадлежать этому snapshot.
+  Giant fold может оставить `maxScroll == 0` либо исчерпать ненулевой range одной
+  завёрнутой строки, поэтому pixel collector больше не сработает. Нулевой consumed
+  delta при реальном scroll/drag — отдельный exhausted-intent; он двигает окно к
+  следующей видимой строке. Сам fold таким intent не является и не должен
+  автоматически переставлять окно.
+- **Visibility guard должен включать collapsed writes и master marking:** collapsed
+  point строго внутри gap — тоже hidden write; допустимы только точки внутри run
+  или на его boundary joints. MC marking обязан проверять не только fake targets,
+  но и исходные master point/mark до любой публикации. Compose snapshot collector
+  читает source buffer через `rememberUpdatedState`: совпадающий editCount без
+  актуальной identity не отсекает NEW projection + captured OLD buffer.
+
 ### T-388 — folding/sparse в проекции editor-only (M87, в работе)
 
 - **Off-screen ≠ скрыто folding/sparse (ревью/MC, 2026-12-15):** текущая

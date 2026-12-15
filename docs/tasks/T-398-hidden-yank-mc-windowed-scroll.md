@@ -65,9 +65,14 @@ visible↔source line mapping оконного редактора.
 - Тот же маппинг у old-anchor `previousStart + anchorLocal`, counter-scroll delta,
   residual `anchor.absoluteLine - window.startLine` и status-line top-line; никакой
   арифметики между разными системами координат после первого gap.
+- Каждый offset переводится через line index ТОГО ЖЕ source buffer, что и projection/
+  text snapshot; identity и editCount проверяются у report, old-anchor и residual.
+  При newline-changing edit/reload stale sample отбрасывается.
 - Real-field: large >150 KiB с folded Top достигает `* line 7999`; отдельный sparse
   вариант достигает EOF; giant fold, оставляющий один headline в source-window, не
-  блокирует продвижение. Back/counter-scroll и clean/source flags не регрессируют.
+  блокирует продвижение. Exhausted touch-drag проверяется в обе стороны и при
+  `maxValue == 0`, и на завёрнутом headline с `maxValue > 0`. Back/counter-scroll
+  и clean/source flags не регрессируют.
 
 ## AC
 
@@ -114,13 +119,47 @@ scripts/connected-shard.sh --warm
 проверяются по OLD runs, результат — по NEW runs через descending
 `VisibleProjection.remapRanges`; narrowing/EGV/off-screen регрессы зелёные.
 
-**C-3 ещё НЕ реализован.** В рабочем дереве только два instrumented-файла с тремя
-RED-тестами: `EditorWindowedScrollTest.kt` (fold + giant fold) и
-`EditorSparseProjectionTest.kt` (sparse). RED-логи: `build/T-398-scroll-fold-red.log`,
-`build/T-398-scroll-sparse-giant-red.log`. Production C-3 не менялся. R-ESC architect
-`K3.1 Pro #max` был отменён для смены сессии, отчёта нет — новой сессии сначала
-повторить R-ARCH по C-3 (report/old-anchor/counter-scroll/residual/status + giant-fold),
-затем реализацию до GREEN. `EXPECTED_TOTAL` пока 760; после трёх новых тестов — 763.
+**C-3 реализован после повторного R-ARCH.** Scroll report, old-anchor,
+counter-scroll, residual и status используют visible↔source mapping одного
+projection snapshot; source delta служит только направлением. Для giant fold
+нулевой consumed scroll/drag является отдельным exhausted-intent: VM переходит к
+следующей/предыдущей действительно видимой строке, EOF/narrowing — no-op. Сам fold
+окно не двигает; source/dirty/undo не меняются.
+
+RED → GREEN: три исходных real-field теста **3/3**
+(`build/T-398-c3-device-first.log`); fold/giant-fold также возвращаются к `* Top`.
+Полные folding/sparse/windowed классы **32/32**
+(`build/T-398-c3-device-classes.log`). Полный app JVM **1582/1582**, core SUCCESS
+(`build/T-398-full-jvm.log`), `check.sh` SUCCESS (`build/T-398-check.log`).
+Первый полный connected набрал **763**, но нашёл регресс custom semantics:
+`ScrollBy(0)` вернул `false` в `EditorHighlightBandTest`; нулевой delta исправлен как
+успешный no-op, класс на исходном AVD **5/5** (`build/T-398-highlight-rerun.log`).
+Финальный `check.sh` SUCCESS (`build/T-398-check-final.log`); повторный полный
+connected **763/763, 0 фаз с падениями** (`build/T-398-connected-final.log`).
+
+[R-REVIEW-IND круг 1](../reviews/T-398-review-round1.md): FAIL 0/3/0. M-1/M-2/M-3
+получили RED → GREEN: общий `isVisibleMcResult` проверяет и master mark; scroll
+sample/anchor сверяют source buffer identity + editCount; Initial-pass touch observer
+сообщает exhausted intent на нижнем и верхнем краю при ненулевом range. Оба real-touch
+drag-теста зелёные (`build/T-398-review1-drag-final.log`), затронутые device-классы
+**34/34** (`build/T-398-review1-device-classes.log`), app JVM **1585/1585**, core
+SUCCESS (`build/T-398-review1-full-jvm.log`), `check.sh` SUCCESS
+(`build/T-398-review1-check.log`). Далее — полный connected (EXPECTED_TOTAL=765)
+и независимый круг 2.
+
+Полный connected после круга 1: **765/765**, 0 фаз с падениями
+(`build/T-398-review1-connected.log`). [R-REVIEW-IND круг 2](../reviews/T-398-review-round2.md):
+FAIL 0/3/0. Добавлены RED-репродьюсеры collapsed fold/sparse yank/projection edit,
+всех marking-команд с hidden master/mark и NEW projection + stale captured buffer:
+6 failures/59 (`build/T-398-review2-red.log`). Guard теперь применяет containing-run
+и к collapsed точкам; marking до публикации проверяет master point/mark с reveal+
+reject; collector использует `rememberUpdatedState(buffer)`, helper дополнительно
+сверяет projection sourceLength. После разделения sparse yank/edit на независимые
+фикстуры три затронутых JVM-класса GREEN **60/60** (`build/T-398-review2-green.log`).
+
+**Следующая сессия:** полный app/core JVM, device folding+sparse+windowed,
+`check.sh`, полный connected 765, затем R-REVIEW-IND круг 3. Последние полные гейты
+относятся к дереву ДО дельты круга 2 и не должны выдаваться за финальные.
 Не запускать ревью T-388, не сливать и не деплоить до T-398 PASS.
 
 ## История изменений
@@ -129,3 +168,6 @@ RED-тестами: `EditorWindowedScrollTest.kt` (fold + giant fold) и
 |---|---|
 | 2026-12-16 | Создана задача после решения владельца «Новая задача + R-ESC»; исход — T-388 round 5 FAIL 1/2/0 |
 | 2026-12-16 | **Круг 1 (переходный):** C-1/C-2 реализованы и закоммичены (`08ea25d0`), полный JVM 1577/1577; C-3 — три instrumented RED (fold/sparse/giant), только тесты остаются в дереве. R-ESC architect отменён для переноса в новую сессию, отчёта нет; продолжить с R-ARCH C-3 |
+| 2026-12-16 | **C-3:** повторный R-ARCH закрыл пять coordinate-путей и отдельный zero-pixel giant-fold intent; три RED → GREEN, device 32/32, app JVM 1582/1582, `check.sh` SUCCESS, EXPECTED_TOTAL=763. Полный connected и независимый круг 1 T-398 — далее |
+| 2026-12-16 | **R-REVIEW-IND круг 1 (дефект):** FAIL 0/3/0 — master mark, source snapshot, nonzero-edge drag. Все классы исправлены с RED → GREEN; device 34/34, app JVM 1585/1585, `check.sh` SUCCESS, EXPECTED_TOTAL=765; далее полный connected и круг 2 |
+| 2026-12-16 | **R-REVIEW-IND круг 2 (дефект):** FAIL 0/3/0 — collapsed hidden writes, MC marking master/mark, NEW projection + captured OLD buffer. RED 6/59 → GREEN 60/60 на трёх классах; полные гейты после дельты и круг 3 — следующая сессия |

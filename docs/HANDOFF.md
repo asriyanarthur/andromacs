@@ -1,9 +1,9 @@
-# HANDOFF — точка возобновления (2026-12-16, T-398: C-3)
+# HANDOFF — точка возобновления (2026-12-16, T-398: круг 2 fix)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md) и
 > [BACKLOG.md](BACKLOG.md). Здесь только точка возобновления (R-HANDOFF);
-> уроки — [lessons.md](lessons.md) (раздел T-388 — folding/sparse, затем
-> T-395, пункты 7–15), закрытое — одной строкой со ссылкой.
+> уроки — [lessons.md](lessons.md) (разделы T-398 и T-388 — folding/sparse,
+> затем T-395, пункты 7–15), закрытое — одной строкой со ссылкой.
 
 ## Статус
 
@@ -20,13 +20,16 @@
    app JVM 1529/1529, sparse + folding device 20/20. APK собран на чистом
    `22b345d8` ([реестр](history/deployments.md)); **все пункты Dogfood (1–6)
    подтверждены владельцем**. Финальный гейт T-388 ещё впереди.
-- **T-398 in-progress — HEAD `08ea25d0`, main не тронут:** C-1/C-2
-  закоммичены, полный JVM **1577/1577**. C-3 production ещё НЕ реализован;
-  в дереве только `EditorWindowedScrollTest.kt` и `EditorSparseProjectionTest.kt`
-  с тремя RED (fold/sparse/giant), логи и детали — в «Точке возобновления»
-  [T-398](tasks/T-398-hidden-yank-mc-windowed-scroll.md). R-ESC architect отменён
-  для переноса сессии, отчёта нет; новая сессия сначала повторяет R-ARCH C-3,
-  затем доводит тесты до GREEN. Ожидаемый EXPECTED_TOTAL после них — 763.
+- **T-398 in-progress — ветка `task/T-398`, main не тронут:** C-1/C-2
+  закоммичены (`08ea25d0`), C-3 реализован после повторного R-ARCH.
+  [Круг 1](reviews/T-398-review-round1.md) FAIL 0/3/0 исправлен; device 34/34,
+  app JVM 1585/1585, `check.sh` SUCCESS, connected **765/765**.
+  [Круг 2](reviews/T-398-review-round2.md) FAIL 0/3/0: collapsed hidden yank/edit,
+  hidden MC marking master/mark, NEW projection + captured OLD buffer. Все три
+  класса исправлены в рабочем дереве; RED 6/59 → GREEN **60/60** на трёх классах
+  (`build/T-398-review2-red.log`, `build/T-398-review2-green.log`). Полный гейт
+  после этой дельты НЕ запускался. Фоновых агентов нет; merge/deploy до PASS
+  запрещены.
 - **T-396 закрыта** ([ADR-0028](adr/0028-ci-second-gate-and-task-branches.md)):
   CI — второй гейт (concurrency, cargo-кэш, docs-lint в `check.sh`);
   commit-msg — Conventional Commits + task-guard + fixture-guard (ревью
@@ -102,10 +105,9 @@
 
 ## Следующие шаги
 
-1. **T-398 (ветка `task/T-398`):** сохранить два незакоммичённых RED-файла C-3;
-   повторить R-ARCH именно windowed visible↔source + giant-fold → реализация →
-   GREEN → полные проверки → независимый PASS. C-1/C-2 уже на `08ea25d0`.
-   Затем закрыть и слить T-388+T-398 одним пакетом, финальный debug-деплой.
+1. **T-398:** продолжить с текущего незакоммичённого diff: полный app/core JVM →
+   folding/sparse/windowed device → `check.sh` → connected 765 → R-REVIEW-IND
+   круг 3. При PASS — закрыть и слить T-388+T-398 одним пакетом, debug-деплой.
    Шестой круг T-388 не запускать. Далее T-389; T-394 — по команде. Push — по команде.
 2. Если владелец захочет остатки поля окна — завести задачу (кандидаты в
    «Статусе»); для кадра 132 мс — сначала журнал с `perf.editor.frames` и
@@ -114,7 +116,7 @@
 ## Машинные заметки
 
 - `. scripts/env.sh`; полный connected — `scripts/connected-shard.sh`
-  (`EXPECTED_TOTAL` = 760; при добавлении instrumented-тестов обновить — он
+  (`EXPECTED_TOTAL` = 765; при добавлении instrumented-тестов обновить — он
   же ловит утерянные тесты); Maestro — `.maestro/run.sh --only <список>
   --device <id> --no-build --keep-emulator` (в `--only` обязателен `00`;
   `65` на первом прогоне списка падает на шаге 13 — R-RERUN в паре с `00`).
