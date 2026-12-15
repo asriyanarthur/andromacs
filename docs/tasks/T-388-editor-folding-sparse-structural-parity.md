@@ -109,10 +109,9 @@ dirty EditorBuffer, god-ViewModel, parser-per-point/keystroke и скрытог�
 2. Sparse/search → targeted reveal, ordinary typing после него безопасен. `TAB` на
    совпавшем или найденном через isearch заголовке локально показывает/скрывает его тело,
    не снимая sparse и не раскрывая соседние ветки.
-   **FAIL воспроизведён 2026-12-15; исправление готово, ожидает повторный dogfood:**
-   `org-cycle` учитывает фактическую sparse-видимость и локально раскрывает/скрывает subtree.
-   JVM match + partial targeted reveal RED → GREEN; real-field pre-folded match и isearch
-   headline reveal зелёные.
+   **ПОДТВЕРЖДЕНО владельцем 2026-12-15: «подтверждаю пункт 2».**
+   `org-cycle` учитывает фактическую sparse-видимость и локально раскрывает/скрывает subtree;
+   pre-folded match с «…» и isearch headline reveal приняты вместе с остальным п.2.
 3. Переоткрыть файл → STARTUP/ручные folds восстановлены по правилам.
    **ПОДТВЕРЖДЕНО владельцем 2026-12-15: «3 - ok».**
 4. TODO/planning/property под point → dirty + один undo, до save диск неизменен.
@@ -126,8 +125,7 @@ dirty EditorBuffer, god-ViewModel, parser-per-point/keystroke и скрытог�
 
 Ветка `task/T-388`, круги 1–4 закоммичены (`ba839c88` — код, `587fe161` — instrumented);
 JVM `:app:testDebugUnitTest` зелёный, instrumented 107/107 на `emulator-5554`
-(`build/t388-c4-instr-10.log`). Dogfood 2 fix собран и ждёт ретеста владельца;
-далее (1) `org-query` — снять
+(`build/t388-c4-instr-10.log`). Dogfood 2 подтверждён владельцем; далее (1) `org-query` — снять
 `not_ready`: запрос MATCH через движок (`outline/query`, `EmacsEngine.outlineQuery`),
 результат — совпавшие заголовки → та же sparse-проекция; (2) instrumented
 `EditorOccurNavigationProjectionTest` (occur → скрытая цель → targeted reveal);
@@ -143,7 +141,7 @@ fan-out) не сдвигают якоря до debounce-парса; Enter вну
 чистом `22b345d8` (2026-12-15): `:app:assembleDebug` SUCCESS, копия в
 `~/all/small-proj/`, sha256 совпадает; факт и ограничения — в
 [реестре](../history/deployments.md). Полный app JVM 1529/1529, sparse + folding
-device 20/20; пункт 2 ждёт повторной проверки. Этот деплой не закрывает AC-7
+device 20/20; пункт 2 подтверждён владельцем. Этот деплой не закрывает AC-7
 и не заменяет оставшиеся гейты.
 
 Старт после T-387 done. Полный гейт и владельческий AC-7 — только T-389.
