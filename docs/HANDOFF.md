@@ -25,8 +25,8 @@
   (незакоммичённый diff Codex вошёл в круг 4).
    Dogfood 2 fix готов: `TAB` локально циклит тело в sparse/после isearch;
    app JVM 1529/1529, sparse + folding device 20/20. APK собран на чистом
-   `22b345d8` ([реестр](history/deployments.md)); **пункт 2 подтверждён владельцем**,
-   1/3/4/6 тоже подтверждены, остаётся только 5. Финальный гейт T-388 ещё впереди.
+   `22b345d8` ([реестр](history/deployments.md)); **все пункты Dogfood (1–6)
+   подтверждены владельцем**. Финальный гейт T-388 ещё впереди.
 - **T-396 закрыта** ([ADR-0028](adr/0028-ci-second-gate-and-task-branches.md)):
   CI — второй гейт (concurrency, cargo-кэш, docs-lint в `check.sh`);
   commit-msg — Conventional Commits + task-guard + fixture-guard (ревью

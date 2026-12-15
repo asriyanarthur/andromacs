@@ -117,6 +117,7 @@ dirty EditorBuffer, god-ViewModel, parser-per-point/keystroke и скрытог�
 4. TODO/planning/property под point → dirty + один undo, до save диск неизменен.
    **ПОДТВЕРЖДЕНО владельцем 2026-12-15: «4 - ok».**
 5. Ссылка/narrow/widen/M-x → единый point и отсутствие отдельного Outline.
+   **ПОДТВЕРЖДЕНО владельцем 2026-12-15: «подтверждаю».**
 6. При MC и активном composing запросить fold/narrow/sparse → после terminal MC выходит,
    скрытых целей нет, следующий ввод меняет только один видимый source range.
    **ПОДТВЕРЖДЕНО владельцем 2026-12-15: «6 - ok».**
@@ -125,7 +126,8 @@ dirty EditorBuffer, god-ViewModel, parser-per-point/keystroke и скрытог�
 
 Ветка `task/T-388`, круги 1–4 закоммичены (`ba839c88` — код, `587fe161` — instrumented);
 JVM `:app:testDebugUnitTest` зелёный, instrumented 107/107 на `emulator-5554`
-(`build/t388-c4-instr-10.log`). Dogfood 2 подтверждён владельцем; далее (1) `org-query` — снять
+(`build/t388-c4-instr-10.log`). Все пункты Dogfood (1–6) подтверждены владельцем;
+далее (1) `org-query` — снять
 `not_ready`: запрос MATCH через движок (`outline/query`, `EmacsEngine.outlineQuery`),
 результат — совпавшие заголовки → та же sparse-проекция; (2) instrumented
 `EditorOccurNavigationProjectionTest` (occur → скрытая цель → targeted reveal);
@@ -141,7 +143,7 @@ fan-out) не сдвигают якоря до debounce-парса; Enter вну
 чистом `22b345d8` (2026-12-15): `:app:assembleDebug` SUCCESS, копия в
 `~/all/small-proj/`, sha256 совпадает; факт и ограничения — в
 [реестре](../history/deployments.md). Полный app JVM 1529/1529, sparse + folding
-device 20/20; пункт 2 подтверждён владельцем. Этот деплой не закрывает AC-7
+device 20/20; пункты Dogfood 1–6 подтверждены владельцем. Этот деплой не закрывает AC-7
 и не заменяет оставшиеся гейты.
 
 Старт после T-387 done. Полный гейт и владельческий AC-7 — только T-389.
