@@ -52,9 +52,15 @@ class EditorFoldingTest {
     private fun lineStart(line: Int): Int = line * 10
 
     @Test
-    fun anchorsCoverParentsOnlyWithExclusiveSubtreeEnd() {
+    fun anchorsCoverHeadlinesWithContentAndExclusiveSubtreeEnd() {
         val anchors = EditorFolding.anchorsOf(document)
-        assertEquals(listOf(EditorFoldAnchor(FoldingKey(0, 1), "One", 4)), anchors)
+        assertEquals(
+            listOf(
+                EditorFoldAnchor(FoldingKey(0, 1), "One", 4),
+                EditorFoldAnchor(FoldingKey(2, 2), "Two", 4),
+            ),
+            anchors,
+        )
     }
 
     @Test
@@ -64,7 +70,7 @@ class EditorFoldingTest {
 
     @Test
     fun hiddenRangeKeepsHeadlineVisibleAndUsesExclusiveEnd() {
-        val anchor = EditorFolding.anchorsOf(document).single()
+        val anchor = EditorFolding.anchorsOf(document).single { it.key == FoldingKey(0, 1) }
         val hidden = EditorFolding.hiddenRanges(
             anchors = listOf(anchor),
             collapsed = setOf(anchor.key),
@@ -324,8 +330,8 @@ class EditorFoldingTest {
         controller.hideAll()
 
         assertTrue(controller.reveal(listOf(FoldingKey(0, 1))))
-        assertTrue(controller.collapsed.isEmpty())
-        assertTrue(controller.titles.isEmpty())
+        assertEquals(setOf(FoldingKey(2, 2)), controller.collapsed)
+        assertEquals(mapOf(FoldingKey(2, 2) to "Two"), controller.titles)
 
         // A key that is not collapsed, an unknown one and an empty list change nothing.
         assertFalse(controller.reveal(listOf(FoldingKey(0, 1))))
@@ -423,14 +429,20 @@ class EditorFoldingTest {
     fun inLineEditOfAFoldedHeadlineKeepsTheFold_TheParseDecidesByLevelAndTitle() {
         val controller = EditorFoldingController()
         controller.applyLoaded(document, FoldingState(), persisted = null)
-        controller.hideAll()
+        controller.cycle(0, 0) { line -> lineStart(line) }
         assertEquals(mapOf(FoldingKey(0, 1) to "One"), controller.titles)
 
         // A title typed on the folded headline: the anchor does not move, the
         // fold stays, the old title is forgotten …
         controller.onLineEdit(oldLineCount = 5, newLineCount = 5, editedLine = 0, editedEndLineExclusive = 1)
         assertEquals(setOf(FoldingKey(0, 1)), controller.collapsed)
-        assertEquals(listOf(EditorFoldAnchor(FoldingKey(0, 1), "One", 4)), controller.anchors)
+        assertEquals(
+            listOf(
+                EditorFoldAnchor(FoldingKey(0, 1), "One", 4),
+                EditorFoldAnchor(FoldingKey(2, 2), "Two", 4),
+            ),
+            controller.anchors,
+        )
         assertTrue(controller.titles.isEmpty())
 
         // … and the parse of the renamed headline keeps it folded, the new
@@ -451,13 +463,13 @@ class EditorFoldingTest {
     fun aStructuralEditOnAFoldedHeadlineLineRevealsIt() {
         val controller = EditorFoldingController()
         controller.applyLoaded(document, FoldingState(), persisted = null)
-        controller.hideAll()
+        controller.cycle(0, 0) { line -> lineStart(line) }
 
         // A newline inside the headline (or at its start): the line is no
         // longer what the anchor described — revealed, conservatively.
         controller.onLineEdit(oldLineCount = 5, newLineCount = 6, editedLine = 0, editedEndLineExclusive = 2)
         assertTrue(controller.collapsed.isEmpty())
-        assertTrue(controller.anchors.isEmpty())
+        assertEquals(listOf(EditorFoldAnchor(FoldingKey(3, 2), "Two", 5)), controller.anchors)
     }
 
     @Test
@@ -476,12 +488,35 @@ class EditorFoldingTest {
     }
 
     @Test
-    fun controllerCycleClassifiesNoHeadlineAndLeaf() {
+    fun controllerCycleFoldsLastLeafBodyToHeadlineOnly() {
+        val lastLeaf = headline(level = 1, title = "Last", startLine = 0, endLine = 2)
+        val document = OrgDocument(path = "last-leaf.org", lines = 2, roots = listOf(lastLeaf))
+        val controller = EditorFoldingController()
+        controller.applyLoaded(document, startup = FoldingState(), persisted = null)
+
+        val collapsed = controller.cycle(line = 0, point = 15) { line -> lineStart(line) }
+
+        assertEquals(OrgCycleOutcome.Toggled(FoldingKey(0, 1), collapsed = true, point = 9), collapsed)
+        assertEquals(
+            listOf(SourceRange(10, 20)),
+            EditorFolding.hiddenRanges(controller.anchors, controller.collapsed, 2, ::lineStart),
+        )
+        assertEquals(
+            listOf(SourceRange(0, 10)),
+            EditorFolding.visibleRuns(
+                base = SourceRange(0, 20),
+                hidden = EditorFolding.hiddenRanges(controller.anchors, controller.collapsed, 2, ::lineStart),
+            ),
+        )
+    }
+
+    @Test
+    fun controllerCycleClassifiesNoHeadlineAndBodylessHeadline() {
         val controller = EditorFoldingController()
         controller.applyLoaded(document, startup = FoldingState(), persisted = null)
 
         assertEquals(OrgCycleOutcome.NoHeadline, controller.cycle(1, 0) { line -> lineStart(line) })
-        assertEquals(OrgCycleOutcome.LeafHeadline, controller.cycle(2, 20) { line -> lineStart(line) })
+        assertEquals(OrgCycleOutcome.LeafHeadline, controller.cycle(4, 40) { line -> lineStart(line) })
     }
 
     @Test
@@ -508,7 +543,7 @@ class EditorFoldingTest {
         controller.applyLoaded(document, startup = FoldingState(), persisted = null)
 
         assertTrue(controller.hideAll())
-        assertEquals(setOf(FoldingKey(0, 1)), controller.collapsed)
+        assertEquals(setOf(FoldingKey(0, 1), FoldingKey(2, 2)), controller.collapsed)
         assertFalse(controller.hideAll()) // already collapsed — no change
 
         assertTrue(controller.showAll())

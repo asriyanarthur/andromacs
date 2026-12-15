@@ -23,7 +23,7 @@ import org.junit.runner.RunWith
  * body alpha
  * ** Beta        child
  * body beta
- * * Gamma        leaf: never folds (no body-only hiding, S-040 §3)
+ * * Gamma        leaf: the fold hides its body through EOF
  * body gamma
  * ```
  * Folding is a visibility change of the one buffer: the source, the dirty
@@ -35,6 +35,7 @@ class EditorFoldingProjectionTest : EditorRouteImeTestBase() {
 
     private val text = "* Alpha\nbody alpha\n** Beta\nbody beta\n* Gamma\nbody gamma\n"
     private val alphaFolded = "* Alpha\n* Gamma\nbody gamma\n"
+    private val allFolded = "* Alpha\n* Gamma\n"
     private val cleanFlags = "-UUU:----F1"
     private val dirtyFlags = "*UUU:----F1"
 
@@ -80,6 +81,22 @@ class EditorFoldingProjectionTest : EditorRouteImeTestBase() {
     }
 
     @Test
+    fun tabOnLastLeafHeadline_hidesBodyAndKeepsHeadline() {
+        setRouteContent(text)
+        caretOnLine(4)
+
+        pressKey(AndroidKeyEvent.KEYCODE_TAB)
+
+        waitText("* Alpha\nbody alpha\n** Beta\nbody beta\n* Gamma\n")
+        assertFlags(cleanFlags)
+        composeRule.onNodeWithTag("editor-undo").assertIsNotEnabled()
+
+        pressKey(AndroidKeyEvent.KEYCODE_TAB)
+        waitText(text)
+        assertFlags(cleanFlags)
+    }
+
+    @Test
     fun tabOnPlainLine_isOrdinaryInput() {
         setRouteContent("plain text\nmore text\n")
         emacsFocusAndHome()
@@ -113,7 +130,7 @@ class EditorFoldingProjectionTest : EditorRouteImeTestBase() {
         caretOnHeadline()
 
         pressKey(AndroidKeyEvent.KEYCODE_TAB, AndroidKeyEvent.META_SHIFT_ON)
-        waitText(alphaFolded)
+        waitText(allFolded)
         assertFlags(cleanFlags)
 
         pressKey(AndroidKeyEvent.KEYCODE_TAB, AndroidKeyEvent.META_SHIFT_ON)
@@ -186,7 +203,7 @@ class EditorFoldingProjectionTest : EditorRouteImeTestBase() {
 
         pressKey(AndroidKeyEvent.KEYCODE_TAB, AndroidKeyEvent.META_SHIFT_ON)
 
-        waitText(alphaFolded)
+        waitText(allFolded)
         // MC ended before the visibility changed: no cursor stays inside the hidden body.
         assertTrue(
             "mc mode must be left before folding",

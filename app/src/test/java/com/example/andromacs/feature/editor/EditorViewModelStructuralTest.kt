@@ -268,15 +268,15 @@ class EditorViewModelStructuralTest {
         assertEquals(OrgSubtreeResult.OK, viewModel.orgMoveSubtree(lines[4], up = false))
 
         // ADR-0027 §5: after a move the target is revealed — Gamma and the
-        // sibling it passed; the fold of Alpha, untouched by the edit, stays.
-        assertEquals(listOf(7), viewModel.foldedHeadlineLineEnds())
+        // sibling it passed; Alpha and its nested Beta, untouched by the edit, stay folded.
+        assertEquals(listOf(7, 26), viewModel.foldedHeadlineLineEnds())
         assertEquals(
             listOf(SourceRange(0, 8), SourceRange(37, alphaBlock.length + epsilonBlock.length + gammaBlock.length)),
             viewModel.projectionVisibleRanges(),
         )
         assertEquals(alphaBlock + epsilonBlock + gammaBlock, viewModel.text())
         advanceUntilIdle()
-        assertEquals(listOf(7), viewModel.foldedHeadlineLineEnds())
+        assertEquals(listOf(7, 26), viewModel.foldedHeadlineLineEnds())
     }
 
     @Test

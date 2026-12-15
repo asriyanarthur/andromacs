@@ -733,7 +733,7 @@ class EditorViewModel(
         }
     }
 
-    /** M-x `outline-hide-suball`: collapses every parent of the current parse. */
+    /** M-x `outline-hide-suball`: collapses every foldable headline of the current parse. */
     fun orgHideSubAll() {
         viewModelScope.launch {
             val loaded = _state.value as? EditorState.Loaded ?: return@launch

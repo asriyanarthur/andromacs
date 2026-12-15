@@ -312,9 +312,9 @@ class EditorViewModelFoldingRevealTest {
         viewModel.orgGlobalCycle()
         advanceUntilIdle()
 
-        // Every parent is folded: Alpha and Gamma both.
+        // Every headline with content is folded, including leaves at EOF.
         assertEquals(
-            listOf(SourceRange(0, 8), SourceRange(37, 45), SourceRange(76, text.length)),
+            listOf(SourceRange(0, 8), SourceRange(37, 45), SourceRange(76, 86)),
             viewModel.projectionVisibleRanges(),
         )
         // The point is on the headline text (before its newline), not on the

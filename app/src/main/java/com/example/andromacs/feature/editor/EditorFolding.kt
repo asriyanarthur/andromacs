@@ -35,8 +35,8 @@ internal sealed interface OrgCycleOutcome {
     data object NoHeadline : OrgCycleOutcome
 
     /**
-     * A headline without children. The app has no body-only hiding
-     * (S-040 §3), so the key is consumed but nothing folds.
+     * A headline with no content after its own line. There is no hidden
+     * range, so the key is consumed but visibility does not change.
      */
     data object LeafHeadline : OrgCycleOutcome
 }
@@ -50,10 +50,10 @@ internal sealed interface OrgCycleOutcome {
  */
 internal object EditorFolding {
 
-    /** Anchors of every parent headline, in source order. */
+    /** Anchors of every headline with content after its own line, in source order. */
     fun anchorsOf(document: OrgDocument): List<EditorFoldAnchor> = buildList {
         fun visit(headline: Headline) {
-            if (headline.children.isNotEmpty()) {
+            if (headline.endLine > headline.startLine + 1) {
                 add(
                     EditorFoldAnchor(
                         key = FoldingKey.of(headline),
@@ -646,7 +646,7 @@ internal class EditorFoldingController {
         return true
     }
 
-    /** Collapse every parent of the current parse. */
+    /** Collapse every foldable headline of the current parse. */
     fun hideAll(): Boolean {
         if (anchors.isEmpty()) return false
         val target = anchors.map { it.key }.toSet()
