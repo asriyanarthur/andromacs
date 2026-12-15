@@ -142,7 +142,9 @@ Back-ступени «просмотр ↔ правка» нет.
 - **FR-13. Явные скрытые диапазоны.** Удаление/перенос скрытого поддерева possible
   только явной Org-командой по свежему parse. Region/kill/copy используют
   canonical source range; включение скрытого текста и последующий point/reveal
-  определяются тестами. Fold оставляет point на видимом заголовке.
+  определяются тестами. Явные `org-cut/copy-subtree` публикуют тот же canonical
+  kill в системный clipboard, чтобы следующий yank не импортировал старый внешний
+  текст поверх свежего kill ring. Fold оставляет point на видимом заголовке.
 - **FR-14. IME/selection/MC.** До fold/narrow/sparse завершается composing и
   выходит MC; скрытые активные MC-цели не создаются. Fan-out использует общий
   batch API и hidden-edit guard. Сдвиг проекции/окна при активной composition

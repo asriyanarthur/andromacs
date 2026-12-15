@@ -107,4 +107,6 @@ class OrgStructuralBinding(
     val move: suspend (point: Int, up: Boolean) -> OrgSubtreeResult,
     /** `org-set-property` on the headline under the absolute point. */
     val setProperty: (point: Int, key: String, value: String) -> MxSetPropertyResult,
+    /** Canonical text just put into the shared kill ring by cut/copy. */
+    val killRingHead: () -> String?,
 )

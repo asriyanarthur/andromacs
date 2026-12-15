@@ -365,6 +365,7 @@ fun EditorRoute(
             copy = viewModel::orgCopySubtree,
             move = viewModel::orgMoveSubtree,
             setProperty = viewModel::mxSetProperty,
+            killRingHead = viewModel::killRingHead,
         )
     }
     // S-050 FR-5: the Emacs export flow is the same ViewModel/dialogs as the
@@ -2535,7 +2536,10 @@ private fun EditorContent(
      * a refusal is explained and changes nothing. The order of every
      * visibility change holds first: composing ends, MC is left.
      */
-    fun runOrgSubtree(command: suspend OrgStructuralBinding.(Int) -> OrgSubtreeResult) {
+    fun runOrgSubtree(
+        publishKill: Boolean = false,
+        command: suspend OrgStructuralBinding.(Int) -> OrgSubtreeResult,
+    ) {
         val binding = orgStructural
         beginVisibilityChange()
         if (binding == null) {
@@ -2544,7 +2548,14 @@ private fun EditorContent(
         }
         val point = absoluteCursorOffset()
         linkScope.launch {
-            when (binding.command(point)) {
+            val outcome = binding.command(point)
+            if (outcome == OrgSubtreeResult.OK && publishKill) {
+                // Keep the interprogram-paste rule of C-y consistent with M-w:
+                // without this handoff a stale system clipboard would win over
+                // the subtree that org-copy/org-cut just put into the ring.
+                binding.killRingHead()?.let { clipboard.setText(AnnotatedString(it)) }
+            }
+            when (outcome) {
                 OrgSubtreeResult.OK -> Unit
                 OrgSubtreeResult.NO_HEADLINE -> mxNoHeadline = true
                 OrgSubtreeResult.NO_SIBLING -> mxMessageRes = R.string.editor_org_no_sibling
@@ -2859,8 +2870,8 @@ private fun EditorContent(
             // buffer — dirty is allowed, one undo step, no save.
             MxCommands.ORG_SET_PROPERTY -> openPropertyDialog()
             // T-388 (S-066 FR-13): the explicit subtree commands.
-            MxCommands.ORG_CUT_SUBTREE -> runOrgSubtree { cut(it) }
-            MxCommands.ORG_COPY_SUBTREE -> runOrgSubtree { copy(it) }
+            MxCommands.ORG_CUT_SUBTREE -> runOrgSubtree(publishKill = true) { cut(it) }
+            MxCommands.ORG_COPY_SUBTREE -> runOrgSubtree(publishKill = true) { copy(it) }
             // Up is the sibling before (`up = true` of the binding), down — the one after.
             MxCommands.ORG_MOVE_SUBTREE_UP -> runOrgSubtree { move(it, true) }
             MxCommands.ORG_MOVE_SUBTREE_DOWN -> runOrgSubtree { move(it, false) }

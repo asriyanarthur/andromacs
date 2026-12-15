@@ -66,7 +66,8 @@
   от point на текущем EditorBuffer: одна команда = dirty + один undo; диск меняется только
   explicit save. Refile сохраняет существующую семантику. Copy через fold joint копирует
   exact canonical source range включая hidden bytes без «…»; ordinary kill/cut сначала
-  reveal+reject. Explicit Org delete/move hidden subtree по свежему parse даёт один batch/
+  reveal+reject. Explicit Org cut/copy публикуют canonical kill и в системный clipboard,
+  чтобы yank не импортировал stale external text. Explicit Org delete/move hidden subtree по свежему parse даёт один batch/
   undo, stale parse отклоняется, point/reveal соответствуют ADR-0027 §5.
 - **AC-6.** Keymap↔M-x registry parity; временный `editor_mx_not_ready` для перечисленных
   команд удалён. `org-query` передаёт MATCH через `outline/query`, применяет совпадения к

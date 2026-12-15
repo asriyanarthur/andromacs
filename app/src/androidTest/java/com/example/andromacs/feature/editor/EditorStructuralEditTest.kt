@@ -42,11 +42,13 @@ class EditorStructuralEditTest : EditorRouteImeTestBase() {
         return clip.getItemAt(0).coerceToText(context).toString()
     }
 
-    private fun clearClipboard() {
+    private fun setClipboard(value: String) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         context.getSystemService(ClipboardManager::class.java)
-            .setPrimaryClip(ClipData.newPlainText("test", ""))
+            .setPrimaryClip(ClipData.newPlainText("test", value))
     }
+
+    private fun clearClipboard() = setClipboard("")
 
     /** The caret on the given visible line start: click, M-<, then C-n per line. */
     private fun caretOnLine(line: Int) {
@@ -189,7 +191,30 @@ class EditorStructuralEditTest : EditorRouteImeTestBase() {
     }
 
     @Test
+    fun orgCopySubtree_publishesTheKill_soYankDoesNotImportStaleClipboardText() {
+        setRouteContent(text)
+        setClipboard("STALE INTERPROGRAM TEXT")
+        caretOnLine(3) // "** Beta"
+
+        runMx("org-copy-subtree")
+
+        // Like M-w, explicit Org copy publishes its canonical kill to the
+        // system clipboard; otherwise C-y would import the stale external text.
+        assertEquals("** Beta\nbody beta\n", clipboardText())
+
+        runMx("yank")
+        waitText(
+            "* Alpha\nbody alpha\nSECRET LINE\n" +
+                "** Beta\nbody beta\n** Beta\nbody beta\n* Gamma\nbody gamma\n",
+        )
+        assertFlags(dirtyFlags)
+        composeRule.onNodeWithTag("editor-undo").performClick()
+        waitText(text)
+    }
+
+    @Test
     fun orgCutSubtree_onAFoldedHeadline_oneUndo_thePointOnTheNextHeadline() {
+        clearClipboard()
         setRouteContent(text)
         caretOnLine(0)
         pressKey(AndroidKeyEvent.KEYCODE_TAB)
@@ -197,6 +222,7 @@ class EditorStructuralEditTest : EditorRouteImeTestBase() {
 
         runMx("org-cut-subtree")
 
+        assertEquals("* Alpha\nbody alpha\nSECRET LINE\n** Beta\nbody beta\n", clipboardText())
         waitText("* Gamma\nbody gamma\n")
         assertFlags(dirtyFlags)
         // Point: the next surviving headline took the place of the cut one.
