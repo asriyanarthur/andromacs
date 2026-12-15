@@ -463,10 +463,22 @@ internal class EditorSparseController {
         // Shift OLD line identities by the OLD exclusive end. In particular an
         // insertion has an empty old span: an old match below it is not touched
         // merely because it falls inside the widened NEW range.
-        val oldEnd = oldEditedEndLineExclusive ?: editedEndLineExclusive
+        val oldEnd = oldEditedEndLineExclusive ?: if (insertedAtLineStart && delta > 0) {
+            editedLine
+        } else {
+            editedEndLineExclusive
+        }
         val firstMoved = if (insertedAtLineStart) editedLine else oldEnd
-        fun shift(lines: Set<Int>): Set<Int> =
-            lines.mapTo(mutableSetOf()) { if (it >= firstMoved) it + delta else it }
+        val removed = editedLine until oldEnd
+        fun shift(lines: Set<Int>): Set<Int> = lines.mapNotNullTo(mutableSetOf()) { line ->
+            when {
+                // A deleted OLD line has no identity in the new document. Never
+                // leave its index behind to reveal whichever survivor moves in.
+                line in removed -> null
+                line >= firstMoved -> line + delta
+                else -> line
+            }
+        }
         retainedLines = shift(retainedLines)
         revealedLines = shift(revealedLines)
         val touched = editedLine until minOf(editedEndLineExclusive.coerceAtLeast(editedLine), newLineCount)
@@ -736,7 +748,15 @@ internal class EditorFoldingController {
     ): FoldingState {
         anchors = EditorFolding.anchorsOf(document)
         headlineLines = EditorFolding.headlineLines(document)
-        state = EditorFolding.reconcile((persisted ?: startup).collapsed, emptyMap(), anchors)
+        val requested = persisted ?: startup
+        // A legacy/partial persisted record without its title is ambiguous:
+        // fail OPEN instead of folding a different headline at the same key.
+        val verified = if (persisted == null) {
+            requested.collapsed
+        } else {
+            requested.collapsed.filterTo(mutableSetOf()) { it in requested.titles }
+        }
+        state = EditorFolding.reconcile(verified, requested.titles, anchors)
         recordTitles()
         return state
     }

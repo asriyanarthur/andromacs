@@ -10,15 +10,18 @@ package com.example.andromacs.core.parser
  *
  * ```el
  * ;; andromacs folding state — -*- mode: emacs-lisp; -*-
- * ;; version: 1
- * (("mirror/root/notes.org" (0 1) (3 2))
+ * ;; version: 2
+ * (("mirror/root/notes.org" (0 1 "Alpha") (3 2 "Nested"))
  *  ("mirror/root/home.org" (5 1)))
  * ```
  *
  * Top level: alist — string key (mirror-relative path) → list of `(startLine level)`
- * pairs, exactly the [FoldingKey] components. A key whose list is empty is
- * meaningful: "user touched folding, everything expanded" (FR-4) — it beats
- * `#+STARTUP:` on reopen. A key with a malformed pair is skipped entirely
+ * pairs, exactly the [FoldingKey] components. Version 2 adds an optional quoted
+ * title after those numbers, so a clean restore can reject a different headline
+ * that reused the key; v1 pairs stay readable, but are ambiguous at restore and
+ * therefore fail open. A key whose list is empty is meaningful: "user touched
+ * folding, everything expanded" (FR-4) — it beats `#+STARTUP:` on reopen. A key
+ * with a malformed pair is skipped entirely
  * (FR-7); a broken file / wrong version / unbalanced parens yields an empty
  * map (fallback = S-040 in-session behaviour).
  *
@@ -27,7 +30,8 @@ package com.example.andromacs.core.parser
  */
 object FoldingStatePersistence {
 
-    const val STORE_VERSION = 1
+    const val STORE_VERSION = 2
+    private const val LEGACY_STORE_VERSION = 1
 
     /**
      * Reads the restricted alist into `path → FoldingState` (insertion order
@@ -39,7 +43,7 @@ object FoldingStatePersistence {
         val versionLine = lines.firstOrNull { it.trimStart().startsWith(";; version:") }
         if (versionLine != null) {
             val version = versionLine.trimStart().removePrefix(";;").trim().removePrefix("version:").trim().toIntOrNull()
-            if (version != STORE_VERSION) return emptyMap()
+            if (version != STORE_VERSION && version != LEGACY_STORE_VERSION) return emptyMap()
         }
         val tokens = tokenize(lines) ?: return emptyMap()
         return parseAlist(tokens) ?: emptyMap()
@@ -59,7 +63,15 @@ object FoldingStatePersistence {
         )
         val escaped: (String) -> String = { p -> p.replace("\\", "\\\\").replace("\"", "\\\"") }
         val entries = map.map { (path, state) ->
-            val pairs = state.collapsed.joinToString(" ") { key -> "(${key.startLine} ${key.level})" }
+            val pairs = state.collapsed.joinToString(" ") { key ->
+                val coordinates = "${key.startLine} ${key.level}"
+                val title = state.titles[key]
+                if (title == null) {
+                    "($coordinates)"
+                } else {
+                    "($coordinates \"${escaped(title)}\")"
+                }
+            }
             val body = if (pairs.isEmpty()) "" else " $pairs"
             "(\"${escaped(path)}\"$body)"
         }
@@ -164,23 +176,34 @@ object FoldingStatePersistence {
         val key = (tokens[pos] as? Token.Str) ?: return skipToClose(tokens, pos)
         pos++
         val collapsed = mutableSetOf<FoldingKey>()
+        val titles = mutableMapOf<FoldingKey, String>()
         while (pos < tokens.size && tokens[pos] != Token.Close) {
             val pair = tokens[pos]
             if (pair != Token.Open) return skipToClose(tokens, pos)
             if (pos + 3 >= tokens.size) return null
             val a = tokens[pos + 1]
             val b = tokens[pos + 2]
-            val close = tokens[pos + 3]
-            if (a !is Token.Num || b !is Token.Num || close != Token.Close) {
+            if (a !is Token.Num || b !is Token.Num) {
                 return skipToClose(tokens, pos) // malformed pair → entry skipped (FR-7)
             }
             val keyOk = runCatching { FoldingKey(startLine = a.value, level = b.value) }.getOrNull()
             if (keyOk == null) return skipToClose(tokens, pos) // require() failed → skip entry
+            when {
+                // v1 and v2-without-title remain readable, but applyLoaded treats
+                // the missing title as ambiguous and leaves that node expanded.
+                tokens[pos + 3] == Token.Close -> pos += 4
+                pos + 4 < tokens.size &&
+                    tokens[pos + 3] is Token.Str &&
+                    tokens[pos + 4] == Token.Close -> {
+                    titles[keyOk] = (tokens[pos + 3] as Token.Str).value
+                    pos += 5
+                }
+                else -> return skipToClose(tokens, pos)
+            }
             collapsed += keyOk
-            pos += 4
         }
         if (pos >= tokens.size || tokens[pos] != Token.Close) return null
-        return Pair(mapOf(key.value to FoldingState(collapsed = collapsed)), pos + 1)
+        return Pair(mapOf(key.value to FoldingState(collapsed = collapsed, titles = titles)), pos + 1)
     }
 
     /** Advances past the current list's closing `)`; null if the stream breaks. */

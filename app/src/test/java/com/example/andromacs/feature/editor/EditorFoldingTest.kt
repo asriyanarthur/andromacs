@@ -559,6 +559,32 @@ class EditorFoldingTest {
     }
 
     @Test
+    fun persistedFoldRequiresTheSameTitleAndRejectsLegacyAmbiguousKeys() {
+        val key = FoldingKey(0, 1)
+        val saved = FoldingState(collapsed = setOf(key), titles = mapOf(key to "One"))
+        val controller = EditorFoldingController()
+        controller.applyLoaded(document, startup = FoldingState(), persisted = saved)
+        assertEquals(setOf(key), controller.collapsed)
+
+        val renamed = OrgDocument(
+            "folding.org",
+            document.lines,
+            listOf(headline(1, "Renamed", 0, 4, children = listOf(leafTwo)), leafThree),
+        )
+        controller.applyLoaded(renamed, startup = FoldingState(), persisted = saved)
+        assertTrue(controller.collapsed.isEmpty())
+
+        // v1/partial records have no title proof: fail open, never fold another
+        // headline merely because it reused the same line and level.
+        controller.applyLoaded(
+            document,
+            startup = FoldingState(),
+            persisted = FoldingState(collapsed = setOf(key)),
+        )
+        assertTrue(controller.collapsed.isEmpty())
+    }
+
+    @Test
     fun controllerHideAllShowAllToggleAroundTheAnchors() {
         val controller = EditorFoldingController()
         controller.applyLoaded(document, startup = FoldingState(), persisted = null)

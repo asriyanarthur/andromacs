@@ -13,7 +13,7 @@ class FoldingStatePersistenceTest {
 
     private fun snapshot(vararg entries: String) = listOf(
         ";; andromacs folding state — -*- mode: emacs-lisp; -*-",
-        ";; version: 1",
+        ";; version: 2",
         "(" + entries.joinToString("\n") + ")",
     )
 
@@ -34,7 +34,7 @@ class FoldingStatePersistenceTest {
             listOf(
                 ";; header comment",
                 "",
-                ";; version: 1",
+                ";; version: 2",
                 "",
                 "((\"mirror/a.org\" (1 2)))",
                 ";; trailing comment",
@@ -48,7 +48,7 @@ class FoldingStatePersistenceTest {
 
     @Test
     fun `read of a wrong version header yields an empty map`() {
-        assertEquals(emptyMap(), FoldingStatePersistence.read(listOf(";; version: 2", "(\"a.org\" (0 1))")))
+        assertEquals(emptyMap(), FoldingStatePersistence.read(listOf(";; version: 3", "(\"a.org\" (0 1))")))
         assertEquals(emptyMap(), FoldingStatePersistence.read(listOf(";; version: 0", "(\"a.org\" (0 1))")))
     }
 
@@ -159,13 +159,13 @@ class FoldingStatePersistenceTest {
     }
 
     @Test
-    fun `write emits the version-1 header and a single top-level alist`() {
+    fun `write emits the version-2 header and a single top-level alist`() {
         val map = mapOf(
             "mirror/root/notes.org" to FoldingState(collapsed = setOf(FoldingKey(0, 1), FoldingKey(3, 2))),
         )
         val out = FoldingStatePersistence.write(map)
         assertEquals(3, out.size)
-        assertEquals(";; version: 1", out[1])
+        assertEquals(";; version: 2", out[1])
         assertEquals("((\"mirror/root/notes.org\" (0 1) (3 2)))", out[2])
     }
 
@@ -175,7 +175,7 @@ class FoldingStatePersistenceTest {
         assertEquals(
             listOf(
                 ";; andromacs folding state — -*- mode: emacs-lisp; -*-",
-                ";; version: 1",
+                ";; version: 2",
                 "((\"a.org\"))",
             ),
             out,
@@ -201,6 +201,19 @@ class FoldingStatePersistenceTest {
             ),
         )
         assertEquals(written, FoldingStatePersistence.write(FoldingStatePersistence.read(written)))
+    }
+
+    @Test
+    fun `version 2 round-trips titles and still reads legacy pairs`() {
+        val key = FoldingKey(0, 1)
+        val map = mapOf("a.org" to FoldingState(collapsed = setOf(key), titles = mapOf(key to "Alpha")))
+        val written = FoldingStatePersistence.write(map)
+        assertTrue(written.joinToString("\n").contains("(0 1 \"Alpha\")"))
+        assertEquals(map, FoldingStatePersistence.read(written))
+
+        val legacy = FoldingStatePersistence.read(listOf(";; version: 1", "((\"a.org\" (0 1)))"))
+        assertEquals(mapOf("a.org" to FoldingState(collapsed = setOf(key))), legacy)
+        assertTrue(legacy.getValue("a.org").titles.isEmpty())
     }
 
     @Test

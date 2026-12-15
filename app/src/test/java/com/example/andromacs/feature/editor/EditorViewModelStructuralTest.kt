@@ -1,6 +1,7 @@
 package com.example.andromacs.feature.editor
 
 import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.core.editor.ProjectionSelection
 import com.example.andromacs.core.editor.SourceRange
 import com.example.andromacs.core.io.FileFingerprint
 import com.example.andromacs.core.io.save.SaveOutcome
@@ -559,6 +560,25 @@ class EditorViewModelStructuralTest {
 
         assertEquals(OrgOpenTarget.HeadingNotFound, result)
         assertTrue(viewModel.isDirty)
+    }
+
+    @Test
+    fun ordinaryDeleteAfterRevealDropsRemovedSparseLinesAndKeepsOnlyTheCaretTarget() = runTest {
+        val (viewModel, _, _) = loaded()
+        viewModel.orgMatchSparseTree("Beta")
+        advanceUntilIdle()
+        val selection = ProjectionSelection(lines[0], lines[4]) // Alpha+Beta, not Gamma
+
+        viewModel.projectionReveal(viewModel.projectionVisibleRanges(), selection)
+        assertTrue(viewModel.onProjectionEdit(EditorBuffer.RangeEdit(lines[0], lines[4], "")))
+        runCurrent()
+
+        assertEquals(gammaBlock + epsilonBlock, viewModel.text())
+        // The deleted retained/revealed lines cannot transfer to Delta or other
+        // survivors. Only NEW line 0 (Gamma under the caret) remains visible.
+        assertEquals(listOf(SourceRange(0, 8)), viewModel.projectionVisibleRanges())
+        advanceUntilIdle()
+        assertEquals(listOf(SourceRange(0, 8)), viewModel.projectionVisibleRanges())
     }
 
     // --- properties ----------------------------------------------------------

@@ -41,6 +41,12 @@ data class FoldingKey(
  */
 data class FoldingState(
     val collapsed: Set<FoldingKey> = emptySet(),
+    /**
+     * Titles captured at collapse for persistence v2 (T-388). In-memory folding
+     * continues to use the controller's own map; this metadata lets a clean
+     * reload reject a different headline that merely reused startLine/level.
+     */
+    val titles: Map<FoldingKey, String> = emptyMap(),
 ) {
 
     fun isCollapsed(headline: Headline): Boolean = FoldingKey.of(headline) in collapsed

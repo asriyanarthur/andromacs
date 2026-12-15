@@ -101,6 +101,20 @@ class EditorSparseProjectionTest : EditorRouteImeTestBase() {
     }
 
     @Test
+    fun tabAfterSparseFromAFarHiddenPointCyclesTheVisibleMatchInsteadOfEditingItsBody() {
+        setRouteContent(text)
+        caretOnLine(9) // body epsilon: after the last visible run, not on its joint
+        runSparseQuery("Beta")
+        waitText(betaSparse)
+
+        pressKey(AndroidKeyEvent.KEYCODE_TAB)
+
+        waitText("* Alpha\n** Beta\nbody beta\n")
+        assertFlags(cleanFlags)
+        composeRule.onNodeWithTag("editor-undo").assertIsNotEnabled()
+    }
+
+    @Test
     fun tabOnSparseMatch_revealsAndFoldsItsBodyWithoutClearingSparse() {
         setRouteContent(text)
         caretOnLine(2) // "** Beta" in the expanded source

@@ -573,12 +573,13 @@ class EditorViewModel(
         val ranges = projectionVisibleRanges()
         if (ranges.isEmpty()) return
         val first = ranges.first().start
-        val last = ranges.last().endExclusive
 
         fun safe(point: Int): Int {
             val candidate = point.coerceIn(0, text.length)
             if (candidate < first) return first
-            if (candidate > last) return last
+            // candidate >= last is handled below too: if the final visible run
+            // ends in LF, `last` is already the first byte of the HIDDEN next
+            // line. Back off to before that LF exactly as for an interior gap.
             if (ranges.any { candidate >= it.start && candidate < it.endExclusive }) return candidate
             // On the start joint of a gap, or strictly inside one.
             val before = ranges.indexOfLast { it.endExclusive <= candidate }
@@ -681,7 +682,7 @@ class EditorViewModel(
     /** Latest-write-wins, in invocation order, for this buffer's folding snapshots. */
     private fun persistFolding() {
         val store = foldingStore ?: return
-        val snapshot = folding.state
+        val snapshot = folding.state.copy(titles = folding.titles)
         val previous = foldingPersistJob
         foldingPersistJob = viewModelScope.launch {
             previous?.join()
@@ -4918,6 +4919,13 @@ class EditorViewModel(
                 replaceSession = null
                 _replaceState.value = null
                 _replaceDone.value = null
+                // KEEP_THEIRS is a clean external reload, not an edit that may
+                // inherit the old document's line-indexed visibility masks.
+                orgParseRefresh?.cancel()
+                orgParse = null
+                folding.reset()
+                sparse.reset()
+                _sparseNotice.value = null
                 publishEdited(externalBuffer)
                 // The clean buffer now equals the mirror at the external
                 // revision (ревью M86, круг 2, N2).
@@ -4929,6 +4937,7 @@ class EditorViewModel(
                 initWindow(externalBuffer, startLine = null)
                 _selectionRequest.value = null
                 _saveState.value = EditorSaveState.TheirsLoaded
+                applyInitialFolding(externalBuffer)
                 publishHistory()
             }
 

@@ -241,8 +241,9 @@ log "Итог: $TOTAL тестов суммарно, фаз с падениям�
 # и мелком файле) = 710.
 # T-388 (2026-12-15): folding/sparse/structural/org-query/occur guards; полный
 # двухшардовый прогон дал 757 (361+20 и 355+21), без пропавших/дублированных;
-# ревью round 2 добавил +1 stale clipboard instrumented = 758.
-EXPECTED_TOTAL="${EXPECTED_TOTAL:-758}"
+# ревью round 2 добавил +1 stale clipboard instrumented = 758; round 3 добавил
+# +1 sparse point/Tab regression = 759.
+EXPECTED_TOTAL="${EXPECTED_TOTAL:-759}"
 if [[ "$TOTAL" -ne "$EXPECTED_TOTAL" ]]; then
   fail "Полнота сьюта: $TOTAL ≠ ожидаемых $EXPECTED_TOTAL (потери или дубли шардов)"
   exit 1

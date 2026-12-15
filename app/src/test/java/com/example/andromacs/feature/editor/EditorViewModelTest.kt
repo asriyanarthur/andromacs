@@ -3,6 +3,7 @@ package com.example.andromacs.feature.editor
 import com.example.andromacs.core.editor.EditorBuffer
 import com.example.andromacs.core.editor.EditorWindow
 import com.example.andromacs.core.editor.PlanningDate
+import com.example.andromacs.core.editor.SourceRange
 import com.example.andromacs.core.io.FileFingerprint
 import com.example.andromacs.core.io.save.ConflictOutcome
 import com.example.andromacs.core.io.save.ConflictResolution
@@ -294,6 +295,44 @@ class EditorViewModelTest {
         assertEquals(EditorSaveState.TheirsLoaded, viewModel.saveState.value)
         // Ревью M86, круг 2 (N2): чистый буфер равен зеркалу на ревизии внешнего файла.
         assertEquals(3L, viewModel.loadedMirrorRevision)
+    }
+
+    @Test
+    fun `keep theirs resets old fold and sparse masks before showing external bytes`() = runTest {
+        val conflict = SaveConflict(
+            relativePath = "todo.org",
+            manifestFingerprint = FileFingerprint.of("old\n".toByteArray()),
+            externalFingerprint = FileFingerprint.of("external\n".toByteArray()),
+        )
+        val externalBytes = "* External\nsecret\n".toByteArray()
+        val saveRepository = FakeSaveRepository(SaveOutcome.Conflict(conflict)).apply {
+            resolveResult = ConflictOutcome.TheirsLoaded(
+                bytes = externalBytes,
+                fingerprint = FileFingerprint.of(externalBytes),
+                revision = 3,
+            )
+        }
+        val viewModel = viewModel(
+            FakeEditorRepository(EditorLoadResult.Loaded(EditorBuffer.fromText("* Alpha\nbody\n"))),
+            saveRepository = saveRepository,
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        viewModel.orgCycle(0)
+        advanceUntilIdle()
+        viewModel.orgMatchSparseTree("Alpha")
+        advanceUntilIdle()
+        assertEquals(MxSetPropertyResult.OK, viewModel.mxSetProperty(0, "Effort", "1h"))
+        viewModel.save()
+        advanceUntilIdle()
+
+        viewModel.resolveConflict(ConflictResolution.KEEP_THEIRS)
+        advanceUntilIdle()
+
+        assertEquals("* External\nsecret\n", (viewModel.state.value as EditorState.Loaded).buffer.text())
+        assertEquals(listOf(SourceRange(0, externalBytes.size)), viewModel.projectionVisibleRanges())
+        assertFalse(viewModel.isDirty)
     }
 
     @Test
