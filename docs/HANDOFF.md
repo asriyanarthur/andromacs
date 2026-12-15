@@ -1,4 +1,4 @@
-# HANDOFF — точка возобновления (2026-12-15, T-388 круг 9)
+# HANDOFF — точка возобновления (2026-12-15, T-388 круг 10)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md) и
 > [BACKLOG.md](BACKLOG.md). Здесь только точка возобновления (R-HANDOFF);
@@ -7,16 +7,16 @@
 
 ## Статус
 
-- **T-388 in-progress — ветка `task/T-388`, круги 1–9 закоммичены, NOT
+- **T-388 in-progress — ветка `task/T-388`, круги 1–10 закоммичены, NOT
   pushed, `main` не тронут** ([T-388](tasks/T-388-editor-folding-sparse-structural-parity.md),
   «Точка возобновления» там же). Реализация + Maestro 112/113 + visual готовы.
-  [Ревью round 1](reviews/T-388-review-round1.md) 0/5/2 и
-  [round 2](reviews/T-388-review-round2.md) 0/2/1 закрыты тестами: stale parse,
-  OLD/NEW spans, sparse subtree identity, copy/clipboard, other-file heading и
-  persistence. Initial folding не делает лишний large-file parse; 1MiB+ зелёный,
-  400k — известный T-394. Зелёное: app JVM **1557/1557**, device guards **94/94**,
-  Maestro regression **8/8** (`build/T-388-maestro-regression.log`). Дальше:
-  финальный `check.sh` → R-REVIEW-IND round 3 → при PASS merge в `main`
+  Ревью round 1–3 закрыто тестами: stale parse, OLD/NEW spans, sparse deletion и
+  subtree identity, point после visibility, external reload, persistence. Формат
+  folding persistence v2 несёт title; legacy без title fail-open. Зелёное: app JVM
+  **1560/1560**, device guards **95/95**, Maestro regression **8/8**
+  (`build/T-388-maestro-regression.log`). Последний connected: 758 полнота + один
+  Agenda picker FAIL → targeted PASS на том же AVD (testing-flaky п.54).
+  Дальше: финальный `check.sh` → R-REVIEW-IND round 4 → при PASS merge в `main`
   (ADR-0028) → финальный debug-деплой. Остатки — в task-файле.
    Dogfood 2 fix принят: `TAB` локально циклит тело в sparse/после isearch;
    app JVM 1529/1529, sparse + folding device 20/20. APK собран на чистом
@@ -98,7 +98,7 @@
 ## Следующие шаги
 
 1. **T-388 (ветка `task/T-388`):** продолжать с «Точки возобновления»
-   task-файла — ревью R-REVIEW-IND round 3, merge, финальный деплой. Уроки круга 4 —
+   task-файла — ревью R-REVIEW-IND round 4, merge, финальный деплой. Уроки круга 4 —
    [lessons.md](lessons.md), раздел T-388 (обязателен к прочтению перед
    правкой keymap/поля). Затем T-389 (полный гейт M87 + dogfood); T-394 — по
    команде (блокирует гейт T-389). Push — по команде.
@@ -109,7 +109,7 @@
 ## Машинные заметки
 
 - `. scripts/env.sh`; полный connected — `scripts/connected-shard.sh`
-  (`EXPECTED_TOTAL` = 758; при добавлении instrumented-тестов обновить — он
+  (`EXPECTED_TOTAL` = 759; при добавлении instrumented-тестов обновить — он
   же ловит утерянные тесты); Maestro — `.maestro/run.sh --only <список>
   --device <id> --no-build --keep-emulator` (в `--only` обязателен `00`;
   `65` на первом прогоне списка падает на шаге 13 — R-RERUN в паре с `00`).
