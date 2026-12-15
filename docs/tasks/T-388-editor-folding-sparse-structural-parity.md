@@ -127,14 +127,13 @@ dirty EditorBuffer, god-ViewModel, parser-per-point/keystroke и скрытог�
 
 ## Точка возобновления
 
-Ветка `task/T-388`, круги 1–5 закоммичены (`9f467de8` — org-query);
-полный app JVM **1537/1537**, instrumented круга 5 **55/55** на `emulator-5554`
-(`build/T-388-org-query-jvm.log`, `build/T-388-org-query-instr-all.log`).
-Все пункты Dogfood (1–6) подтверждены владельцем; далее (1) instrumented
-`EditorOccurNavigationProjectionTest` (occur → скрытая цель → targeted reveal);
-(2) Maestro-флоу folding/sparse/свойств/поддерева с R-TRACE + visual light/dark;
-(3) `scripts/check.sh` → R-PRE-REV → R-REVIEW-IND → merge в `main` (ADR-0028) →
-деплой. Осознанные остатки круга 4 (не блокируют, проверить на dogfood):
+Ветка `task/T-388`, круги 1–6 закоммичены (`eb7f69d6` — occur instrumented);
+полный app JVM **1537/1537**, все именованные instrumented guards **92/92**
+на `emulator-5554` (`build/T-388-c6-guards-instr.log`). Все пункты Dogfood (1–6)
+подтверждены владельцем; далее (1) Maestro-флоу folding/sparse/свойств/поддерева
+с R-TRACE + visual light/dark; (2) `scripts/check.sh` → R-PRE-REV → R-REVIEW-IND
+→ merge в `main` (ADR-0028) → деплой. Осознанные остатки круга 4 (не блокируют,
+проверить на dogfood):
 сканер лиц работает по видимому тексту — строка сразу после стыка может получить
 чужой контекст (список/таблица через разрыв); пакетные правки (occur-edit, MC
 fan-out) не сдвигают якоря до debounce-парса; Enter внутри строки свёрнутого
