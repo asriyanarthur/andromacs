@@ -98,47 +98,89 @@ internal object EditorFolding {
         return FoldingState(collapsed = kept.toSet())
     }
 
+    /** The folding state moved with one content edit (see [applyEdit]). */
+    data class Shifted(
+        val anchors: List<EditorFoldAnchor>,
+        val collapsed: Set<FoldingKey>,
+        val titles: Map<FoldingKey, String>,
+    )
+
     /**
-     * Shifts collapsed keys with ONE content edit, before the next parse
-     * (AC-4: anchors follow edit deltas, typing never waits for the parser).
+     * Moves anchors AND collapsed keys with ONE content edit, before the
+     * next parse (AC-4: anchors follow edit deltas, typing never waits for
+     * the parser). The projection reads the anchors at once, so a fold never
+     * flickers or hides the wrong lines between the edit and the parse.
      *
-     * A key below the edit range moves by the line delta; a key whose own
-     * headline line the edit touched is dropped — ambiguous → revealed
-     * (FR-15). `editedEndLineExclusive == 0` means the caller does not know
-     * the exact span: nothing is shifted then, the debounced parse reconciles.
+     * [editedLine] is the first NEW-buffer line the edit touched,
+     * [editedEndLineExclusive] the line past the last one. A position at or
+     * below the edit moves by the line delta. A headline line inside the
+     * touched range is revealed — except when the edit stayed inside that
+     * one line (no line added or removed): a title typed on a folded
+     * headline moves no anchor, so the fold stays and the parse re-checks
+     * its level and title (FR-15). A subtree END strictly inside the touched
+     * range means the edit crossed that boundary: ambiguous → revealed.
+     * `editedEndLineExclusive <= 0` — the caller does not know the span:
+     * nothing moves, the debounced parse reconciles.
      */
-    fun applyLineEdit(
+    fun applyEdit(
+        anchors: List<EditorFoldAnchor>,
         collapsed: Set<FoldingKey>,
         titles: Map<FoldingKey, String>,
         oldLineCount: Int,
         newLineCount: Int,
         editedLine: Int,
         editedEndLineExclusive: Int,
-    ): Pair<Set<FoldingKey>, Map<FoldingKey, String>> {
-        if (collapsed.isEmpty() || editedEndLineExclusive <= 0) return collapsed to titles
+        insertedAtLineStart: Boolean = false,
+    ): Shifted {
+        if ((anchors.isEmpty() && collapsed.isEmpty()) || editedEndLineExclusive <= 0) {
+            return Shifted(anchors, collapsed, titles)
+        }
         val delta = newLineCount - oldLineCount
         val touched = editedLine until editedEndLineExclusive
+        val inLine = delta == 0 && touched.count() == 1
+
+        /**
+         * A headline start line under the edit; `null` — revealed. An
+         * insertion of whole lines before the first byte of that line moves
+         * the headline down intact: it shifts like a line below the edit.
+         */
+        fun startLine(line: Int): Int? = when {
+            line >= editedEndLineExclusive || (insertedAtLineStart && line == editedLine) ->
+                (line + delta).takeIf { it in 0 until maxOf(1, newLineCount) }
+
+            line in touched -> if (inLine) line else null
+            else -> line
+        }
+
+        /** An exclusive subtree end under the edit; `null` — the edit crossed it. */
+        fun endLine(line: Int): Int? = when {
+            line >= editedEndLineExclusive || (insertedAtLineStart && line > editedLine) ->
+                (line + delta).takeIf { it in 1..newLineCount }
+
+            line <= editedLine -> line
+            else -> null
+        }
+
+        val nextAnchors = mutableListOf<EditorFoldAnchor>()
+        for (anchor in anchors) {
+            val start = startLine(anchor.key.startLine) ?: continue
+            val end = endLine(anchor.subtreeEndLine) ?: continue
+            if (end <= start) continue
+            nextAnchors += EditorFoldAnchor(FoldingKey(start, anchor.key.level), anchor.title, end)
+        }
         val nextCollapsed = mutableSetOf<FoldingKey>()
         val nextTitles = mutableMapOf<FoldingKey, String>()
         for (key in collapsed) {
-            when {
-                key.startLine in touched -> Unit // the headline itself changed → reveal
-
-                delta != 0 && key.startLine >= editedEndLineExclusive -> {
-                    val shiftedLine = key.startLine + delta
-                    if (shiftedLine < 0) continue
-                    val shifted = FoldingKey(startLine = shiftedLine, level = key.level)
-                    nextCollapsed += shifted
-                    titles[key]?.let { title -> nextTitles[shifted] = title }
-                }
-
-                else -> {
-                    nextCollapsed += key
-                    titles[key]?.let { title -> nextTitles[key] = title }
-                }
-            }
+            val start = startLine(key.startLine) ?: continue
+            val shifted = FoldingKey(start, key.level)
+            nextCollapsed += shifted
+            // The recorded title is the reference of the parse's check. An
+            // in-line edit may have rewritten it: forget it, the parse that
+            // keeps the fold records the verified title again.
+            val titleKept = !(inLine && key.startLine in touched)
+            if (titleKept) titles[key]?.let { title -> nextTitles[shifted] = title }
         }
-        return nextCollapsed.toSet() to nextTitles
+        return Shifted(nextAnchors, nextCollapsed, nextTitles)
     }
 
     /**
@@ -225,6 +267,36 @@ internal object EditorFolding {
         }
         return out
     }
+
+    /**
+     * Collapsed keys whose hidden subtree meets the canonical range
+     * `[start, endExclusive)` (S-066 FR-12/FR-4). A non-empty range reveals
+     * every subtree it overlaps; a collapsed point reveals only what strictly
+     * contains it — a joint is a visible position and unfolds nothing.
+     */
+    fun foldedInto(
+        anchors: List<EditorFoldAnchor>,
+        collapsed: Set<FoldingKey>,
+        lineCount: Int,
+        lineStartOffset: (Int) -> Int,
+        start: Int,
+        endExclusive: Int,
+    ): Set<FoldingKey> {
+        if (collapsed.isEmpty()) return emptySet()
+        return anchors.asSequence()
+            .filter { it.key in collapsed }
+            .filter { anchor ->
+                val hiddenStart = lineStartOffset((anchor.key.startLine + 1).coerceAtMost(lineCount))
+                val hiddenEnd = lineStartOffset(anchor.subtreeEndLine.coerceAtMost(lineCount))
+                hiddenEnd > hiddenStart && if (start == endExclusive) {
+                    hiddenStart < start && start < hiddenEnd
+                } else {
+                    hiddenStart < endExclusive && start < hiddenEnd
+                }
+            }
+            .map { it.key }
+            .toSet()
+    }
 }
 
 /**
@@ -272,12 +344,20 @@ internal class EditorSparseController {
      */
     private var revealedLines: Set<Int> = emptySet()
 
+    /**
+     * The parse the current lines describe. Kept so that a synchronous
+     * targeted reveal ([revealLines]) can walk the ancestor chain without a
+     * parser call — the view model already holds this very instance.
+     */
+    private var lastDocument: OrgDocument? = null
+
     val isActive: Boolean get() = !query.isNullOrBlank()
 
     fun reset() {
         query = null
         retainedLines = emptySet()
         revealedLines = emptySet()
+        lastDocument = null
     }
 
     /**
@@ -288,8 +368,12 @@ internal class EditorSparseController {
      */
     fun apply(document: OrgDocument, rawQuery: String): EditorSparseOutcome {
         val nextQuery = rawQuery.trim().takeUnless { it.isEmpty() }
+        // "No sparse tree" and "a sparse tree with no visible line" are both
+        // an empty line set: the activity itself is part of the change.
+        val wasActive = isActive
         val before = visibleLines()
         query = nextQuery
+        lastDocument = document
         retainedLines = retainedHeadlineLines(document, nextQuery)
         // A new query replaces the old targeted reveals: they belonged to the
         // old sparse tree and must not leak into the new projection.
@@ -298,23 +382,52 @@ internal class EditorSparseController {
         return EditorSparseOutcome(
             query = nextQuery,
             matchCount = if (nextQuery == null) 0 else countMatches(document, nextQuery),
-            changed = before != after,
+            changed = wasActive != isActive || before != after,
         )
     }
 
     /** Re-applies the active query to a fresh parse after an edit. */
     fun onParsed(document: OrgDocument) {
+        lastDocument = document
         if (!isActive) {
             retainedLines = emptySet()
             revealedLines = emptySet()
             return
         }
-        retainedLines = retainedHeadlineLines(document, query)
+        // Emacs parity: the tree is set once by the command, typing does not
+        // re-run it. A headline that stops matching stays visible — a line
+        // must never vanish under the caret — and a new match joins.
+        retainedLines = retainedLines + retainedHeadlineLines(document, query)
         // Keep the explicitly revealed lines: an edit above them did not make
         // them stale, and dropping the reveal on a dirty parse would widen or
         // hide a target the user just navigated to. A line past the new end
         // is ignored by `hiddenRanges`.
         revealedLines = revealedLines.filter { it in 0 until document.lines }.toSet()
+    }
+
+    /**
+     * Moves the sparse lines with ONE content edit before the next parse
+     * (T-388 AC-4): lines at or below the edit shift by the line delta; a
+     * line the edit touched stays visible whatever it now reads — the user
+     * is typing on it.
+     */
+    fun onLineEdit(
+        oldLineCount: Int,
+        newLineCount: Int,
+        editedLine: Int,
+        editedEndLineExclusive: Int,
+        insertedAtLineStart: Boolean = false,
+    ) {
+        if (!isActive || editedEndLineExclusive <= 0) return
+        val delta = newLineCount - oldLineCount
+        // Lines inserted before the start of a line move that line too.
+        val firstMoved = if (insertedAtLineStart) editedLine else editedEndLineExclusive
+        fun shift(lines: Set<Int>): Set<Int> =
+            lines.mapTo(mutableSetOf()) { if (it >= firstMoved) it + delta else it }
+        retainedLines = shift(retainedLines)
+        revealedLines = shift(revealedLines)
+        val touched = editedLine until minOf(editedEndLineExclusive.coerceAtLeast(editedLine), newLineCount)
+        retainedLines = retainedLines + touched.filter { it >= 0 }
     }
 
     /**
@@ -330,6 +443,26 @@ internal class EditorSparseController {
         if (additions.all { it in visibleLines() }) return false
         revealedLines = revealedLines + additions
         return true
+    }
+
+    /**
+     * Targeted reveal of every line of `[fromLine, toLine]` with its
+     * ancestors (S-066 FR-12): what an ambiguous edit met becomes visible,
+     * nothing else. One pass over the range, no per-line set copies.
+     */
+    fun revealLines(fromLine: Int, toLine: Int): Boolean {
+        val document = lastDocument ?: return false
+        if (!isActive || toLine < fromLine) return false
+        val known = visibleLines().toMutableSet()
+        var changed = false
+        for (line in fromLine.coerceAtLeast(0)..minOf(toLine, document.lines - 1)) {
+            for (ancestor in ancestorsOfLine(document, line)) {
+                if (known.add(ancestor.startLine)) changed = true
+            }
+            if (known.add(line)) changed = true
+        }
+        if (changed) revealedLines = known - retainedLines
+        return changed
     }
 
     /** Visible source lines of the sparse projection, in source order. */
@@ -427,7 +560,7 @@ internal class EditorFoldingController {
     var state: FoldingState = FoldingState()
         private set
 
-    /** Title each collapsed node had when it was folded (FR-15 guard). */
+    /** Title each collapsed node had at its last verified parse (FR-15 guard). */
     var titles: Map<FoldingKey, String> = emptyMap()
         private set
 
@@ -447,31 +580,46 @@ internal class EditorFoldingController {
         headlineLines = emptySet()
     }
 
+    /**
+     * The title every collapsed node has in the current anchors — the
+     * reference the next parse compares it with. Called when the anchors
+     * are known to describe the collapsed nodes: after a parse, a load or
+     * a hide-all.
+     */
+    private fun recordTitles() {
+        val byKey = anchors.associateBy { it.key }
+        titles = state.collapsed.mapNotNull { key -> byKey[key]?.let { key to it.title } }.toMap()
+    }
+
     /** Reconciles the state with a fresh parse of the current buffer. */
     fun onParsed(document: OrgDocument) {
         anchors = EditorFolding.anchorsOf(document)
         headlineLines = EditorFolding.headlineLines(document)
         state = EditorFolding.reconcile(state.collapsed, titles, anchors)
-        titles = titles.filterKeys { it in state.collapsed }
+        recordTitles()
     }
 
-    /** Edit-delta shift (AC-4); the debounced parse validates the result. */
+    /** Edit-delta shift (AC-4): anchors and keys move at once; the debounced parse validates the result. */
     fun onLineEdit(
         oldLineCount: Int,
         newLineCount: Int,
         editedLine: Int,
         editedEndLineExclusive: Int,
+        insertedAtLineStart: Boolean = false,
     ) {
-        val (collapsed, titles) = EditorFolding.applyLineEdit(
+        val shifted = EditorFolding.applyEdit(
+            anchors = anchors,
             collapsed = state.collapsed,
-            titles = this.titles,
+            titles = titles,
             oldLineCount = oldLineCount,
             newLineCount = newLineCount,
             editedLine = editedLine,
             editedEndLineExclusive = editedEndLineExclusive,
+            insertedAtLineStart = insertedAtLineStart,
         )
-        state = FoldingState(collapsed = collapsed)
-        this.titles = titles
+        anchors = shifted.anchors
+        state = FoldingState(collapsed = shifted.collapsed)
+        titles = shifted.titles
     }
 
     /**
@@ -487,7 +635,7 @@ internal class EditorFoldingController {
         anchors = EditorFolding.anchorsOf(document)
         headlineLines = EditorFolding.headlineLines(document)
         state = EditorFolding.reconcile((persisted ?: startup).collapsed, emptyMap(), anchors)
-        titles = emptyMap()
+        recordTitles()
         return state
     }
 
@@ -504,12 +652,32 @@ internal class EditorFoldingController {
         val target = anchors.map { it.key }.toSet()
         if (target == state.collapsed) return false
         state = FoldingState(collapsed = target)
-        titles = emptyMap()
+        recordTitles()
         return true
     }
 
-    /** `true` when the current point line is a headline (Tab routing). */
-    fun isHeadlineLine(line: Int): Boolean = line in headlineLines
+    /**
+     * Targeted reveal (S-066 FR-12/FR-4): unfolds exactly [keys] and
+     * nothing else. A key that is not collapsed changes nothing.
+     */
+    fun reveal(keys: Collection<FoldingKey>): Boolean {
+        if (keys.isEmpty()) return false
+        val kept = state.collapsed - keys.toSet()
+        if (kept.size == state.collapsed.size) return false
+        state = FoldingState(collapsed = kept)
+        titles = titles.filterKeys { it in kept }
+        return true
+    }
+
+    /** Unfolds every collapsed subtree meeting the canonical range. */
+    fun reveal(
+        start: Int,
+        endExclusive: Int,
+        lineCount: Int,
+        lineStartOffset: (Int) -> Int,
+    ): Boolean = reveal(
+        EditorFolding.foldedInto(anchors, state.collapsed, lineCount, lineStartOffset, start, endExclusive),
+    )
 
     /**
      * `org-cycle` on the headline at [line]. [point] is the absolute caret;

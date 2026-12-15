@@ -85,7 +85,6 @@ import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -146,6 +145,7 @@ import com.example.andromacs.feature.mx.MxCommand
 import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.feature.mx.MxFab
 import com.example.andromacs.feature.mx.MxPaletteSheet
+import com.example.andromacs.feature.links.IdLinkRepository
 import com.example.andromacs.feature.occur.OccurController
 import com.example.andromacs.feature.occur.OccurLauncher
 import com.example.andromacs.feature.occur.OccurRegexDialog
@@ -274,8 +274,6 @@ fun EditorRoute(
     onOpenCapture: (() -> Unit)? = null,
     /** S-050 FR-3: refile of the headline under the cursor. */
     onRefile: ((Int) -> Unit)? = null,
-    /** S-050 FR-3: properties of the headline under the cursor. */
-    onProperties: ((Int) -> Unit)? = null,
     /** S-050 FR-3: file version history; `null` hides the command. */
     onOpenVersions: (() -> Unit)? = null,
     /**
@@ -315,16 +313,25 @@ fun EditorRoute(
      */
     onToggleTruncateLines: () -> Unit = {},
     /**
-     * Cross-session folding store (T-388, S-066 FR-8): `null` — folding
-     * stays in memory (direct calls/tests). The route passes the app-private
-     * `andromacs-folding.el` store.
+     * Cross-session folding store (T-388, S-066 FR-8): the app-wide
+     * `andromacs-folding.el` store, passed by AppRoot. `null` (direct
+     * calls/tests) — folding stays in memory: a test never reads or writes
+     * the device file through a fixture path another test shares.
      */
     foldingStore: EditorFoldingStore? = null,
+    /**
+     * `[[id:UUID]]` links of `org-open-at-point` resolve through the Room
+     * index (S-009 §18 FR-ID3, T-234). `null` (direct calls/tests) — an `id:`
+     * link answers «not found», nothing is looked up.
+     */
+    idLinkRepository: IdLinkRepository? = null,
+    /**
+     * `org-open-at-point` on a link to ANOTHER mirror file (S-066 FR-6,
+     * T-388): typed navigation of AppRoot. `null` (direct calls/tests) —
+     * in-place targets still work, another file reports «not found».
+     */
+    onOpenFileLink: ((path: String, startLine: Int?) -> Unit)? = null,
 ) {
-    // T-388 (S-066 FR-8): the app-private `andromacs-folding.el` store of
-    // the process; one instance for every buffer of the session.
-    val appContext = LocalContext.current
-    val foldingStore = remember { FileEditorFoldingStore(appContext) }
     val viewModel: EditorViewModel = viewModel(
         key = "editor:$relativePath",
         factory = EditorViewModel.factory(
@@ -337,8 +344,28 @@ fun EditorRoute(
             bufferRegistry = bufferRegistry,
             killRing = killRing,
             foldingStore = foldingStore,
+            idLinkRepository = idLinkRepository,
         ),
     )
+    // T-388 (S-066 FR-6): the view model resolves from the live buffer; the
+    // route owns the jump inside it and the navigation out of it.
+    val orgLink = remember(viewModel) {
+        OrgLinkBinding(
+            resolve = viewModel::resolveOpenAtPoint,
+            jumpToLine = viewModel::jumpToLine,
+            openFile = onOpenFileLink,
+        )
+    }
+    // T-388 (S-066 FR-5/FR-13): properties and the explicit subtree commands
+    // edit the live buffer of this view model.
+    val orgStructural = remember(viewModel) {
+        OrgStructuralBinding(
+            cut = viewModel::orgCutSubtree,
+            copy = viewModel::orgCopySubtree,
+            move = viewModel::orgMoveSubtree,
+            setProperty = viewModel::mxSetProperty,
+        )
+    }
     // S-050 FR-5: the Emacs export flow is the same ViewModel/dialogs as the
     // outline (S-016 US-23), keyed by path so reopening starts a fresh flow.
     val exportViewModel: EmacsExportViewModel? =
@@ -558,11 +585,12 @@ fun EditorRoute(
             onMxNarrowToSubtree = viewModel::mxNarrowToSubtree,
             onMxClockIn = viewModel::mxClockIn,
             onMxClockOut = viewModel::mxClockOut,
-            // S-050 FR-3: cross-screen команды (clean-only в EditorContent).
+            // S-050 FR-3: cross-screen commands (clean-only в EditorContent).
+            // T-388 (S-066 FR-5): properties are a buffer edit — the route
+            // owns no properties screen any more.
             onOpenAgenda = onOpenAgenda,
             onOpenCapture = onOpenCapture,
             onRefile = onRefile,
-            onProperties = onProperties,
             onOpenVersions = onOpenVersions,
             onExport = exportViewModel?.let { vm -> { vm.start() } },
             knownDirty = dirty,
@@ -577,6 +605,10 @@ fun EditorRoute(
             onOrgMatchSparseTree = viewModel::orgMatchSparseTree,
             sparseNotice = sparseNotice,
             onIsHeadlineLine = viewModel::isHeadlineLine,
+            // T-388 (S-066 FR-6): org-open-at-point.
+            orgLink = orgLink,
+            // T-388 (S-066 FR-5/FR-13): properties and subtree commands.
+            orgStructural = orgStructural,
             onTableTab = viewModel::onTableTab,
             onOpenDrawer = onOpenDrawer,
             findPanelOpen = findPanelOpen,
@@ -893,6 +925,10 @@ fun EditorScreen(
     onIsHeadlineLine: (Int) -> Boolean = { false },
     /** Table Tab action (S-033 FR-B1); consumed before the Org routing. */
     onTableTab: (Int) -> Boolean = { false },
+    /** T-388 (S-066 FR-6): `org-open-at-point`; `null` — the command explains it cannot open. */
+    orgLink: OrgLinkBinding? = null,
+    /** T-388 (S-066 FR-5/FR-13): properties and the subtree commands; `null` hides them. */
+    orgStructural: OrgStructuralBinding? = null,
     onSave: () -> Unit = {},
     onResolveConflict: (ConflictResolution) -> Unit = {},
     onSaveCopy: () -> Unit = {},
@@ -932,7 +968,6 @@ fun EditorScreen(
     onOpenAgenda: (() -> Unit)? = null,
     onOpenCapture: (() -> Unit)? = null,
     onRefile: ((Int) -> Unit)? = null,
-    onProperties: ((Int) -> Unit)? = null,
     onOpenVersions: (() -> Unit)? = null,
     /** S-050 FR-5: export flow; `null` hides `org-export`. */
     onExport: (() -> Unit)? = null,
@@ -1117,6 +1152,8 @@ fun EditorScreen(
                     sparseNotice = sparseNotice,
                     onIsHeadlineLine = onIsHeadlineLine,
                     onTableTab = onTableTab,
+                    orgLink = orgLink,
+                    orgStructural = orgStructural,
                     onSave = onSave,
                     onUndo = onUndo,
                     onRedo = onRedo,
@@ -1134,7 +1171,6 @@ fun EditorScreen(
                     onOpenAgenda = onOpenAgenda,
                     onOpenCapture = onOpenCapture,
                     onRefile = onRefile,
-                    onProperties = onProperties,
                     onOpenVersions = onOpenVersions,
                     onExport = onExport,
                     todoKeywords = todoKeywords,
@@ -1331,6 +1367,10 @@ private fun EditorContent(
     onIsHeadlineLine: (Int) -> Boolean = { false },
     /** Table Tab action (S-033 FR-B1); consumed before the Org routing. */
     onTableTab: (Int) -> Boolean = { false },
+    /** T-388 (S-066 FR-6): `org-open-at-point` — see [EditorScreen]. */
+    orgLink: OrgLinkBinding? = null,
+    /** T-388 (S-066 FR-5/FR-13): properties and the subtree commands — see [EditorScreen]. */
+    orgStructural: OrgStructuralBinding? = null,
     onSave: () -> Unit = {},
     onUndo: () -> Unit = {},
     onRedo: () -> Unit = {},
@@ -1351,7 +1391,6 @@ private fun EditorContent(
     onOpenAgenda: (() -> Unit)? = null,
     onOpenCapture: (() -> Unit)? = null,
     onRefile: ((Int) -> Unit)? = null,
-    onProperties: ((Int) -> Unit)? = null,
     onOpenVersions: (() -> Unit)? = null,
     /** S-050 FR-5: export flow. */
     onExport: (() -> Unit)? = null,
@@ -1771,13 +1810,23 @@ private fun EditorContent(
         onOpenAgenda,
         onOpenCapture,
         onRefile,
-        onProperties,
         onOpenVersions,
         onExport,
+        orgLink,
+        orgStructural,
     ) {
         MxCommands.forEditor().filter { command ->
             when (command.id) {
                 MxCommands.OCCUR -> onOccur != null
+                // T-388 (S-066 FR-6): the route wires the resolver (FR-T5 pattern).
+                MxCommands.ORG_OPEN_AT_POINT -> orgLink != null
+                // T-388 (S-066 FR-5/FR-13): the buffer-editing commands of the route.
+                MxCommands.ORG_SET_PROPERTY,
+                MxCommands.ORG_CUT_SUBTREE,
+                MxCommands.ORG_COPY_SUBTREE,
+                MxCommands.ORG_MOVE_SUBTREE_UP,
+                MxCommands.ORG_MOVE_SUBTREE_DOWN,
+                -> orgStructural != null
                 MxCommands.PROJECT_REPLACE,
                 MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
                 -> onProjectReplace != null
@@ -1787,7 +1836,6 @@ private fun EditorContent(
                 MxCommands.ORG_AGENDA_LIST -> onOpenAgenda != null
                 MxCommands.ORG_CAPTURE -> onOpenCapture != null
                 MxCommands.ORG_REFILE -> onRefile != null
-                MxCommands.ORG_SET_PROPERTY -> onProperties != null
                 MxCommands.ORG_VERSION_HISTORY -> onOpenVersions != null
                 MxCommands.ORG_EXPORT -> onExport != null
                 else -> true
@@ -1900,15 +1948,6 @@ private fun EditorContent(
     // its output transformation, see [EditorOutputTransformation]).
 
     /**
-     * Absolute document offset of the field's first character (S-033 FR-B3):
-     * the window origin in windowed mode, the start of the narrowed focus
-     * range in the narrowed whole-file path, `0` for the whole document —
-     * whatever the field shows NOW: while a window shift waits for an IME
-     * composition the VM prop is already the new window (T-376).
-     */
-    fun fieldOrigin(): Int = field.origin
-
-    /**
      * Absolute document offset of the field's cursor — координатное
      * пространство M-x-команд редактора (заголовок/TODO/ID/timestamp).
      * T-371 (dogfood M85: «C-SPC → C-f застревает»): с активным mark поле
@@ -1940,7 +1979,7 @@ private fun EditorContent(
         } else {
             absoluteCursorOffset()
         }
-        return p.coerceIn(0, field.origin + field.textLength)
+        return p.coerceIn(0, projection?.source?.length ?: (field.origin + field.textLength))
     }
 
     /**
@@ -1954,6 +1993,23 @@ private fun EditorContent(
     fun showSelection(selection: ProjectionSelection) {
         caretFollowSuspended = false
         field.syncVm(selection)
+    }
+
+    /**
+     * The region `M-w` copies (S-059 FR-4, T-388): the canonical source
+     * range, hidden bytes between its ends included (ADR-0027 §5). With a
+     * mark it is the region the view model holds — the motion that set the
+     * point named one side of a fold joint, while the field's own mapping of
+     * a joint may name the other. A touch selection (no mark) is the field's.
+     * An empty range makes `kill-ring-save` the «Mark is not set» no-op.
+     */
+    fun canonicalRegion(): Pair<Int, Int> {
+        field.sync()
+        if (markState.active && markState.start != markState.endExclusive) {
+            return markState.start to markState.endExclusive
+        }
+        val absolute = field.absoluteSelection
+        return absolute.min to absolute.max
     }
 
     /**
@@ -2016,12 +2072,35 @@ private fun EditorContent(
             sparseNoMatches = false
         }
     }
+    // Only the query is reset here: the banner belongs to the notice effect.
+    // A parse that answers within the frame the dialog closes would otherwise
+    // have its banner wiped by this effect (both run in one recomposition).
     LaunchedEffect(sparseDialogOpen) {
         if (!sparseDialogOpen) {
             sparseQuery = ""
-            sparseNoMatches = false
         }
     }
+
+    // T-388 (S-066 FR-6): org-open-at-point. The resolution runs in this
+    // scope (the VM suspends on the parse and the id index); the dialog only
+    // explains an outcome, it owns nothing durable. The texts are read in
+    // composition — never from inside the callback (lint).
+    val linkScope = rememberCoroutineScope()
+    var linkMessage by remember { mutableStateOf<EditorLinkMessage?>(null) }
+    val linkNone = stringResource(R.string.editor_link_none)
+    val linkNotFound = stringResource(R.string.editor_link_not_found)
+    val linkIdNotFound = stringResource(R.string.editor_link_id_not_found)
+    val linkExternal = stringResource(R.string.editor_link_external)
+    val linkInvalid = stringResource(R.string.editor_link_invalid)
+
+    // T-388 (S-066 FR-5): org-set-property. The dialog owns nothing durable;
+    // the target is the headline under the point when the command ran (the
+    // dialog is modal, the buffer cannot move meanwhile).
+    var propertyDialogOpen by rememberSaveable { mutableStateOf(false) }
+    var propertyKey by rememberSaveable { mutableStateOf("") }
+    var propertyValue by rememberSaveable { mutableStateOf("") }
+    var propertyError by remember { mutableStateOf<Int?>(null) }
+    var propertyPoint by remember { mutableStateOf<Int?>(null) }
     // T-393: the corpus is built when a query needs it. Readily, it cost a
     // whole-document string on every edit of the buffer.
     val findCorpus = remember(buffer, narrowWindow, narrowEndOffset) {
@@ -2108,8 +2187,11 @@ private fun EditorContent(
         // The layout of the text the field shows now, and a measured viewport:
         // either still missing — the key changes and the effect runs again.
         if (length != field.textLength || scrollState.viewportSize <= 0) return@LaunchedEffect
-        val local = target - field.origin
-        if (local < 0 || local > length) return@LaunchedEffect
+        // T-388: through the runs the field shows — a folded or sparse
+        // projection is not one contiguous window. A hidden target waits for
+        // the jump that reveals it (the text key changes and this runs again).
+        val local = field.visibleOffset(target) ?: return@LaunchedEffect
+        if (local > length) return@LaunchedEffect
         pendingFindScroll = null
         if (length == 0) return@LaunchedEffect
         val line = textLayout.getLineForOffset(local.coerceAtMost(length - 1))
@@ -2119,20 +2201,19 @@ private fun EditorContent(
         // scrollTo itself clamps to the end of the text.
         scrollState.scrollTo(targetPx)
     }
-    // Подсветка в координатах поля (absolute → local), только видимые матчи.
-    val findFieldRanges: List<IntRange> = remember(findMatches, findOpen, field.origin, fieldText) {
+    // Подсветка в координатах поля (absolute → visible), только видимые матчи.
+    val findFieldRanges: List<IntRange> = remember(findMatches, findOpen, foldingVersion, fieldText) {
         if (!findOpen) {
             emptyList()
         } else {
-            val origin = field.origin
-            findMatches.mapNotNull { match -> fieldRange(match.absoluteStart, match.absoluteEnd, origin, fieldText.length) }
+            findMatches.mapNotNull { match -> field.visibleRange(match.absoluteStart, match.absoluteEnd) }
         }
     }
-    val currentFieldRange: IntRange? = remember(currentMatch, findOpen, field.origin, fieldText) {
+    val currentFieldRange: IntRange? = remember(currentMatch, findOpen, foldingVersion, fieldText) {
         if (!findOpen || currentMatch == null) {
             null
         } else {
-            fieldRange(currentMatch.absoluteStart, currentMatch.absoluteEnd, field.origin, fieldText.length)
+            field.visibleRange(currentMatch.absoluteStart, currentMatch.absoluteEnd)
         }
     }
     val findStyle = SpanStyle(
@@ -2203,8 +2284,9 @@ private fun EditorContent(
         val textLayout = layout ?: return@LaunchedEffect
         val length = textLayout.layoutInput.text.length
         if (length != field.textLength || scrollState.viewportSize <= 0) return@LaunchedEffect
-        val local = target - field.origin
-        if (local < 0 || local > length) return@LaunchedEffect
+        // T-388: through the runs the field shows (see the find scroll above).
+        val local = field.visibleOffset(target) ?: return@LaunchedEffect
+        if (local > length) return@LaunchedEffect
         pendingReplaceScroll = null
         if (length == 0) return@LaunchedEffect
         val line = textLayout.getLineForOffset(local.coerceAtMost(length - 1))
@@ -2213,10 +2295,10 @@ private fun EditorContent(
         val targetPx = (textLayout.getLineTop(line) - gap).roundToInt().coerceAtLeast(0)
         scrollState.scrollTo(targetPx.coerceAtMost(maxOf(0, scrollState.maxValue)))
     }
-    // Подсветка текущего матча в координатах поля (absolute → local).
-    val replaceFieldRange: IntRange? = remember(replaceSession?.match, field.origin, fieldText) {
+    // Подсветка текущего матча в координатах поля (absolute → visible).
+    val replaceFieldRange: IntRange? = remember(replaceSession?.match, foldingVersion, fieldText) {
         val match = replaceSession?.match ?: null
-        match?.let { fieldRange(it.absoluteStart, it.absoluteEnd, field.origin, fieldText.length) }
+        match?.let { field.visibleRange(it.absoluteStart, it.absoluteEnd) }
     }
     // S-030 FR-C1: faces only — the same characters, styled. S-043 FR-5:
     // подсветка find ПОВЕРХ faces, S-044 FR-R1: текущий матч replace — тем же
@@ -2312,15 +2394,48 @@ private fun EditorContent(
     }
 
     /**
-     * T-388 (S-066 FR-3/FR-14): команды видимости редактора — `org-cycle`,
-     * глобальный цикл, show/hide suball. Обязательный порядок перед сменой
-     * видимости: завершить composing, выйти из MC, только потом менять
-     * проекцию (скрытых активных MC-целей не остаётся). Обычные биндинги
-     * Tab сохраняются: таблица выравнивается как раньше, строка вне
-     * заголовка получает таб; в mc-режиме Tab остаётся обычным вводом
-     * (fan-out), как до появления биндинга.
+     * T-388 (S-066 FR-3): a tab that is ordinary input — outside a headline,
+     * or any tab inside MC. It takes the path of a keystroke: ONE source
+     * edit through the projection (T-387), fanned out at every cursor in MC.
+     * An edit written into the field from outside is refused by the session
+     * as a stale candidate, so this is the only way a command inserts text.
      */
-    fun runOrgVisibilityCommand(id: String): Boolean {
+    fun insertOrdinaryTab() {
+        if (mcActiveNow()) {
+            if (mc!!.insert("\t")) applyMcPoint(mc.state.value.masterPoint)
+            return
+        }
+        val absolute = field.absoluteSelection
+        val start = minOf(absolute.start, absolute.end)
+        val end = maxOf(absolute.start, absolute.end)
+        field.editSource(EditorBuffer.RangeEdit(start, end, "\t"), ProjectionSelection.point(start + 1))
+    }
+
+    /**
+     * T-388 (S-066 FR-14, ADR-0027 §4): the mandatory order before any
+     * visibility change of the projection — fold, sparse, narrow, widen.
+     * Composing is committed first, MC is left next, only then does the
+     * caller change the visibility: no hidden active MC target survives the
+     * change, and the next live key after it is one visible edit.
+     */
+    fun beginVisibilityChange() {
+        field.finishComposition()
+        if (mcActiveNow()) mc?.toggleMode()
+    }
+
+    /**
+     * T-388 (S-066 FR-3/FR-14): команды видимости редактора — `org-cycle`,
+     * глобальный цикл, show/hide suball. Один диспетчер для клавиши Tab и
+     * палитры; перед каждой сменой видимости действует обязательный порядок
+     * [beginVisibilityChange].
+     *
+     * [fromKey] — клавиша Tab: её обычные биндинги сохраняются (таблица
+     * выравнивается, строка вне заголовка получает таб, в mc-режиме таб
+     * остаётся обычным вводом с fan-out — как до появления биндинга). Из
+     * палитры команда — только видимость: вне заголовка сообщение, буфер
+     * не меняется никогда (AC-1).
+     */
+    fun runOrgVisibilityCommand(id: String, fromKey: Boolean): Boolean {
         when (id) {
             MxCommands.ORG_CYCLE,
             MxCommands.ORG_GLOBAL_CYCLE,
@@ -2330,46 +2445,128 @@ private fun EditorContent(
 
             else -> return false
         }
-        field.finishComposition()
+        if (id == MxCommands.ORG_CYCLE && fromKey && mcActiveNow()) {
+            field.finishComposition()
+            // MC: an ordinary input character, exactly the pre-binding
+            // behaviour — the session fans it out at every cursor.
+            insertOrdinaryTab()
+            return true
+        }
+        beginVisibilityChange()
         when (id) {
             MxCommands.ORG_CYCLE -> {
-                if (mcActiveNow()) {
-                    // MC: an ordinary input character, exactly the pre-binding
-                    // behaviour — the session fans it out at every cursor.
-                    val sel = field.selection
-                    field.state.edit { replace(sel.min, sel.max, "\t") }
-                    field.sync()
-                    return true
-                }
                 val point = absoluteCursorOffset()
-                if (onTableTab(point)) return true
-                if (!onIsHeadlineLine(point)) {
-                    // Outside a headline the tab is ordinary input: the field
-                    // classifies it like an IME commit.
-                    val sel = field.selection
-                    field.state.edit { replace(sel.min, sel.max, "\t") }
-                    field.sync()
+                if (fromKey) {
+                    if (onTableTab(point)) return true
+                    if (!onIsHeadlineLine(point)) {
+                        // Outside a headline the tab is ordinary input.
+                        insertOrdinaryTab()
+                        return true
+                    }
+                } else if (!onIsHeadlineLine(point)) {
+                    mxNoHeadline = true
                     return true
                 }
                 onOrgCycle(point)
             }
 
-            MxCommands.ORG_GLOBAL_CYCLE -> {
-                if (mcActiveNow()) mc?.toggleMode()
-                onOrgGlobalCycle()
-            }
-
-            MxCommands.ORG_SHOW_SUBALL -> {
-                if (mcActiveNow()) mc?.toggleMode()
-                onOrgShowSubAll()
-            }
-
-            MxCommands.OUTLINE_HIDE_SUBALL -> {
-                if (mcActiveNow()) mc?.toggleMode()
-                onOrgHideSubAll()
-            }
+            MxCommands.ORG_GLOBAL_CYCLE -> onOrgGlobalCycle()
+            MxCommands.ORG_SHOW_SUBALL -> onOrgShowSubAll()
+            MxCommands.OUTLINE_HIDE_SUBALL -> onOrgHideSubAll()
         }
         return true
+    }
+
+    /**
+     * T-388 (S-066 FR-4/FR-14): `org-narrow-to-subtree` / `C-x n s` — one
+     * dispatcher for the key and the palette. The order of every visibility
+     * change holds ([beginVisibilityChange]); without a headline under the
+     * point only the message shows — composing and MC are left alone.
+     */
+    fun runOrgNarrowToSubtree() {
+        if (onMxHeadingLine(absoluteCursorOffset()) == null) {
+            mxNoHeadline = true
+            return
+        }
+        beginVisibilityChange()
+        if (!onMxNarrowToSubtree(absoluteCursorOffset())) mxNoHeadline = true
+    }
+
+    /**
+     * T-388 (S-066 FR-5): `org-set-property` opens the key/value dialog on
+     * the headline under the point; without a headline only the message shows.
+     */
+    fun openPropertyDialog() {
+        val point = absoluteCursorOffset()
+        if (onMxHeadingLine(point) == null) {
+            mxNoHeadline = true
+            return
+        }
+        propertyPoint = point
+        propertyKey = ""
+        propertyValue = ""
+        propertyError = null
+        propertyDialogOpen = true
+    }
+
+    /**
+     * T-388 (S-066 FR-13): an explicit subtree command. It waits for the
+     * parse of the current buffer version off the main thread (ADR-0027 §5);
+     * a refusal is explained and changes nothing. The order of every
+     * visibility change holds first: composing ends, MC is left.
+     */
+    fun runOrgSubtree(command: suspend OrgStructuralBinding.(Int) -> OrgSubtreeResult) {
+        val binding = orgStructural
+        beginVisibilityChange()
+        if (binding == null) {
+            mxNoHeadline = true
+            return
+        }
+        val point = absoluteCursorOffset()
+        linkScope.launch {
+            when (binding.command(point)) {
+                OrgSubtreeResult.OK -> Unit
+                OrgSubtreeResult.NO_HEADLINE -> mxNoHeadline = true
+                OrgSubtreeResult.NO_SIBLING -> mxMessageRes = R.string.editor_org_no_sibling
+                OrgSubtreeResult.STALE_PARSE -> mxMessageRes = R.string.editor_org_stale_parse
+            }
+        }
+    }
+
+    /**
+     * T-388 (S-066 FR-6): `org-open-at-point` / `C-c C-o`. The link is
+     * resolved from the live buffer off the main thread (the id lookup and
+     * the headline parse never block the field); a target of this buffer is
+     * an in-place jump through the same `jumpToLine` the find panel uses —
+     * a target hidden by a fold or sparse is revealed, nothing is edited.
+     */
+    fun runOrgOpenAtPoint() {
+        val binding = orgLink
+        beginVisibilityChange()
+        val point = absoluteCursorOffset()
+        if (binding == null) {
+            linkMessage = EditorLinkMessage(linkNone)
+            return
+        }
+        linkScope.launch {
+            when (val target = binding.resolve(point)) {
+                is OrgOpenTarget.Local -> binding.jumpToLine(target.line)
+                is OrgOpenTarget.File -> {
+                    val open = binding.openFile
+                    if (open != null) {
+                        open(target.path, target.line)
+                    } else {
+                        linkMessage = EditorLinkMessage(linkNotFound)
+                    }
+                }
+
+                OrgOpenTarget.NoLink -> linkMessage = EditorLinkMessage(linkNone)
+                OrgOpenTarget.HeadingNotFound -> linkMessage = EditorLinkMessage(linkNotFound)
+                OrgOpenTarget.IdNotFound -> linkMessage = EditorLinkMessage(linkIdNotFound)
+                is OrgOpenTarget.External -> linkMessage = EditorLinkMessage(linkExternal, target.url)
+                OrgOpenTarget.Invalid -> linkMessage = EditorLinkMessage(linkInvalid)
+            }
+        }
     }
 
     /**
@@ -2388,7 +2585,6 @@ private fun EditorContent(
             MxCommands.ORG_AGENDA_LIST,
             MxCommands.ORG_CAPTURE,
             MxCommands.ORG_REFILE,
-            MxCommands.ORG_SET_PROPERTY,
             MxCommands.ORG_VERSION_HISTORY,
             MxCommands.ORG_EXPORT,
             MxCommands.ORG_CLOCKTABLE,
@@ -2431,19 +2627,26 @@ private fun EditorContent(
             // (диалог scope/block hoisted в AppRoot).
             MxCommands.ORG_CLOCKTABLE -> onClocktable?.invoke()
             // FR-E4: нет сужения → no-op в VM, команда видна.
-            MxCommands.WIDEN -> onShowWholeFile()
+            // T-388 (S-066 FR-14): widen — тоже смена видимости: composing и MC
+            // завершаются до неё (`C-x n w` идёт тем же путём).
+            MxCommands.WIDEN -> {
+                // Nothing to widen is a no-op for composing and MC as well.
+                if (narrowing.window != null || narrowing.focusLost) beginVisibilityChange()
+                onShowWholeFile()
+            }
             // T-388 (S-066 FR-3): cycle/global cycle/show/hide работают
             // как visibility проекции; буфер, dirty и undo не меняются.
             MxCommands.ORG_CYCLE,
             MxCommands.ORG_GLOBAL_CYCLE,
             MxCommands.ORG_SHOW_SUBALL,
             MxCommands.OUTLINE_HIDE_SUBALL,
-            -> runOrgVisibilityCommand(command.id)
+            -> runOrgVisibilityCommand(command.id, fromKey = false)
+            // T-388 (S-066 FR-6): ссылка под курсором — тот же диспетчер, что C-c C-o.
+            MxCommands.ORG_OPEN_AT_POINT -> runOrgOpenAtPoint()
             // S-066 cutover: явный временный отказ оставшимся командам
             // T-388 (S-066 FR-4): sparse tree runs in the editor projection.
             MxCommands.ORG_MATCH_SPARSE_TREE -> {
-                field.finishComposition()
-                if (mcActiveNow()) mc?.toggleMode()
+                beginVisibilityChange()
                 sparseDialogOpen = true
             }
             MxCommands.ORG_QUERY,
@@ -2486,15 +2689,7 @@ private fun EditorContent(
                         applyMcPoint(mc.state.value.masterPoint)
                     }
                 } else {
-                    field.sync()
-                    val selection = field.selection
-                    val absolute = field.absoluteSelection
-                    val (start, end) = if (selection.collapsed) {
-                        markState.start to markState.endExclusive
-                    } else {
-                        // Canonical source range, including hidden bytes between runs.
-                        absolute.min to absolute.max
-                    }
+                    val (start, end) = canonicalRegion()
                     val copied = onKillRingSave(start, end)
                     if (copied == null) {
                         noMarkBanner = true
@@ -2580,8 +2775,8 @@ private fun EditorContent(
                 }
             }
             // S-050 FR-2: local commands over the live buffer.
-            MxCommands.ORG_NARROW_TO_SUBTREE ->
-                if (!onMxNarrowToSubtree(absoluteCursorOffset())) mxNoHeadline = true
+            // T-388 (S-066 FR-4/FR-14): `C-x n s` — тот же диспетчер, что M-x.
+            MxCommands.ORG_NARROW_TO_SUBTREE -> runOrgNarrowToSubtree()
             MxCommands.ORG_CLOCK_IN ->
                 mxMessageRes = when (onMxClockIn(absoluteCursorOffset())) {
                     MxClockResult.OK -> null
@@ -2623,15 +2818,24 @@ private fun EditorContent(
                 } else {
                     onExport?.invoke()
                 }
-            MxCommands.ORG_REFILE, MxCommands.ORG_SET_PROPERTY -> {
+            // S-050 FR-3: refile keeps its cross-file semantics (clean buffer).
+            MxCommands.ORG_REFILE -> {
                 val line = onMxHeadingLine(absoluteCursorOffset())
                 when {
                     line == null -> mxNoHeadline = true
                     buffer.isDirty -> mxMessageRes = R.string.editor_mx_save_first
-                    command.id == MxCommands.ORG_REFILE -> onRefile?.invoke(line)
-                    else -> onProperties?.invoke(line)
+                    else -> onRefile?.invoke(line)
                 }
             }
+            // T-388 (S-066 FR-5): the property drawer is edited in the LIVE
+            // buffer — dirty is allowed, one undo step, no save.
+            MxCommands.ORG_SET_PROPERTY -> openPropertyDialog()
+            // T-388 (S-066 FR-13): the explicit subtree commands.
+            MxCommands.ORG_CUT_SUBTREE -> runOrgSubtree { cut(it) }
+            MxCommands.ORG_COPY_SUBTREE -> runOrgSubtree { copy(it) }
+            // Up is the sibling before (`up = true` of the binding), down — the one after.
+            MxCommands.ORG_MOVE_SUBTREE_UP -> runOrgSubtree { move(it, true) }
+            MxCommands.ORG_MOVE_SUBTREE_DOWN -> runOrgSubtree { move(it, false) }
         }
     }
 
@@ -3015,7 +3219,10 @@ private fun EditorContent(
                     // T-371: якорь — сторона КУРСОРА региона (не selection.start,
                     // который с mark равен mark): иначе C-n/C-p не идут дальше
                     // первого шага в режиме выделения.
-                    val local = (absoluteCursorOffset() - fieldOrigin()).coerceIn(0, text.length)
+                    // T-388: the caret goes through the runs the field shows —
+                    // a fold or sparse joint is not an offset of one window.
+                    val caret = absoluteCursorOffset()
+                    val local = field.visibleOffset(caret) ?: return false
                     // Compose (ui-text, MultiParagraph) относит offset
                     // символа `\n` к строке, которую он завершает; курсор в
                     // конце непустой строки L стоит на её `\n`, и probe
@@ -3055,13 +3262,11 @@ private fun EditorContent(
                         val targetLocal = (start + minOf(goal, end - start))
                             .coerceIn(0, text.length)
                         visualGoalColumn = goal
-                        val target = onEmacsPointTo(
-                            fieldOrigin() + local,
-                            fieldOrigin() + targetLocal,
-                            source,
-                            name,
-                        ) ?: return false
-                        showSelection(ProjectionSelection.point(target))
+                        // T-388: the target line is a line of the field; its absolute
+                        // offset comes from the projection, never from an origin.
+                        val target = field.absoluteOffset(targetLocal) ?: return false
+                        val moved = onEmacsPointTo(caret, target, source, name) ?: return false
+                        showSelection(ProjectionSelection.point(moved))
                         return true
                     }
                 }
@@ -3213,15 +3418,7 @@ private fun EditorContent(
                         applyMcPoint(mc.state.value.masterPoint)
                     }
                 } else {
-                    field.sync()
-                    val selection = field.selection
-                    val absolute = field.absoluteSelection
-                    val (start, end) = if (selection.collapsed) {
-                        markState.start to markState.endExclusive
-                    } else {
-                        // Canonical source range, including hidden bytes between runs.
-                        absolute.min to absolute.max
-                    }
+                    val (start, end) = canonicalRegion()
                     val copied = onKillRingSave(start, end)
                     if (copied == null) {
                         noMarkBanner = true
@@ -3284,7 +3481,15 @@ private fun EditorContent(
             MxCommands.ORG_GLOBAL_CYCLE,
             MxCommands.ORG_SHOW_SUBALL,
             MxCommands.OUTLINE_HIDE_SUBALL,
-            -> runOrgVisibilityCommand(name)
+            -> runOrgVisibilityCommand(name, fromKey = true)
+            // T-388 (S-066 FR-4): `C-x n s` / `C-x n w` — те же пути VM, что M-x.
+            MxCommands.ORG_NARROW_TO_SUBTREE -> runOrgNarrowToSubtree()
+            MxCommands.WIDEN -> {
+                if (narrowing.window != null || narrowing.focusLost) beginVisibilityChange()
+                onShowWholeFile()
+            }
+            // T-388 (S-066 FR-6): `C-c C-o` — org-open-at-point.
+            MxCommands.ORG_OPEN_AT_POINT -> runOrgOpenAtPoint()
             else -> return false
         }
         AppLog.event(
@@ -3339,6 +3544,10 @@ private fun EditorContent(
             val inserted = insertedChar(old, new)
             if (inserted != null) return { hostController.inject(KeyInput.commit(inserted)) }
         }
+        // T-388 (S-066 FR-3): Tab с экранной клавиатуры приходит коммитом «\t» —
+        // та же команда, что аппаратная клавиша; диспетчер сохраняет табличный
+        // ввод, обычный таб вне заголовка и mc fan-out.
+        if (insertedChar(old, new) == '\t') return { runEditorCommand(MxCommands.ORG_CYCLE, "ime") }
         val winMods = mcMachine.currentMods()
         if (winMods.ctrl || winMods.alt) {
             // M-4 (ревью M85): коммит хорды с АКТИВНЫМ регионом —
@@ -3454,6 +3663,16 @@ private fun EditorContent(
             )
         }
         return consumed
+    }
+
+    /**
+     * T-388 (S-066 FR-3): does the active map (EDITOR or MC) bind the bare
+     * [keyCode] — no modifiers? Such a key is a command, not typing.
+     */
+    fun editorBindsBareKey(keyCode: Int): Boolean {
+        val key = AndroidKeys.toKeyCode(keyCode) ?: return false
+        val resolution = hostController.keymap.resolve(KeyInput.key(key, Mods()), null, SystemClock.elapsedRealtime())
+        return resolution !is Resolution.Unbound
     }
 
     // T-376 (S-029 «chunked-scroll polish», AC-1): the scroll→window report
@@ -3641,9 +3860,12 @@ private fun EditorContent(
                             hostController.pending = null
                         }
                         true
-                    } else if (!mods.any) {
+                    } else if (!mods.any && !editorBindsBareKey(native.keyCode)) {
                         // Голые клавиши — обычный ввод (BasicTextField, FR-7);
-                        // в EDITOR-карте их нет.
+                        // в EDITOR-карте их нет. Исключение T-388 (S-066 FR-3):
+                        // клавиши, которые карта редактора связала без
+                        // модификаторов (Tab = org-cycle), идут в Keymap —
+                        // диспетчер сам сохраняет табличный/обычный ввод.
                         countTypingKey(native)
                         false
                     } else if (editorFieldFocused) {
@@ -3892,15 +4114,16 @@ private fun EditorContent(
                                         // edit-window/narrowing не рисуются
                                         // (правки их достигают — fan-out VM).
                                         if (mcActive) {
-                                            val origin = field.origin
                                             mcUi.cursors.forEach { cursor ->
+                                                // T-388: absolute → visible through the runs the field
+                                                // shows; a cursor hidden by a fold is not drawn (its
+                                                // edits still reach it — the fan-out is the VM's).
                                                 // Регион fake-курсора — цвет выделения поля.
                                                 if (cursor.mark != null && text.isNotEmpty()) {
-                                                    val s = cursor.regionStart - origin
-                                                    val e = cursor.regionEnd - origin
-                                                    if (e > 0 && s < text.length && e > s) {
-                                                        val from = s.coerceIn(0, text.length)
-                                                        val to = e.coerceIn(0, text.length)
+                                                    val region = field.visibleRange(cursor.regionStart, cursor.regionEnd)
+                                                    if (region != null) {
+                                                        val from = region.first.coerceIn(0, text.length)
+                                                        val to = (region.last + 1).coerceIn(0, text.length)
                                                         if (to > from) {
                                                             val firstLine = textLayout.getLineForOffset(from.coerceAtMost(text.length - 1))
                                                             val lastLine = textLayout.getLineForOffset((to - 1).coerceAtMost(text.length - 1))
@@ -3924,8 +4147,8 @@ private fun EditorContent(
                                                     }
                                                 }
                                                 // Курсор — блок цвета master (FR-5).
-                                                val local = cursor.point - origin
-                                                if (local in 0..text.length) {
+                                                val local = field.visibleOffset(cursor.point)
+                                                if (local != null && local in 0..text.length) {
                                                     val box = blockCursorRect(textLayout, text, local, lineHeightPx, minWidth)
                                                     drawBlockCursor(box, top, blockCursorColor)
                                                 }
@@ -4029,7 +4252,8 @@ private fun EditorContent(
                                         lineEndExclusive = lineEnd,
                                         lineText = lineText,
                                         target = target,
-                                        origin = field.origin,
+                                        absoluteStart = field.absoluteOffset(lineStart) ?: return@awaitEachGesture,
+                                        absoluteEnd = field.absoluteOffset(lineEnd) ?: return@awaitEachGesture,
                                     )
                                 }
                             },
@@ -4202,6 +4426,58 @@ private fun EditorContent(
         )
     }
 
+    // T-388 (S-066 FR-6): the outcome of org-open-at-point that did not
+    // navigate; an external link offers its address to copy and nothing else.
+    val pendingLinkMessage = linkMessage
+    if (pendingLinkMessage != null) {
+        EditorLinkDialog(
+            message = pendingLinkMessage,
+            onCopy = {
+                pendingLinkMessage.copyText?.let { clipboard.setText(AnnotatedString(it)) }
+                linkMessage = null
+            },
+            onDismiss = { linkMessage = null },
+        )
+    }
+
+    // T-388 (S-066 FR-5): the key/value dialog applies ONE buffer edit; a
+    // refusal of the pure engine stays inline and the buffer is untouched.
+    if (propertyDialogOpen) {
+        EditorPropertyDialog(
+            key = propertyKey,
+            value = propertyValue,
+            error = propertyError,
+            onKeyChange = {
+                propertyKey = it
+                propertyError = null
+            },
+            onValueChange = {
+                propertyValue = it
+                propertyError = null
+            },
+            onRun = {
+                val binding = orgStructural
+                val point = propertyPoint
+                if (binding == null || point == null) {
+                    propertyDialogOpen = false
+                } else {
+                    when (binding.setProperty(point, propertyKey.trim(), propertyValue.trim())) {
+                        MxSetPropertyResult.OK -> propertyDialogOpen = false
+                        MxSetPropertyResult.NO_HEADLINE -> {
+                            propertyDialogOpen = false
+                            mxNoHeadline = true
+                        }
+
+                        MxSetPropertyResult.INVALID_KEY -> propertyError = R.string.editor_property_invalid_key
+                        MxSetPropertyResult.INVALID_VALUE -> propertyError = R.string.editor_property_invalid_value
+                        MxSetPropertyResult.MALFORMED_BLOCK -> propertyError = R.string.editor_property_malformed
+                    }
+                }
+            },
+            onCancel = { propertyDialogOpen = false },
+        )
+    }
+
     val pending = pendingDatePick
     if (pending != null) {
         PlanningDateDialog(
@@ -4214,8 +4490,10 @@ private fun EditorContent(
                 // shifted window invalidates the local offsets).
                 field.finishComposition()
                 val current = field.text
-                val origin = field.origin
-                if (pending.origin == origin &&
+                // T-388: the tapped line must still be the same visible text at
+                // the same place of the projection (a shift or a fold moved it
+                // otherwise — the local offsets are stale).
+                if (field.visibleOffset(pending.absoluteStart) == pending.lineStart &&
                     pending.lineEndExclusive <= current.length &&
                     current.substring(pending.lineStart, pending.lineEndExclusive) ==
                     pending.lineText
@@ -4227,14 +4505,13 @@ private fun EditorContent(
                     )
                     // One edit of the line through the buffer (T-387), as a
                     // keystroke: one undo step, the caret after the date.
-                    val start = origin + pending.lineStart
                     field.editSource(
                         EditorBuffer.RangeEdit(
-                            start,
-                            origin + pending.lineEndExclusive,
+                            pending.absoluteStart,
+                            pending.absoluteEnd,
                             newLine,
                         ),
-                        ProjectionSelection.point(origin + pending.lineStart + newLine.length),
+                        ProjectionSelection.point(pending.absoluteStart + newLine.length),
                     )
                 }
                 AppLog.event(
@@ -4345,19 +4622,6 @@ private fun DrawScope.drawBlockCursor(rect: Rect, top: Float, color: Color) {
         cornerRadius = CornerRadius(2.dp.toPx()),
     )
 }
-
-/**
- * Полуоткрытый абсолютный диапазон `[absoluteStart, absoluteEnd)` как
- * inclusive-диапазон в координатах поля (подсветка find/replace): `null`,
- * если диапазон не касается текста; пересекающий начало или конец — обрезан.
- */
-private fun fieldRange(absoluteStart: Int, absoluteEnd: Int, origin: Int, length: Int): IntRange? {
-    val start = absoluteStart - origin
-    val end = absoluteEnd - origin
-    if (end <= 0 || start >= length) return null
-    return IntRange(start.coerceIn(0, length), (end - 1).coerceIn(0, length))
-}
-
 
 /**
  * Абсолютный LF-offset первого символа строки [line] (координаты
@@ -4503,11 +4767,12 @@ private data class PendingDatePick(
     val lineText: String,
     val target: PlanningDate.Target,
     /**
-     * Absolute offset the local offsets were counted from: the first
-     * character the field showed when the line was tapped (T-387).
+     * Absolute offsets of the tapped line (T-388): through the projection the
+     * field showed when it was tapped — a fold or sparse joint is not an
+     * offset of one window.
      */
-    val origin: Int,
-
+    val absoluteStart: Int,
+    val absoluteEnd: Int,
 )
 
 /**

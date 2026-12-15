@@ -24,15 +24,17 @@ class MxCommandsTest {
         // S-062 (T-355/T-356): +org-agenda-schedule/deadline/open (39 → 42).
         // S-064 (T-363/T-364): +8 multiple-cursors (42 → 50).
         // S-065 (T-368): +4 occur-edit (50 → 54).
-        // T-388 (S-066 FR-3): +org-global-cycle (54 → 55).
-        assertEquals(55, MxCommands.REGISTRY.size)
+        // T-388 (S-066 FR-3): +org-global-cycle (54 → 55);
+        // T-388 (S-066 FR-6): +org-open-at-point (55 → 56);
+        // T-388 (S-066 FR-13): +4 subtree commands (56 → 60).
+        assertEquals(60, MxCommands.REGISTRY.size)
         assertEquals(
             MxCommands.REGISTRY.size,
             MxCommands.REGISTRY.map { command -> command.id }.distinct().size,
         )
         assertTrue(MxCommands.REGISTRY.all { command -> command.modes.isNotEmpty() })
         // S-066: Outline mode removed; its five visibility/query commands join Editor.
-        assertEquals(47, MxCommands.forMode(MxMode.EDITOR).size)
+        assertEquals(52, MxCommands.forMode(MxMode.EDITOR).size)
         // S-058 FR-5 (T-312): +isearch-forward в палитре повестки (7 → 8).
         // S-062 (T-356): +org-agenda-open (RET, всегда) (8 → 9).
         assertEquals(9, MxCommands.forAgenda(true, true, true, true, true, true).size)
@@ -71,8 +73,8 @@ class MxCommandsTest {
         // EDITOR_FILE to the FILE group (27 → 29) — вход из outline.
         // T-281 (S-048 ред.): toggle-truncate-lines moved from EDITOR_FILE to
         // the FILE group (29 → 30) — режим нужен и в outline.
-        assertEquals(47, MxCommands.forEditor().size)
-        assertEquals(9, MxCommands.forEditor().filter { it.kind == MxCommand.Kind.HEADING }.size)
+        assertEquals(52, MxCommands.forEditor().size)
+        assertEquals(14, MxCommands.forEditor().filter { it.kind == MxCommand.Kind.HEADING }.size)
         assertEquals(38, MxCommands.forEditor().filter { it.kind == MxCommand.Kind.FILE }.size)
         assertEquals(
             MxCommands.forEditor().size,
@@ -153,7 +155,7 @@ class MxCommandsTest {
             command.id != MxCommands.ORG_AGENDA_LIST && command.id != MxCommands.ORG_CAPTURE
         }
 
-        assertEquals(45, withoutNavigation.size)
+        assertEquals(50, withoutNavigation.size)
         assertTrue(MxCommands.filter(withoutNavigation, "повестка").isEmpty())
         assertEquals(
             listOf(MxCommands.ORG_CAPTURE),
@@ -502,7 +504,7 @@ class MxCommandsTest {
         // S-059 (T-314): forEditor=33 (+mark/kill-ring, только EDITOR).
         // S-064 (T-363/T-364): forEditor=41 (+multiple-cursors, только EDITOR).
         // T-388 (S-066 FR-3): +org-global-cycle (46 → 47).
-        assertEquals(47, MxCommands.forEditor().size)
+        assertEquals(52, MxCommands.forEditor().size)
         assertEquals(6, MxCommands.forAgenda(true, true, true).size)
         assertEquals(4, MxCommands.QUICK_OCCUR.size)
         // Буферное ядро + глобальные команды forOccur — подмножество ALL;
@@ -561,7 +563,7 @@ class MxCommandsTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `forEditor is the forty-seven S-066 commands in stable order`() {
+    fun `forEditor is the fifty-two S-066 commands in stable order`() {
         val commands = MxCommands.forEditor()
 
         // Ред. M54 (T-240): +occur/list-buffers/switch-to-buffer/kill-buffer;
@@ -577,10 +579,15 @@ class MxCommandsTest {
         assertEquals(
             listOf(
                 MxCommands.ORG_CLOCK_IN,
+                MxCommands.ORG_COPY_SUBTREE,
+                MxCommands.ORG_CUT_SUBTREE,
                 MxCommands.ORG_CYCLE,
                 MxCommands.ORG_DEADLINE,
                 MxCommands.ORG_ID_GET_CREATE,
+                MxCommands.ORG_MOVE_SUBTREE_DOWN,
+                MxCommands.ORG_MOVE_SUBTREE_UP,
                 MxCommands.ORG_NARROW_TO_SUBTREE,
+                MxCommands.ORG_OPEN_AT_POINT,
                 MxCommands.ORG_REFILE,
                 MxCommands.ORG_SCHEDULE,
                 MxCommands.ORG_SET_PROPERTY,
@@ -627,29 +634,34 @@ class MxCommandsTest {
             commands.map { it.id },
         )
         // S-059 (T-314): +4 mark/kill-ring (29 → 33); S-064: +8 mc (33 → 41);
-        // T-388 (S-066 FR-3): +org-global-cycle (46 → 47).
-        assertEquals(47, commands.size)
+        // T-388 (S-066 FR-3): +org-global-cycle (46 → 47);
+        // T-388 (S-066 FR-6): +org-open-at-point (47 → 48);
+        // T-388 (S-066 FR-13): +4 subtree commands (48 → 52).
+        assertEquals(52, commands.size)
         // Строчные — из реестра outline (те же объекты), файловые editor-only
-        // и widen — kind FILE.
+        // и widen — kind FILE. T-388: +org-open-at-point и +4 команды
+        // поддерева в строчной группе — индексы файловой группы сдвинулись на 5.
         assertEquals(
-            List(9) { MxCommand.Kind.HEADING },
-            commands.take(9).map { it.kind },
+            List(14) { MxCommand.Kind.HEADING },
+            commands.take(14).map { it.kind },
         )
-        assertTrue(commands.drop(9).all { it.kind == MxCommand.Kind.FILE })
-        assertEquals(MxCommands.byId(MxCommands.ORG_TODO), commands[8])
+        assertTrue(commands.drop(14).all { it.kind == MxCommand.Kind.FILE })
+        assertEquals(MxCommands.byId(MxCommands.ORG_COPY_SUBTREE), commands[1])
+        assertEquals(MxCommands.byId(MxCommands.ORG_OPEN_AT_POINT), commands[9])
+        assertEquals(MxCommands.byId(MxCommands.ORG_TODO), commands[13])
         assertEquals(MxCommands.byId(MxCommands.YANK_POP), commands.last())
         // Буферные команды — те же объекты реестра (byId ищет ALL).
-        assertEquals(MxCommands.byId(MxCommands.OCCUR), commands[21])
-        assertEquals(MxCommands.byId(MxCommands.KILL_BUFFER), commands[10])
+        assertEquals(MxCommands.byId(MxCommands.OCCUR), commands[26])
+        assertEquals(MxCommands.byId(MxCommands.KILL_BUFFER), commands[15])
         // isearch-forward — общий объект реестра (S-043 FR-5).
-        assertEquals(MxCommands.byId(MxCommands.ISEARCH_FORWARD), commands[9])
+        assertEquals(MxCommands.byId(MxCommands.ISEARCH_FORWARD), commands[14])
         // org-time-stamp — editor-only запись EDITOR_FILE (S-043 FR-12).
         // S-059: kill-ring-save вставился в FILE-группу (сдвиг индексов на 1);
         // S-064: +8 mc-записей перед occur (сдвиг ещё на 8).
-        assertEquals(MxCommands.ORG_TIME_STAMP, commands[31].id)
-        assertTrue(commands[31] in editorOnlyCommands())
+        assertEquals(MxCommands.ORG_TIME_STAMP, commands[36].id)
+        assertTrue(commands[36] in editorOnlyCommands())
         // org-clocktable — общая запись реестра (S-045 FR-C2.1).
-        assertEquals(MxCommands.byId(MxCommands.ORG_CLOCKTABLE), commands[25])
+        assertEquals(MxCommands.byId(MxCommands.ORG_CLOCKTABLE), commands[30])
     }
 
 
@@ -713,7 +725,7 @@ class MxCommandsTest {
         assertTrue(MxCommands.forVersion().none { it.id in forbidden })
         // S-066: единая файловая палитра включает structural/query команды
         // (T-388: +org-global-cycle — шесть).
-        assertEquals(47, MxCommands.forEditor().size)
+        assertEquals(52, MxCommands.forEditor().size)
         // S-065 (T-368): *Occur* + квартет occur-edit (10 → 14).
         assertEquals(14, MxCommands.forOccur().size)
         assertEquals(10, MxCommands.forClocktable().size)
@@ -758,7 +770,7 @@ class MxCommandsTest {
             MxCommands.ORG_ID_GET_CREATE,
             MxCommands.filter(editor, "идентификатор").first().id,
         )
-        assertEquals(MxCommands.byId(MxCommands.ORG_ID_GET_CREATE), editor[3])
+        assertEquals(MxCommands.byId(MxCommands.ORG_ID_GET_CREATE), editor[5])
         // forAgenda/QUICK_OUTLINE не меняются (T-236; T-249: +agenda-help;
         // S-062/T-356: +org-agenda-open).
         assertEquals(
@@ -1023,6 +1035,13 @@ class MxCommandsTest {
         MxCommands.ORG_QUERY,
         MxCommands.ORG_SHOW_SUBALL,
         MxCommands.OUTLINE_HIDE_SUBALL,
+        // T-388 (S-066 FR-6): the link under point.
+        MxCommands.ORG_OPEN_AT_POINT,
+        // T-388 (S-066 FR-13): the explicit subtree commands.
+        MxCommands.ORG_CUT_SUBTREE,
+        MxCommands.ORG_COPY_SUBTREE,
+        MxCommands.ORG_MOVE_SUBTREE_UP,
+        MxCommands.ORG_MOVE_SUBTREE_DOWN,
     )
 
     /** Диспетчер повестки (AgendaScreen onCommand). */

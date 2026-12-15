@@ -1,0 +1,330 @@
+package com.example.andromacs.feature.editor
+
+import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.core.editor.SourceRange
+import com.example.andromacs.core.io.FileFingerprint
+import com.example.andromacs.core.io.save.SaveOutcome
+import com.example.andromacs.core.io.save.SaveSuccess
+import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.ui.edit.KillRing
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * T-388 AC-5 (S-066 FR-5/FR-13, ADR-0027 §5): the explicit structural
+ * commands of the editor work from the point on the live buffer. An Org
+ * subtree — folded or not — is deleted or moved only through them, on the
+ * parse of the current version: one change, one undo step, dirty, the disk
+ * untouched; a stale parse is refused. Properties are a buffer edit too.
+ *
+ * ```
+ * 0  * Alpha       [0, 4)     lines[0]  = 0
+ * 2    ** Beta     leaf       lines[2]  = 19
+ * 4  * Gamma       [4, 8)     lines[4]  = 37
+ * 6    ** Delta    leaf       lines[6]  = 56
+ * 8  * Epsilon     [8, 10)    lines[8]  = 76
+ * 9  body epsilon             length    = 99
+ * ```
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class EditorViewModelStructuralTest {
+
+    private val mainDispatcher = StandardTestDispatcher()
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(mainDispatcher)
+        AppLog.reset()
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+        AppLog.reset()
+    }
+
+    private val text = "* Alpha\nbody alpha\n** Beta\nbody beta\n" +
+        "* Gamma\nbody gamma\n** Delta\nbody delta\n* Epsilon\nbody epsilon\n"
+    private val alphaBlock = "* Alpha\nbody alpha\n** Beta\nbody beta\n"
+    private val gammaBlock = "* Gamma\nbody gamma\n** Delta\nbody delta\n"
+    private val epsilonBlock = "* Epsilon\nbody epsilon\n"
+    private val lines = intArrayOf(0, 8, 19, 27, 37, 45, 56, 65, 76, 86)
+
+    private class FakeRepository(private val text: String) : EditorDocumentRepository {
+        override suspend fun load(relativePath: String): EditorLoadResult =
+            EditorLoadResult.Loaded(EditorBuffer.fromText(text))
+
+        override suspend fun revision(relativePath: String): Long? = 7L
+    }
+
+    private class FakeSaveRepository : EditorSaveRepository {
+        var saves = 0
+
+        override suspend fun save(relativePath: String, bytes: ByteArray): SaveOutcome {
+            saves++
+            return SaveOutcome.Saved(SaveSuccess(relativePath, FileFingerprint.of(bytes), 8L, false))
+        }
+    }
+
+    private fun TestScope.loaded(
+        text: String = this@EditorViewModelStructuralTest.text,
+        ioDispatcher: CoroutineDispatcher = UnconfinedTestDispatcher(testScheduler),
+    ): Triple<EditorViewModel, FakeSaveRepository, KillRing> {
+        val save = FakeSaveRepository()
+        val ring = KillRing()
+        val viewModel = EditorViewModel(
+            relativePath = "structural.org",
+            repository = FakeRepository(text),
+            saveRepository = save,
+            ioDispatcher = ioDispatcher,
+            killRing = ring,
+        )
+        viewModel.load()
+        // A held dispatcher is emptied after every main step: the load chains
+        // its revision probe and the initial parse behind each other.
+        repeat(3) {
+            (ioDispatcher as? HeldDispatcher)?.release()
+            advanceUntilIdle()
+        }
+        return Triple(viewModel, save, ring)
+    }
+
+    /** A dispatcher the test empties by hand: a parse stays in flight until then. */
+    private class HeldDispatcher : CoroutineDispatcher() {
+        private val queue = ArrayDeque<Runnable>()
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            queue += block
+        }
+
+        fun release() {
+            while (queue.isNotEmpty()) queue.removeFirst().run()
+        }
+    }
+
+    private fun EditorViewModel.buffer() = (state.value as EditorState.Loaded).buffer
+
+    private fun EditorViewModel.text() = buffer().editableText().toString()
+
+    // --- cut -----------------------------------------------------------------
+
+    @Test
+    fun cutRemovesTheSubtreeByItsCanonicalRange_oneUndo_theDiskUntouched() = runTest {
+        val (viewModel, save, ring) = loaded()
+
+        assertEquals(OrgSubtreeResult.OK, viewModel.orgCutSubtree(lines[1]))
+
+        assertEquals(gammaBlock + epsilonBlock, viewModel.text())
+        assertEquals(alphaBlock, ring.head())
+        assertTrue(viewModel.isDirty)
+        assertTrue(viewModel.historyState.value.canUndo)
+        assertEquals(0, save.saves)
+        // Point: the next surviving headline took the place of the cut one.
+        assertEquals(0, viewModel.selectionRequest.value?.start)
+        // One undo returns the whole subtree.
+        assertTrue(viewModel.undo())
+        assertEquals(text, viewModel.text())
+        assertFalse(viewModel.isDirty)
+    }
+
+    @Test
+    fun cutPointEndsOnTheNearestHeadlineWhenNothingSurvivesBelow() = runTest {
+        val (viewModel, _, _) = loaded()
+
+        assertEquals(OrgSubtreeResult.OK, viewModel.orgCutSubtree(lines[5])) // inside Gamma
+
+        // Line 4 now holds "* Epsilon": the point is on it.
+        assertEquals(alphaBlock + epsilonBlock, viewModel.text())
+        assertEquals(lines[4], viewModel.selectionRequest.value?.start)
+    }
+
+    @Test
+    fun cutDeletesAFoldedSubtreeWithoutRevealingItFirst() = runTest {
+        val (viewModel, _, ring) = loaded()
+        viewModel.orgCycle(lines[4]) // Gamma folded: lines 5–7 hidden
+        advanceUntilIdle()
+
+        assertEquals(OrgSubtreeResult.OK, viewModel.orgCutSubtree(lines[4]))
+
+        assertEquals(alphaBlock + epsilonBlock, viewModel.text())
+        assertEquals(gammaBlock, ring.head())
+        // The fold of a removed node is gone; the other anchors followed the edit.
+        assertTrue(viewModel.foldedHeadlineLineEnds().isEmpty())
+        assertTrue(viewModel.undo())
+        assertEquals(text, viewModel.text())
+        advanceUntilIdle()
+        // After the undo the parse restores the tree; the fold itself is not an undo step.
+        assertTrue(viewModel.foldedHeadlineLineEnds().isEmpty())
+    }
+
+    @Test
+    fun cutWithoutAHeadlineChangesNothing() = runTest {
+        val (viewModel, _, ring) = loaded("plain text\nno headline here\n")
+
+        assertEquals(OrgSubtreeResult.NO_HEADLINE, viewModel.orgCutSubtree(3))
+
+        assertEquals("plain text\nno headline here\n", viewModel.text())
+        assertNull(ring.head())
+        assertFalse(viewModel.isDirty)
+    }
+
+    @Test
+    fun cutOnAStaleParseIsRefused() = runTest {
+        // The parser answers on a dispatcher the test holds back.
+        val io = HeldDispatcher()
+        val (viewModel, _, ring) = loaded(ioDispatcher = io)
+        assertTrue(viewModel.mxInsertText(lines[9], "!")) // a buffer version nobody parsed yet
+
+        var result: OrgSubtreeResult? = null
+        val command = launch { result = viewModel.orgCutSubtree(lines[1]) }
+        // The command runs up to its parse, which waits on the held dispatcher …
+        runCurrent()
+        assertEquals("the command waits for the parse", null, result)
+        // … and the buffer moves on meanwhile.
+        assertTrue(viewModel.mxInsertText(lines[9], "?"))
+        io.release()
+        advanceUntilIdle()
+        command.join()
+
+        assertEquals(OrgSubtreeResult.STALE_PARSE, result)
+        assertEquals(text.replaceRange(lines[9], lines[9], "?!"), viewModel.text())
+        assertNull(ring.head())
+    }
+
+    // --- copy ----------------------------------------------------------------
+
+    @Test
+    fun copyPutsTheCanonicalSubtreeOnTheKillRingAndChangesNothing() = runTest {
+        val (viewModel, save, ring) = loaded()
+        viewModel.orgCycle(lines[0]) // Alpha folded: its body and Beta are hidden
+        advanceUntilIdle()
+
+        assertEquals(OrgSubtreeResult.OK, viewModel.orgCopySubtree(lines[0]))
+
+        // Every hidden byte, the «…» decoration never.
+        assertEquals(alphaBlock, ring.head())
+        assertEquals(text, viewModel.text())
+        assertFalse(viewModel.isDirty)
+        assertFalse(viewModel.historyState.value.canUndo)
+        assertEquals(0, save.saves)
+        // The fold survives the copy.
+        advanceUntilIdle()
+        assertTrue(viewModel.foldedHeadlineLineEnds().isNotEmpty())
+    }
+
+    // --- move ----------------------------------------------------------------
+
+    @Test
+    fun moveDownSwapsWithTheNextSibling_oneUndo_pointFollowsTheHeadline() = runTest {
+        val (viewModel, save, _) = loaded()
+
+        assertEquals(OrgSubtreeResult.OK, viewModel.orgMoveSubtree(lines[5], up = false))
+
+        assertEquals(alphaBlock + epsilonBlock + gammaBlock, viewModel.text())
+        assertTrue(viewModel.isDirty)
+        assertEquals(0, save.saves)
+        // The moved headline now starts where Epsilon's block ends.
+        assertEquals(alphaBlock.length + epsilonBlock.length, viewModel.selectionRequest.value?.start)
+        assertTrue(viewModel.undo())
+        assertEquals(text, viewModel.text())
+    }
+
+    @Test
+    fun moveUpSwapsWithThePreviousSibling() = runTest {
+        val (viewModel, _, _) = loaded()
+
+        // Gamma and Alpha are both roots: Gamma takes Alpha's place.
+        assertEquals(OrgSubtreeResult.OK, viewModel.orgMoveSubtree(lines[4], up = true))
+
+        assertEquals(gammaBlock + alphaBlock + epsilonBlock, viewModel.text())
+        assertEquals(0, viewModel.selectionRequest.value?.start)
+    }
+
+    @Test
+    fun moveRevealsTheMovedTarget_andOnlyIt() = runTest {
+        val (viewModel, _, _) = loaded()
+        viewModel.orgGlobalCycle() // Alpha, Gamma and Epsilon folded
+        advanceUntilIdle()
+        assertTrue(viewModel.foldedHeadlineLineEnds().isNotEmpty())
+
+        assertEquals(OrgSubtreeResult.OK, viewModel.orgMoveSubtree(lines[4], up = false))
+
+        // ADR-0027 §5: after a move the target is revealed — Gamma and the
+        // sibling it passed; the fold of Alpha, untouched by the edit, stays.
+        assertEquals(listOf(7), viewModel.foldedHeadlineLineEnds())
+        assertEquals(
+            listOf(SourceRange(0, 8), SourceRange(37, alphaBlock.length + epsilonBlock.length + gammaBlock.length)),
+            viewModel.projectionVisibleRanges(),
+        )
+        assertEquals(alphaBlock + epsilonBlock + gammaBlock, viewModel.text())
+        advanceUntilIdle()
+        assertEquals(listOf(7), viewModel.foldedHeadlineLineEnds())
+    }
+
+    @Test
+    fun moveWithoutASiblingChangesNothing() = runTest {
+        val (viewModel, _, _) = loaded()
+
+        assertEquals(OrgSubtreeResult.NO_SIBLING, viewModel.orgMoveSubtree(lines[1], up = true))
+        assertEquals(OrgSubtreeResult.NO_SIBLING, viewModel.orgMoveSubtree(lines[8], up = false))
+        // A leaf has no sibling to swap with inside its parent.
+        assertEquals(OrgSubtreeResult.NO_SIBLING, viewModel.orgMoveSubtree(lines[2], up = false))
+
+        assertEquals(text, viewModel.text())
+        assertFalse(viewModel.isDirty)
+        val (plain, _, _) = loaded("plain text\nno headline here\n")
+        assertEquals(OrgSubtreeResult.NO_HEADLINE, plain.orgMoveSubtree(3, up = true))
+    }
+
+    // --- properties ----------------------------------------------------------
+
+    @Test
+    fun setPropertyEditsTheLiveBuffer_oneUndo_dirtyAllowed() = runTest {
+        val (viewModel, save, _) = loaded()
+        // The buffer is already dirty when the command runs.
+        val dirty = text.replaceRange(lines[9], lines[9], "!")
+        assertTrue(viewModel.mxInsertText(lines[9], "!"))
+        assertEquals(dirty, viewModel.text())
+
+        assertEquals(MxSetPropertyResult.OK, viewModel.mxSetProperty(lines[1], "Effort", "2:00"))
+
+        val expected = "* Alpha\n:PROPERTIES:\n:Effort: 2:00\n:END:\nbody alpha\n" +
+            "** Beta\nbody beta\n" + gammaBlock + "* Epsilon\n!body epsilon\n"
+        assertEquals(expected, viewModel.text())
+        assertTrue(viewModel.isDirty)
+        assertEquals(0, save.saves)
+        // Two buffer changes so far: two undo steps, the property one on top.
+        assertTrue(viewModel.undo())
+        assertEquals(dirty, viewModel.text())
+    }
+
+    @Test
+    fun setPropertyRefusalsLeaveTheBufferUntouched() = runTest {
+        val (viewModel, _, _) = loaded()
+
+        assertEquals(MxSetPropertyResult.INVALID_KEY, viewModel.mxSetProperty(lines[1], "a b", "x"))
+        assertEquals(MxSetPropertyResult.INVALID_VALUE, viewModel.mxSetProperty(lines[1], "Effort", "x\ny"))
+        assertEquals(text, viewModel.text())
+        assertFalse(viewModel.isDirty)
+        val (plain, _, _) = loaded("plain text\nno headline here\n")
+        assertEquals(MxSetPropertyResult.NO_HEADLINE, plain.mxSetProperty(3, "Effort", "x"))
+    }
+}

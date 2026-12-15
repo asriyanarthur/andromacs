@@ -146,8 +146,11 @@ class EditorFoldingTest {
     @Test
     fun sparseNoMatchLeavesOneCaretPosition() {
         val controller = EditorSparseController()
-        controller.apply(sparseDocument(), "missing")
+        val outcome = controller.apply(sparseDocument(), "missing")
 
+        // The first query already hides everything: the activity itself changed.
+        assertTrue(outcome.changed)
+        assertEquals(0, outcome.matchCount)
         assertEquals(0, controller.visibleLines().size)
         assertEquals(
             listOf(SourceRange(0, 80)),
@@ -161,6 +164,10 @@ class EditorFoldingTest {
                 emptyProjection = SourceRange(0, 0),
             ),
         )
+
+        // A blank query clears an active tree (a change) and is a no-op without one.
+        assertTrue(controller.apply(sparseDocument(), "  ").changed)
+        assertFalse(EditorSparseController().apply(sparseDocument(), "  ").changed)
     }
 
     @Test
@@ -211,6 +218,122 @@ class EditorFoldingTest {
     }
 
     @Test
+    fun sparseTreeIsSetOnce_typingNeitherHidesAMatchNorAddsNewOnesSilently() {
+        val controller = EditorSparseController()
+        controller.apply(sparseDocument(), "beta") // Alpha + Beta
+
+        // A parse in which Beta was renamed away from the query: Emacs does not
+        // re-run the match on typing — the tree the user works in stays put …
+        val renamed = OrgDocument(
+            path = "sparse.org",
+            lines = 8,
+            roots = listOf(headline(1, "Alpha", 0, 6, children = listOf(headline(2, "Bee", 2, 4), headline(2, "Zeta", 4, 6))), headline(1, "Delta", 6, 8)),
+        )
+        controller.onParsed(renamed)
+        assertEquals(setOf(0, 2), controller.visibleLines())
+
+        // … while a headline that comes to match joins the tree.
+        val joined = OrgDocument(
+            path = "sparse.org",
+            lines = 8,
+            roots = listOf(headline(1, "Alpha", 0, 6, children = listOf(headline(2, "Bee", 2, 4), headline(2, "Zeta", 4, 6))), headline(1, "Beta-delta", 6, 8)),
+        )
+        controller.onParsed(joined)
+        assertEquals(setOf(0, 2, 6), controller.visibleLines())
+    }
+
+    @Test
+    fun aLineTypedOnInsideASparseTreeStaysVisible() {
+        val controller = EditorSparseController()
+        controller.apply(sparseDocument(), "nothing-matches") // the caret-only projection
+        assertTrue(controller.visibleLines().isEmpty())
+
+        // An in-line edit on line 5: the line the user types on becomes visible.
+        controller.onLineEdit(oldLineCount = 8, newLineCount = 8, editedLine = 5, editedEndLineExclusive = 6)
+        assertEquals(setOf(5), controller.visibleLines())
+        assertEquals(
+            listOf(SourceRange(0, 50), SourceRange(60, 80)),
+            controller.hiddenRanges(8, ::lineStart),
+        )
+    }
+
+    @Test
+    fun sparseLinesFollowAnEditAboveThem() {
+        val controller = EditorSparseController()
+        controller.apply(sparseDocument(), "beta") // {0, 2}
+
+        // A whole line inserted before line 0: everything moves down with it,
+        // and the new line — where the caret is — is visible.
+        controller.onLineEdit(8, 9, 0, 1, insertedAtLineStart = true)
+        assertEquals(setOf(0, 1, 3), controller.visibleLines())
+
+        // A line deleted below: the sparse lines above it stay; the line the
+        // deletion collapsed onto (line 6, where the caret is) is visible.
+        controller.onLineEdit(9, 8, 6, 7)
+        assertEquals(setOf(0, 1, 3, 6), controller.visibleLines())
+    }
+
+    @Test
+    fun sparseRevealLinesShowsTheRangeWithAncestorsOnly() {
+        val controller = EditorSparseController()
+        controller.apply(sparseDocument(), "beta") // visible: {0, 2}
+
+        // The body of Gamma (5) and the headline Delta (6): Gamma itself joins
+        // as the ancestor of 5, Delta is the headline of 6 — nothing else opens.
+        assertTrue(controller.revealLines(5, 6))
+        assertEquals(setOf(0, 2, 4, 5, 6), controller.visibleLines())
+
+        // An already visible line changes nothing; so does an inverted range.
+        assertFalse(controller.revealLines(2, 2))
+        assertFalse(controller.revealLines(6, 5))
+
+        // Without an active query there is nothing to reveal.
+        controller.apply(sparseDocument(), "beta") // fresh reveals
+        controller.apply(sparseDocument(), "")
+        assertFalse(controller.revealLines(0, 7))
+
+        // Never applied: no parse to walk.
+        val fresh = EditorSparseController()
+        assertFalse(fresh.revealLines(0, 7))
+    }
+
+    @Test
+    fun foldedIntoNamesOverlappingSubtreesAndStrictlyContainingOnes() {
+        val anchors = EditorFolding.anchorsOf(document) // One: hidden [10, 40)
+        val collapsed = setOf(FoldingKey(0, 1))
+
+        // A non-empty range meeting the hidden bytes.
+        assertEquals(setOf(FoldingKey(0, 1)), EditorFolding.foldedInto(anchors, collapsed, 5, ::lineStart, 5, 45))
+        assertEquals(setOf(FoldingKey(0, 1)), EditorFolding.foldedInto(anchors, collapsed, 5, ::lineStart, 15, 20))
+        // A range entirely inside the visible headline line: nothing.
+        assertTrue(EditorFolding.foldedInto(anchors, collapsed, 5, ::lineStart, 0, 10).isEmpty())
+
+        // A collapsed point strictly inside the hidden subtree.
+        assertEquals(setOf(FoldingKey(0, 1)), EditorFolding.foldedInto(anchors, collapsed, 5, ::lineStart, 25, 25))
+        // The joints around the gap are visible positions: nothing unfolds.
+        assertTrue(EditorFolding.foldedInto(anchors, collapsed, 5, ::lineStart, 10, 10).isEmpty())
+        assertTrue(EditorFolding.foldedInto(anchors, collapsed, 5, ::lineStart, 40, 40).isEmpty())
+        // A key that is not collapsed names nothing.
+        assertTrue(EditorFolding.foldedInto(anchors, emptySet(), 5, ::lineStart, 5, 45).isEmpty())
+    }
+
+    @Test
+    fun controllerRevealUnfoldsOnlyTheNamedKeys() {
+        val controller = EditorFoldingController()
+        controller.applyLoaded(document, FoldingState(), persisted = null)
+        controller.hideAll()
+
+        assertTrue(controller.reveal(listOf(FoldingKey(0, 1))))
+        assertTrue(controller.collapsed.isEmpty())
+        assertTrue(controller.titles.isEmpty())
+
+        // A key that is not collapsed, an unknown one and an empty list change nothing.
+        assertFalse(controller.reveal(listOf(FoldingKey(0, 1))))
+        assertFalse(controller.reveal(listOf(FoldingKey(3, 1))))
+        assertFalse(controller.reveal(emptyList()))
+    }
+
+    @Test
     fun reconcileKeepsMatchingAnchorAndDropsRewrittenTitle() {
         val key = FoldingKey(0, 1)
         val anchors = EditorFolding.anchorsOf(document)
@@ -235,55 +358,106 @@ class EditorFoldingTest {
     }
 
     @Test
-    fun lineEditShiftsKeysAboveTheEditAndRevealsTouchedHeadlines() {
-        val key = FoldingKey(4, 1)
-        val titles = mapOf(key to "Three")
+    fun applyEditMovesAnchorsWithKeysAndRevealsTouchedHeadlines() {
+        val three = FoldingKey(4, 1)
+        val one = EditorFoldAnchor(FoldingKey(0, 1), "One", 4)
+        val titles = mapOf(three to "Three")
 
-        // An edit above the key shifts it with the line delta.
-        val (shifted, shiftedTitles) = EditorFolding.applyLineEdit(
-            collapsed = setOf(key),
-            titles = titles,
+        fun shift(oldLines: Int, newLines: Int, editedLine: Int, end: Int) =
+            EditorFolding.applyEdit(listOf(one), setOf(three), titles, oldLines, newLines, editedLine, end)
+
+        // A line inserted inside One's subtree (lines 2–3): the subtree grows
+        // with it, the key below moves by the delta, its title travels along.
+        shift(5, 6, 2, 4).also {
+            assertEquals(setOf(FoldingKey(5, 1)), it.collapsed)
+            assertEquals(mapOf(FoldingKey(5, 1) to "Three"), it.titles)
+            assertEquals(listOf(EditorFoldAnchor(FoldingKey(0, 1), "One", 5)), it.anchors)
+        }
+
+        // The headline line changed structurally (a line added on it): revealed.
+        assertTrue(shift(5, 6, 4, 6).collapsed.isEmpty())
+
+        // An edit inside that one line — a typed title — moves no anchor: the
+        // key stays, the outdated title is forgotten for the parse to re-record.
+        shift(5, 5, 4, 5).also {
+            assertEquals(setOf(three), it.collapsed)
+            assertTrue(it.titles.isEmpty())
+            assertEquals(listOf(one), it.anchors)
+        }
+
+        // An edit crossing the subtree end is ambiguous: the anchor is revealed.
+        assertTrue(shift(5, 4, 3, 5).anchors.isEmpty())
+
+        // An edit at the very start of the line AFTER the subtree belongs to
+        // that next entry: the subtree keeps its end.
+        assertEquals(listOf(EditorFoldAnchor(FoldingKey(0, 1), "One", 4)), shift(5, 6, 4, 6).anchors)
+
+        // An unknown span moves nothing.
+        assertEquals(listOf(one), shift(5, 4, 0, 0).anchors)
+        assertEquals(setOf(three), shift(5, 4, 0, 0).collapsed)
+    }
+
+    @Test
+    fun wholeLinesInsertedBeforeAFoldedHeadlineMoveItDownIntact() {
+        val three = FoldingKey(4, 1)
+        val one = EditorFoldAnchor(FoldingKey(0, 1), "One", 4)
+
+        // A newline typed at the very start of the folded headline: the
+        // headline and its subtree move down whole, the fold and its title travel along.
+        val moved = EditorFolding.applyEdit(
+            anchors = listOf(one),
+            collapsed = setOf(three, FoldingKey(0, 1)),
+            titles = mapOf(three to "Three", FoldingKey(0, 1) to "One"),
             oldLineCount = 5,
-            newLineCount = 7,
+            newLineCount = 6,
             editedLine = 0,
-            editedEndLineExclusive = 2,
+            editedEndLineExclusive = 1,
+            insertedAtLineStart = true,
         )
-        assertEquals(setOf(FoldingKey(6, 1)), shifted)
-        assertEquals(mapOf(FoldingKey(6, 1) to "Three"), shiftedTitles)
+        assertEquals(setOf(FoldingKey(5, 1), FoldingKey(1, 1)), moved.collapsed)
+        assertEquals(mapOf(FoldingKey(5, 1) to "Three", FoldingKey(1, 1) to "One"), moved.titles)
+        assertEquals(listOf(EditorFoldAnchor(FoldingKey(1, 1), "One", 5)), moved.anchors)
+    }
 
-        // An edit that touches the headline itself reveals it.
-        val (touched, _) = EditorFolding.applyLineEdit(
-            collapsed = setOf(key),
-            titles = titles,
-            oldLineCount = 5,
-            newLineCount = 5,
-            editedLine = 4,
-            editedEndLineExclusive = 5,
-        )
-        assertTrue(touched.isEmpty())
+    @Test
+    fun inLineEditOfAFoldedHeadlineKeepsTheFold_TheParseDecidesByLevelAndTitle() {
+        val controller = EditorFoldingController()
+        controller.applyLoaded(document, FoldingState(), persisted = null)
+        controller.hideAll()
+        assertEquals(mapOf(FoldingKey(0, 1) to "One"), controller.titles)
 
-        // An edit above the key shifts it by the line delta (−1 here).
-        val (below, belowTitles) = EditorFolding.applyLineEdit(
-            collapsed = setOf(key),
-            titles = titles,
-            oldLineCount = 5,
-            newLineCount = 4,
-            editedLine = 0,
-            editedEndLineExclusive = 2,
-        )
-        assertEquals(setOf(FoldingKey(3, 1)), below)
-        assertEquals(mapOf(FoldingKey(3, 1) to "Three"), belowTitles)
+        // A title typed on the folded headline: the anchor does not move, the
+        // fold stays, the old title is forgotten …
+        controller.onLineEdit(oldLineCount = 5, newLineCount = 5, editedLine = 0, editedEndLineExclusive = 1)
+        assertEquals(setOf(FoldingKey(0, 1)), controller.collapsed)
+        assertEquals(listOf(EditorFoldAnchor(FoldingKey(0, 1), "One", 4)), controller.anchors)
+        assertTrue(controller.titles.isEmpty())
 
-        // Unknown span (0): nothing is shifted, the parse reconciles.
-        val (unknown, _) = EditorFolding.applyLineEdit(
-            collapsed = setOf(key),
-            titles = titles,
-            oldLineCount = 5,
-            newLineCount = 4,
-            editedLine = 0,
-            editedEndLineExclusive = 0,
-        )
-        assertEquals(setOf(key), unknown)
+        // … and the parse of the renamed headline keeps it folded, the new
+        // title being the reference from now on.
+        val renamed = OrgDocument("folding.org", 5, listOf(headline(1, "Renamed", 0, 4, children = listOf(leafTwo)), leafThree))
+        controller.onParsed(renamed)
+        assertEquals(setOf(FoldingKey(0, 1)), controller.collapsed)
+        assertEquals(mapOf(FoldingKey(0, 1) to "Renamed"), controller.titles)
+
+        // A key that drifted onto another headline (no edit delta reached it,
+        // e.g. after an undo) is revealed by the parse.
+        val other = OrgDocument("folding.org", 5, listOf(headline(1, "Other", 0, 4, children = listOf(leafTwo)), leafThree))
+        controller.onParsed(other)
+        assertTrue(controller.collapsed.isEmpty())
+    }
+
+    @Test
+    fun aStructuralEditOnAFoldedHeadlineLineRevealsIt() {
+        val controller = EditorFoldingController()
+        controller.applyLoaded(document, FoldingState(), persisted = null)
+        controller.hideAll()
+
+        // A newline inside the headline (or at its start): the line is no
+        // longer what the anchor described — revealed, conservatively.
+        controller.onLineEdit(oldLineCount = 5, newLineCount = 6, editedLine = 0, editedEndLineExclusive = 2)
+        assertTrue(controller.collapsed.isEmpty())
+        assertTrue(controller.anchors.isEmpty())
     }
 
     @Test

@@ -81,6 +81,8 @@ internal fun editorKeymap(occurAvailable: Boolean): Keymap =
         // T-370 (dogfood M85 п.7): C-x C-s = save-buffer — взаимозаменяем с
         // кнопкой top bar и M-x (S-047 §3 фаза 2 закрыта запросом владельца).
         // Переопределяет пустой C-x-префикс root; прочие C-x — «undefined key».
+        // T-388 (S-066 FR-4): `C-x n s` / `C-x n w` — те же команды, что M-x
+        // org-narrow-to-subtree / widen (вложенный префикс `C-x n`).
         bind(
             Chord(KeyCode.X, ctrl = true),
             Binding.Prefix(
@@ -88,6 +90,15 @@ internal fun editorKeymap(occurAvailable: Boolean): Keymap =
                     id = Keymaps.PREFIX_C_X,
                     bindings = mapOf(
                         Chord(KeyCode.S, ctrl = true) to Binding.Command(MxCommands.SAVE_BUFFER),
+                        Chord(KeyCode.N) to Binding.Prefix(
+                            PrefixMap(
+                                id = NARROW_PREFIX,
+                                bindings = mapOf(
+                                    Chord(KeyCode.S) to Binding.Command(MxCommands.ORG_NARROW_TO_SUBTREE),
+                                    Chord(KeyCode.W) to Binding.Command(MxCommands.WIDEN),
+                                ),
+                            ),
+                        ),
                     ),
                 ),
             ),
@@ -120,11 +131,18 @@ internal fun editorKeymap(occurAvailable: Boolean): Keymap =
                     bindings = mapOf(
                         Chord(KeyCode.COMMA, ctrl = true, shift = true) to
                             Binding.Command(MxCommands.MC_MARK_ALL),
+                        // T-388 (S-066 FR-6): `C-c C-o` — org-open-at-point,
+                        // клавиатурный двойник M-x (стандартная клавиша org).
+                        Chord(KeyCode.O, ctrl = true) to
+                            Binding.Command(MxCommands.ORG_OPEN_AT_POINT),
                     ),
                 ),
             ),
         )
     }
+
+/** id вложенного префикса `C-x n` (narrow/widen, T-388). */
+private const val NARROW_PREFIX = "C-x n"
 
 /**
  * Режим multiple-cursors (S-064 FR-3, T-363): потомок EDITOR. `C-g` —

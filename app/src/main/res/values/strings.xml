@@ -148,6 +148,13 @@
     <string name="mx_desc_org_refile">Перенести задачу в другой файл</string>
     <string name="mx_desc_org_set_property">Свойства заголовка</string>
     <string name="mx_desc_org_narrow_to_subtree">Сузить до поддерева</string>
+    <!-- T-388 (S-066 FR-13): явные команды поддерева — единственный путь скопировать, вырезать или переместить скрытое поддерево. -->
+    <string name="mx_desc_org_copy_subtree">Копировать поддерево</string>
+    <string name="mx_desc_org_cut_subtree">Вырезать поддерево</string>
+    <string name="mx_desc_org_move_subtree_up">Переместить поддерево выше</string>
+    <string name="mx_desc_org_move_subtree_down">Переместить поддерево ниже</string>
+    <!-- T-388 (S-066 FR-6): org-open-at-point — ссылка под курсором. -->
+    <string name="mx_desc_org_open_at_point">Открыть ссылку под курсором</string>
     <string name="mx_desc_org_cycle">Свернуть/развернуть поддерево</string>
     <string name="mx_desc_org_global_cycle">Глобальный цикл свёрнутости</string>
     <!-- S-038 FR-P4 (T-210): org-schedule / org-deadline. -->
@@ -196,6 +203,25 @@
     <!-- S-050 FR-3: cross-screen M-x commands need a saved buffer first. -->
     <string name="editor_mx_save_first">Сохраните буфер перед переходом</string>
     <string name="editor_mx_not_ready">Команда ещё не перенесена в редактор; буфер не изменён</string>
+    <!-- T-388 (S-066 FR-6): org-open-at-point — исходы ссылки (бывшие outline_link_*). -->
+    <string name="editor_link_none">Под курсором нет ссылки</string>
+    <string name="editor_link_external">Внешняя ссылка. Сеть не используется — можно скопировать адрес.</string>
+    <string name="editor_link_copy">Копировать</string>
+    <string name="editor_link_close">Закрыть</string>
+    <string name="editor_link_not_found">Ссылка не найдена в этом файле.</string>
+    <string name="editor_link_id_not_found">Заголовок с таким ID не найден.</string>
+    <string name="editor_link_invalid">Ссылка не может быть открыта.</string>
+    <!-- T-388 (S-066 FR-5): org-set-property — правка буфера, диалог «свойство/значение». -->
+    <string name="editor_property_title">Свойство заголовка</string>
+    <string name="editor_property_key">Свойство</string>
+    <string name="editor_property_value">Значение</string>
+    <string name="editor_property_run">Установить</string>
+    <string name="editor_property_invalid_key">Недопустимое имя свойства: без пробелов и двоеточий</string>
+    <string name="editor_property_invalid_value">Недопустимое значение: без переноса строк</string>
+    <string name="editor_property_malformed">Блок свойств заголовка повреждён</string>
+    <!-- T-388 (S-066 FR-13): отказы явных команд поддерева. -->
+    <string name="editor_org_no_sibling">Соседнего поддерева в этом направлении нет</string>
+    <string name="editor_org_stale_parse">Буфер изменился во время команды; повторите её</string>
     <!-- T-236 (S-009 §18 FR-ID7): org-id-get-create в редакторе. -->
     <string name="editor_id_exists">У заголовка уже есть ID</string>
     <!-- S-059 FR-4/§7 (T-314): mark/region + kill-ring редактора. -->

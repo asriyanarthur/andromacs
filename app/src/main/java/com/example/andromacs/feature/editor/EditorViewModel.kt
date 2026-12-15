@@ -39,12 +39,15 @@ import com.example.andromacs.core.editor.TodoEditResult
 import com.example.andromacs.core.editor.TodoKeywordEdit
 import com.example.andromacs.core.editor.TodoTarget
 import com.example.andromacs.core.editor.WindowEdit
+import com.example.andromacs.core.io.link.LinkResolver
+import com.example.andromacs.core.io.link.ResolvedLink
 import com.example.andromacs.core.io.save.ConflictOutcome
 import com.example.andromacs.core.io.save.ConflictResolution
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventKind
+import com.example.andromacs.core.parser.Headline
 import com.example.andromacs.core.parser.OccurMatch
 import com.example.andromacs.core.parser.OrgDocument
 import com.example.andromacs.core.parser.OrgDocumentReader
@@ -55,6 +58,8 @@ import com.example.andromacs.core.parser.StartupFolding
 import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.feature.editor.NarrowingSession
+import com.example.andromacs.feature.links.IdLinkRepository
+import com.example.andromacs.feature.links.IdResolution
 import com.example.andromacs.ui.edit.KillRing
 import java.io.ByteArrayInputStream
 import com.example.andromacs.ui.edit.Region
@@ -98,6 +103,14 @@ enum class MxCreateIdResult { CREATED, EXISTS, NO_HEADLINE }
  * banner; the buffer stays untouched on every non-OK result.
  */
 enum class MxClockResult { OK, NO_HEADLINE, ALREADY, NO_ACTIVE, MALFORMED }
+
+/**
+ * Outcome of `org-set-property` in the editor (T-388, S-066 FR-5): [OK] —
+ * the property is set with ONE buffer change (or already had that value);
+ * every other value leaves the buffer untouched and is explained in the
+ * dialog — the property key/value itself is never journalled.
+ */
+enum class MxSetPropertyResult { OK, NO_HEADLINE, INVALID_KEY, INVALID_VALUE, MALFORMED_BLOCK }
 
 /**
  * Current match of the editor query-replace session (S-044 FR-R1, T-256):
@@ -239,6 +252,12 @@ class EditorViewModel(
      * calls/tests) — folding stays in memory, nothing is persisted.
      */
     private val foldingStore: EditorFoldingStore? = null,
+    /**
+     * `[[id:UUID]]` resolution through the Room index (S-009 §18 FR-ID3,
+     * T-234; editor-only T-388): `null` (direct calls/tests) — an `id:` link
+     * answers [OrgOpenTarget.IdNotFound], nothing is looked up.
+     */
+    private val idLinkRepository: IdLinkRepository? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<EditorState>(EditorState.Loading)
@@ -513,6 +532,45 @@ class EditorViewModel(
     }
 
     /**
+     * After a visibility change the canonical point must sit where the next
+     * live key is admitted (ADR-0027 §4/§5; T-388 AC-1/AC-2). An edit on a
+     * caret inside hidden bytes, or on the joint a gap starts with, is
+     * refused and reveals instead — right for an accidental caret, wrong
+     * for the one a fold or the sparse tree left behind. Such a point moves
+     * to the end of the visible line before its gap (the `org-cycle` rule);
+     * a region keeps its shape, each endpoint on its own side. A point
+     * outside a narrowed projection goes to its nearest edge.
+     */
+    private fun keepPointVisible() {
+        val loaded = _state.value as? EditorState.Loaded ?: return
+        val text = loaded.buffer.editableTextView()
+        val ranges = projectionVisibleRanges()
+        if (ranges.isEmpty()) return
+        val first = ranges.first().start
+        val last = ranges.last().endExclusive
+
+        fun safe(point: Int): Int {
+            val candidate = point.coerceIn(0, text.length)
+            if (candidate < first) return first
+            if (candidate > last) return last
+            if (ranges.any { candidate >= it.start && candidate < it.endExclusive }) return candidate
+            // On the start joint of a gap, or strictly inside one.
+            val before = ranges.indexOfLast { it.endExclusive <= candidate }
+            val gapStart = ranges[before].endExclusive
+            val lineEnd = gapStart - 1
+            return if (lineEnd >= ranges[before].start && text[lineEnd] == '\n') {
+                lineEnd
+            } else {
+                minOf(candidate, gapStart)
+            }
+        }
+
+        val start = safe(selectionStart)
+        val end = safe(selectionEnd)
+        if (start != selectionStart || end != selectionEnd) publishSelection(start, end)
+    }
+
+    /**
      * Parses [buffer] off the main thread (FR-11) or returns the cached
      * parse of the very same immutable buffer. Folding needs only the
      * headline tree, so the default TODO keywords are enough. A parser
@@ -579,11 +637,16 @@ class EditorViewModel(
         }
     }
 
-    /** `true` when the point sits on a headline line (Tab routing, AC-1). */
+    /**
+     * `true` when the point sits on a headline line (Tab routing, AC-1).
+     * Answered from the text of the line itself, never from the parse: the
+     * first parse of a file lands asynchronously (FR-11), and a Tab pressed
+     * before it must not turn into ordinary input on a headline.
+     */
     fun isHeadlineLine(point: Int): Boolean {
         val loaded = _state.value as? EditorState.Loaded ?: return false
         val line = lineOfAbsoluteOffset(loaded.buffer, point)
-        return folding.isHeadlineLine(line)
+        return loaded.buffer.lines.getOrNull(line)?.let { MX_HEADLINE.containsMatchIn(it) } == true
     }
 
     /**
@@ -630,6 +693,7 @@ class EditorViewModel(
                     if (outcome.point != safePoint) {
                         publishSelection(outcome.point, outcome.point)
                     }
+                    keepPointVisible()
                     publishFolding()
                     persistFolding()
                     AppLog.event(
@@ -654,6 +718,7 @@ class EditorViewModel(
             sparse.onParsed(document)
             val changed = if (folding.collapsed.isEmpty()) folding.hideAll() else folding.showAll()
             if (changed) {
+                keepPointVisible()
                 publishFolding()
                 persistFolding()
             }
@@ -676,6 +741,7 @@ class EditorViewModel(
             folding.onParsed(document)
             sparse.onParsed(document)
             if (folding.hideAll()) {
+                keepPointVisible()
                 publishFolding()
                 persistFolding()
             }
@@ -695,7 +761,10 @@ class EditorViewModel(
             val document = parsedOrgDocument(loaded.buffer) ?: return@launch
             folding.onParsed(document)
             val outcome = sparse.apply(document, rawQuery)
-            if (outcome.changed) publishFolding()
+            if (outcome.changed) {
+                keepPointVisible()
+                publishFolding()
+            }
             sparseNoticeToken++
             _sparseNotice.value = EditorSparseNotice(
                 noMatches = outcome.query != null && outcome.matchCount == 0,
@@ -708,6 +777,190 @@ class EditorViewModel(
                     "matches" to outcome.matchCount.toString(),
                 ),
             )
+        }
+    }
+
+    /**
+     * `org-open-at-point` at [point] (S-066 FR-6): the link under the caret
+     * of the LIVE buffer — unsaved edits included — resolved against it.
+     * The headline tree comes from the identity-cached parse and the `id:`
+     * index is queried off the main thread; nothing here edits the buffer,
+     * so the command is never dirty or an undo step.
+     */
+    suspend fun resolveOpenAtPoint(point: Int): OrgOpenTarget {
+        val loaded = _state.value as? EditorState.Loaded ?: return OrgOpenTarget.Invalid
+        val buffer = loaded.buffer
+        val motion = motionDocument(buffer)
+        val safePoint = point.coerceIn(0, motion.documentLength())
+        val line = motion.lineOfOffset(safePoint)
+        val lineText = buffer.lines.getOrNull(line) ?: return OrgOpenTarget.NoLink
+        val link = EditorOrgLink.at(lineText, safePoint - motion.lineStartOffset(line))
+            ?: return OrgOpenTarget.NoLink
+        // The id and the target path never reach the journal (S-009 §9).
+        AppLog.event(
+            name = ORG_OPEN_AT_POINT_EVENT,
+            attributes = mapOf("scheme" to (link.scheme ?: "internal")),
+        )
+        return when (val resolved = LinkResolver.resolve(link, relativePath)) {
+            is ResolvedLink.Internal -> localTarget(buffer, resolved.heading)
+
+            is ResolvedLink.File -> if (resolved.path != relativePath) {
+                OrgOpenTarget.File(resolved.path, resolved.line)
+            } else {
+                // Local copies: a public property of another module does not smart-cast.
+                val line = resolved.line
+                val heading = resolved.heading
+                when {
+                    line != null -> OrgOpenTarget.Local(line)
+                    heading != null -> localTarget(buffer, heading)
+                    else -> OrgOpenTarget.Local(0)
+                }
+            }
+
+            is ResolvedLink.Id -> when (val found = idLinkRepository?.resolve(resolved.id) ?: IdResolution.NotFound) {
+                is IdResolution.Found -> if (found.filePath == relativePath) {
+                    OrgOpenTarget.Local(found.startLine)
+                } else {
+                    OrgOpenTarget.File(found.filePath, found.startLine)
+                }
+
+                IdResolution.NotFound -> OrgOpenTarget.IdNotFound
+            }
+
+            is ResolvedLink.External -> OrgOpenTarget.External(resolved.url)
+            is ResolvedLink.Invalid -> OrgOpenTarget.Invalid
+        }
+    }
+
+    /** The first headline named [heading] of the live buffer, or why it is not one. */
+    private suspend fun localTarget(buffer: EditorBuffer, heading: String): OrgOpenTarget {
+        val document = parsedOrgDocument(buffer) ?: return OrgOpenTarget.HeadingNotFound
+        return EditorOrgLink.headlineLine(document, heading)?.let(OrgOpenTarget::Local)
+            ?: OrgOpenTarget.HeadingNotFound
+    }
+
+    // --- explicit subtree commands (T-388, S-066 FR-13, ADR-0027 §5) --------
+
+    /** The headline the point is in, with the parse of the very buffer it was read from. */
+    private class SubtreeTarget(val buffer: EditorBuffer, val document: OrgDocument, val headline: Headline)
+
+    /**
+     * The subtree under [point] on the parse of the CURRENT buffer version
+     * (the identity cache answers the same instance for an unchanged buffer,
+     * a changed one is parsed again — FR-15). `null`: no headline under the
+     * point, or the parser refused (only this Org operation is rejected).
+     */
+    private suspend fun subtreeTarget(point: Int): SubtreeTarget? {
+        val loaded = _state.value as? EditorState.Loaded ?: return null
+        val buffer = loaded.buffer
+        val motion = motionDocument(buffer)
+        val line = motion.lineOfOffset(point.coerceIn(0, motion.documentLength()))
+        val headlineLine = HeadingAtCursor.find(buffer, line) ?: return null
+        val document = parsedOrgDocument(buffer) ?: return null
+        val headline = EditorOrgSubtree.headlineAt(document, headlineLine) ?: return null
+        return SubtreeTarget(buffer, document, headline)
+    }
+
+    /** ADR-0027 §5: a parse of a version the buffer has left is stale — the operation is refused. */
+    private fun isCurrent(buffer: EditorBuffer): Boolean =
+        (_state.value as? EditorState.Loaded)?.buffer === buffer
+
+    private fun subtreeRange(target: SubtreeTarget): IntRange =
+        EditorOrgSubtree.range(target.headline, target.buffer.lineCount, motionDocument(target.buffer))
+
+    /**
+     * `org-cut-subtree` under [point]: removes the whole subtree — folded or
+     * not — by its canonical source range through the ordinary buffer path:
+     * ONE change, one undo step, dirty; the disk changes only on an explicit
+     * save. The text goes to the kill ring. Afterwards the point is on the
+     * next surviving headline at that place, else on the nearest headline
+     * above it (the parent), and that line is revealed.
+     */
+    suspend fun orgCutSubtree(point: Int): OrgSubtreeResult {
+        val target = subtreeTarget(point) ?: return OrgSubtreeResult.NO_HEADLINE
+        val buffer = target.buffer
+        val range = subtreeRange(target)
+        if (range.isEmpty()) return OrgSubtreeResult.NO_HEADLINE
+        val removed = EditorOrgSubtree.text(buffer, range)
+        if (!isCurrent(buffer)) return OrgSubtreeResult.STALE_PARSE
+        val next = buffer.replaceRanges(listOf(EditorBuffer.RangeEdit(range.first, range.last + 1, "")))
+        if (next === buffer) return OrgSubtreeResult.NO_HEADLINE
+        killRing.push(removed)
+        lastYank = null
+        val headlineLine = target.headline.startLine
+        applyMxEdit(next, editedLine = headlineLine, editedEndLineExclusive = target.headline.endLine)
+        val anchor = minOf(headlineLine, maxOf(0, next.lineCount - 1))
+        applyJump(next, HeadingAtCursor.find(next, anchor) ?: anchor)
+        AppLog.event(ORG_SUBTREE_EVENT, attributes = mapOf("op" to "cut"))
+        return OrgSubtreeResult.OK
+    }
+
+    /**
+     * `org-copy-subtree` under [point]: the canonical source range of the
+     * subtree, hidden bytes included and the «…» decoration never, goes to
+     * the kill ring. Nothing else moves — not the source, the point, the
+     * selection or any fold.
+     */
+    suspend fun orgCopySubtree(point: Int): OrgSubtreeResult {
+        val target = subtreeTarget(point) ?: return OrgSubtreeResult.NO_HEADLINE
+        val range = subtreeRange(target)
+        if (range.isEmpty()) return OrgSubtreeResult.NO_HEADLINE
+        killRing.push(EditorOrgSubtree.text(target.buffer, range))
+        lastYank = null
+        AppLog.event(ORG_SUBTREE_EVENT, attributes = mapOf("op" to "copy"))
+        return OrgSubtreeResult.OK
+    }
+
+    /**
+     * `org-move-subtree-up` / `-down` under [point]: the subtree swaps places
+     * with its previous/next sibling — adjacent siblings are contiguous, so
+     * the move is ONE range edit, one undo step. Afterwards the moved
+     * headline is revealed and the point follows it.
+     */
+    suspend fun orgMoveSubtree(point: Int, up: Boolean): OrgSubtreeResult {
+        val target = subtreeTarget(point) ?: return OrgSubtreeResult.NO_HEADLINE
+        val buffer = target.buffer
+        val headline = target.headline
+        val siblings = EditorOrgSubtree.siblings(target.document, headline)
+        val index = siblings.indexOfFirst { it.startLine == headline.startLine && it.level == headline.level }
+        val sibling = siblings.getOrNull(index + if (up) -1 else 1)
+            ?: return OrgSubtreeResult.NO_SIBLING
+        val edit = EditorOrgSubtree.swapEdit(buffer, headline, sibling, motionDocument(buffer))
+        if (!isCurrent(buffer)) return OrgSubtreeResult.STALE_PARSE
+        val next = buffer.replaceRanges(listOf(edit))
+        if (next === buffer) return OrgSubtreeResult.NO_SIBLING
+        applyMxEdit(
+            next,
+            editedLine = minOf(headline.startLine, sibling.startLine),
+            editedEndLineExclusive = maxOf(headline.endLine, sibling.endLine),
+        )
+        applyJump(next, EditorOrgSubtree.movedLine(headline, sibling))
+        AppLog.event(ORG_SUBTREE_EVENT, attributes = mapOf("op" to if (up) "up" else "down"))
+        return OrgSubtreeResult.OK
+    }
+
+    /**
+     * `org-set-property` of the editor palette (S-066 FR-5): sets [key] to
+     * [value] in the drawer of the headline under the cursor through the pure
+     * [PropertiesEditor] — on the LIVE buffer, unsaved edits included: ONE
+     * buffer change ([applyMxEdit]), dirty, one undo step, no save. The
+     * key and the value never reach the journal.
+     */
+    fun mxSetProperty(absoluteCursorOffset: Int, key: String, value: String): MxSetPropertyResult {
+        val loaded = _state.value as? EditorState.Loaded ?: return MxSetPropertyResult.NO_HEADLINE
+        val buffer = loaded.buffer
+        val line = mxHeadingLine(absoluteCursorOffset) ?: return MxSetPropertyResult.NO_HEADLINE
+        return when (val result = PropertiesEditor.setProperty(buffer, mxPropertiesTarget(buffer, line), key, value)) {
+            is PropertiesEditResult.Success -> {
+                if (result.buffer !== buffer) applyMxEdit(result.buffer, editedLine = line)
+                AppLog.event("ui.editor.mx_set_property")
+                MxSetPropertyResult.OK
+            }
+
+            is PropertiesEditResult.InvalidKey -> MxSetPropertyResult.INVALID_KEY
+            is PropertiesEditResult.InvalidValue -> MxSetPropertyResult.INVALID_VALUE
+            PropertiesEditResult.MalformedBlock -> MxSetPropertyResult.MALFORMED_BLOCK
+            PropertiesEditResult.HeadlineMissing -> MxSetPropertyResult.NO_HEADLINE
         }
     }
 
@@ -877,10 +1130,12 @@ class EditorViewModel(
             return
         }
         if (sparse.isActive) {
+            // The sparse lines describe the last parse: refresh them against
+            // the buffer first, so that the jump reveals the current line
+            // ([revealNavigationTarget] inside [applyJump]).
             viewModelScope.launch {
-                val document = parsedOrgDocument(loaded.buffer)
-                sparse.onParsed(document ?: return@launch)
-                if (document != null && sparse.reveal(document, line)) publishFolding()
+                val document = parsedOrgDocument(loaded.buffer) ?: return@launch
+                sparse.onParsed(document)
                 applyJump(loaded.buffer, line)
             }
             return
@@ -896,6 +1151,7 @@ class EditorViewModel(
      */
     private fun applyJump(buffer: EditorBuffer, line: Int) {
         val target = accessibleJumpLine(buffer, line)
+        revealNavigationTarget(buffer, target)
         if (isWindowed(buffer)) {
             initWindow(buffer, target)
             return
@@ -907,6 +1163,28 @@ class EditorViewModel(
         selectionEnd = offset
         selectionToken++
         _selectionRequest.value = EditorSelectionRequest(offset, offset, selectionToken)
+    }
+
+    /**
+     * Navigation to [line] — occur, find, agenda, a link, the initial target
+     * — reveals the line when a fold or the sparse tree hides it (T-388,
+     * S-066 FR-4): this line and its ancestors only. A visibility change, not
+     * an edit; it never widens the narrowing ([accessibleJumpLine] already
+     * kept the target inside it). Runs for the windowed path too, where no
+     * selection request follows that the field's reveal policy could answer.
+     */
+    private fun revealNavigationTarget(buffer: EditorBuffer, line: Int) {
+        if (line !in 0 until buffer.lineCount) return
+        val document = motionDocument(buffer)
+        val from = document.lineStartOffset(line)
+        val to = document.lineStartOffset(line + 1)
+        val unfolded = folding.reveal(from, to, buffer.lineCount) { l -> document.lineStartOffset(l) }
+        val sparseRevealed = sparse.revealLines(line, line)
+        if (unfolded || sparseRevealed) {
+            publishFolding()
+            // Only the folding state is persisted; a sparse reveal changes no fold.
+            if (unfolded) persistFolding()
+        }
     }
 
     /** Applies the one-shot opening focus only to an exact headline line. */
@@ -1241,6 +1519,10 @@ class EditorViewModel(
                 0
             },
             editSpans = listOf(MxEditSpan(from, edit.end, after - from)),
+            // T-388: the folding bookkeeping knows the span of every keystroke,
+            // a deletion included (it collapses into the line of its start).
+            foldingTouch = lineOfAbsoluteOffset(next, from) to (lineOfAbsoluteOffset(next, maxOf(from, after - 1)) + 1),
+            insertedAtLineStart = insertsLinesAtLineStart(buffer, edit),
         )
         clearMarkCycle()
         return true
@@ -1330,13 +1612,24 @@ class EditorViewModel(
         selection: ProjectionSelection,
     ): List<SourceRange> {
         val loaded = _state.value as? EditorState.Loaded ?: return projectionVisibleRanges()
-        val controller = windowController ?: return projectionVisibleRanges()
         val buffer = loaded.buffer
         val document = motionDocument(buffer)
         val length = document.documentLength()
         val current = VisibleProjection.of("reveal", 0L, 0L, buffer.editableTextView().length, visible)
         val viewPoint = selectionEnd.coerceIn(0, length)
         val point = if (current.touchesHidden(viewPoint, viewPoint)) viewPoint else selection.end.coerceIn(0, length)
+        // T-388 (S-066 FR-12/FR-4): the targeted reveal comes first — the
+        // collapsed subtrees and sparse lines the canonical selection meets,
+        // and nothing else. The window below only opens the lines around the
+        // point; narrowing is never widened by a reveal.
+        val from = minOf(selection.start, selection.end).coerceIn(0, length)
+        val to = maxOf(selection.start, selection.end).coerceIn(0, length)
+        val unfolded = folding.reveal(from, to, buffer.lineCount) { line -> document.lineStartOffset(line) }
+        val sparseRevealed = sparse.revealLines(document.lineOfOffset(from), document.lineOfOffset(to))
+        if (unfolded || sparseRevealed) publishFolding()
+        // Only the folding state is persisted; a sparse reveal changes no fold.
+        if (unfolded) persistFolding()
+        val controller = windowController ?: return projectionVisibleRanges()
         val line = document.lineOfOffset(point)
         controller.ensureVisible(EditorWindow(line, line))
         currentEditWindow = controller.window
@@ -1708,6 +2001,7 @@ class EditorViewModel(
                 0
             },
             editSpans = listOf(MxEditSpan(offset, offset, replLen)),
+            insertedAtLineStart = insertsLinesAtLineStart(buffer, EditorBuffer.RangeEdit(offset, offset, text)),
         )
         selectionStart = cursor
         selectionEnd = cursor
@@ -2203,6 +2497,17 @@ class EditorViewModel(
     }
 
     /**
+     * `true` when [edit] of [buffer] inserts whole lines before the first
+     * byte of its line (T-388): the content of that line moves down intact,
+     * a fold on it moves along instead of being revealed. The motion
+     * document of the current buffer is cached, so this is O(1).
+     */
+    private fun insertsLinesAtLineStart(buffer: EditorBuffer, edit: EditorBuffer.RangeEdit): Boolean {
+        if (edit.start != edit.end || !edit.replacement.endsWith("\n")) return false
+        return motionDocument(buffer).lineStartOffset(lineOfAbsoluteOffset(buffer, edit.start)) == edit.start
+    }
+
+    /**
      * Applies an M-x command edit as ONE buffer change (FR-E3): the same
      * history pattern as [onTextChanged]/[applyTableAction] — the snapshot
      * the user saw, one new history entry, redo dropped, window stacks
@@ -2232,6 +2537,15 @@ class EditorViewModel(
         editedLine: Int,
         editedEndLineExclusive: Int = 0,
         editSpans: List<MxEditSpan> = emptyList(),
+        /**
+         * T-388: the NEW-buffer lines the edit touched, for the folding
+         * bookkeeping only — from a caller that knows them better than the
+         * narrowing needs ([onProjectionEdit] passes `0` above for a
+         * deletion); `null` — derive them from the arguments above.
+         */
+        foldingTouch: Pair<Int, Int>? = null,
+        /** T-388: the edit inserts whole lines before the first byte of its line. */
+        insertedAtLineStart: Boolean = false,
     ) {
         val loaded = _state.value as? EditorState.Loaded ?: return
         if (next === loaded.buffer) return
@@ -2247,12 +2561,19 @@ class EditorViewModel(
         publishEdited(updated)
         // T-388 (S-066 FR-15): anchors follow the edit immediately (typing
         // never waits for the parser), the debounced parse then validates.
-        folding.onLineEdit(
-            oldLineCount = oldLineCount,
-            newLineCount = updated.lineCount,
-            editedLine = editedLine,
-            editedEndLineExclusive = editedEndLineExclusive,
-        )
+        val touched = when {
+            // A package of edits (occur-edit): only the parse can place the lines.
+            editSpans.size > 1 -> null
+            foldingTouch != null -> foldingTouch
+            editedEndLineExclusive > 0 -> editedLine to editedEndLineExclusive
+            // The line count stayed: an in-line edit of the target line.
+            updated.lineCount == oldLineCount -> editedLine to (editedLine + 1)
+            else -> null
+        }
+        if (touched != null) {
+            folding.onLineEdit(oldLineCount, updated.lineCount, touched.first, touched.second, insertedAtLineStart)
+            sparse.onLineEdit(oldLineCount, updated.lineCount, touched.first, touched.second, insertedAtLineStart)
+        }
         scheduleOrgAnchorRefresh(updated)
 
         val delta = updated.lineCount - oldLineCount
@@ -2891,6 +3212,7 @@ class EditorViewModel(
                 0
             },
             editSpans = listOf(MxEditSpan(from, to, replLen)),
+            insertedAtLineStart = insertsLinesAtLineStart(buffer, EditorBuffer.RangeEdit(from, to, text)),
         )
         selectionStart = after
         selectionEnd = after
@@ -3673,6 +3995,9 @@ class EditorViewModel(
             val updated = currentHistory.record(result.buffer)
             trimWindowHistory()
             publishEdited(updated)
+            // T-388: a fan-out is a package of edits — the anchors are placed
+            // by the debounced parse, never guessed per cursor.
+            scheduleOrgAnchorRefresh(updated)
             // M-5: границы сдвигаются правками вне окна/сужения.
             val prevNarrowing = _narrowing.value
             val (newNarrowing, newWindow) = shiftMcBoundaries(old, updated, edits)
@@ -4535,6 +4860,13 @@ class EditorViewModel(
 
         /** Journal record of one sparse-tree change (T-388 AC-2). */
         internal const val ORG_SPARSE_EVENT = "ui.editor.org_sparse_tree"
+
+        /** Journal record of one `org-open-at-point` (T-388; no id/path payload, S-009 §9). */
+        internal const val ORG_OPEN_AT_POINT_EVENT = "ui.editor.org_open_at_point"
+
+        /** Journal record of one explicit subtree command (T-388 AC-5): op=cut|copy|up|down. */
+        internal const val ORG_SUBTREE_EVENT = "ui.editor.org_subtree"
+
         private const val PERF_EDITOR_SAVE = "perf.editor.save"
 
         /**
@@ -4570,6 +4902,7 @@ class EditorViewModel(
             bufferRegistry: BufferRegistry? = null,
             killRing: KillRing = KillRing(),
             foldingStore: EditorFoldingStore? = null,
+            idLinkRepository: IdLinkRepository? = null,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -4586,6 +4919,7 @@ class EditorViewModel(
                     bufferRegistry = bufferRegistry,
                     killRing = killRing,
                     foldingStore = foldingStore,
+                    idLinkRepository = idLinkRepository,
                 ) as T
             }
         }

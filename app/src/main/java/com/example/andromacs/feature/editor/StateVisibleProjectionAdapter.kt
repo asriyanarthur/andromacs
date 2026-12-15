@@ -265,6 +265,37 @@ class StateVisibleProjectionAdapter(
     val visibleRanges: List<SourceRange> get() = session.projection.visibleRanges()
 
     /**
+     * Absolute LF offset of the visible field [offset] (T-388): the inverse
+     * of [visibleOffset] through the runs the field shows — at a joint
+     * [affinity] picks the side. `null` outside the visible text. The screen
+     * must go through this wherever it used to add an origin: a projection
+     * with folds or a sparse tree is not one contiguous window.
+     */
+    fun absoluteOffset(offset: Int, affinity: ProjectionAffinity = ProjectionAffinity.START): Int? =
+        session.projection.visibleToSource(offset, affinity)
+
+    /** Visible field offset of the absolute [offset]; `null` when it is hidden (T-388). */
+    fun visibleOffset(offset: Int, affinity: ProjectionAffinity = ProjectionAffinity.START): Int? =
+        session.projection.sourceToVisible(offset, affinity)
+
+    /**
+     * The part of the absolute range `[start, end)` the field shows, as an
+     * inclusive range of field offsets (T-388): what a highlight or a
+     * fake-cursor region can paint. A range that crosses a joint is cut at
+     * it; `null` when nothing of it is visible.
+     */
+    fun visibleRange(start: Int, end: Int): IntRange? {
+        val projection = session.projection
+        val run = projection.runs.firstOrNull { it.sourceEnd > start && it.sourceStart < end } ?: return null
+        val from = maxOf(start, run.sourceStart)
+        val to = minOf(end, run.sourceEnd)
+        if (to <= from) return null
+        val visibleFrom = projection.sourceToVisible(from, ProjectionAffinity.START) ?: return null
+        val visibleTo = projection.sourceToVisible(to, ProjectionAffinity.END) ?: return null
+        return if (visibleTo > visibleFrom) visibleFrom..(visibleTo - 1) else null
+    }
+
+    /**
      * `true` when a visibility change moved the caret to a run boundary: the
      * caret the field shows is not where the canonical one is.
      */

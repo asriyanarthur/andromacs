@@ -1,5 +1,7 @@
 package com.example.andromacs.feature.editor
 
+import androidx.compose.ui.text.TextRange
+import com.example.andromacs.core.editor.ProjectionSelection
 import com.example.andromacs.core.editor.SourceRange
 import com.example.andromacs.core.editor.EditorBuffer
 import com.example.andromacs.core.io.FileFingerprint
@@ -132,6 +134,35 @@ class EditorViewModelSparseTest {
 
         assertTrue(viewModel.sparseNotice.value?.noMatches == true)
         assertEquals(1L, viewModel.sparseNotice.value?.token)
+    }
+
+    @Test
+    fun theFieldShowsTheSparseProjection_theEmptyOneIncluded() = runTest {
+        val viewModel = loaded()
+        // The caret of a freshly opened whole-file field: the end of the text.
+        viewModel.onSelectionChanged(text.length, text.length)
+        // The real owner host and the production adapter, as the screen wires them.
+        val host = EditorProjectionHost(viewModel)
+        val adapter = StateVisibleProjectionAdapter(host, "probe", host.visibleRanges, host.selection)
+        adapter.sync()
+        assertEquals(text, adapter.text)
+
+        // A match: the next external sync shows exactly the projection.
+        viewModel.orgMatchSparseTree("Beta")
+        advanceUntilIdle()
+        adapter.syncVm()
+        assertEquals("* Alpha\n** Beta\n", adapter.text)
+
+        // No match: the command moves the hidden point onto the one visible
+        // position and publishes it; the sync shows that and nothing else.
+        viewModel.onSelectionChanged(19, 19) // a hidden line again
+        viewModel.orgMatchSparseTree("missing")
+        advanceUntilIdle()
+        assertEquals(listOf(SourceRange(0, 0)), viewModel.projectionVisibleRanges())
+        val request = viewModel.selectionRequest.value
+        adapter.syncVm(request?.let { ProjectionSelection(it.start, it.end) })
+        assertEquals("", adapter.text)
+        assertEquals(TextRange(0, 0), adapter.selection)
     }
 
     private fun EditorViewModel.buffer() = (state.value as EditorState.Loaded).buffer

@@ -28,6 +28,11 @@ object MxCommands {
     const val ORG_GLOBAL_CYCLE = "org-global-cycle"
     const val ORG_DEADLINE = "org-deadline"
     const val ORG_ID_GET_CREATE = "org-id-get-create"
+    const val ORG_OPEN_AT_POINT = "org-open-at-point"
+    const val ORG_COPY_SUBTREE = "org-copy-subtree"
+    const val ORG_CUT_SUBTREE = "org-cut-subtree"
+    const val ORG_MOVE_SUBTREE_UP = "org-move-subtree-up"
+    const val ORG_MOVE_SUBTREE_DOWN = "org-move-subtree-down"
     const val ORG_SCHEDULE = "org-schedule"
     const val OUTLINE_HIDE_SUBALL = "outline-hide-suball"
     const val ORG_SHOW_SUBALL = "org-show-suball"
@@ -196,6 +201,24 @@ object MxCommands {
             // S-062 FR-4 (T-356): клавиши нет ни на одной поверхности.
             mxOnly = true,
         ),
+        // T-388 (S-066 FR-13, ADR-0027 §5): the explicit subtree commands —
+        // the only way a subtree, folded or not, is copied, cut or moved.
+        MxCommand(
+            id = ORG_COPY_SUBTREE,
+            kind = MxCommand.Kind.HEADING,
+            descriptionRes = R.string.mx_desc_org_copy_subtree,
+            aliases = listOf("копировать поддерево", "поддерево"),
+            modes = EDITOR_STRUCTURE,
+            mxOnly = true,
+        ),
+        MxCommand(
+            id = ORG_CUT_SUBTREE,
+            kind = MxCommand.Kind.HEADING,
+            descriptionRes = R.string.mx_desc_org_cut_subtree,
+            aliases = listOf("вырезать поддерево", "удалить поддерево"),
+            modes = EDITOR_STRUCTURE,
+            mxOnly = true,
+        ),
         MxCommand(
             id = ORG_CYCLE,
             kind = MxCommand.Kind.HEADING,
@@ -233,11 +256,36 @@ object MxCommands {
             mxOnly = true, // S-062 FR-4: клавиши нет.
         ),
         MxCommand(
+            id = ORG_MOVE_SUBTREE_DOWN,
+            kind = MxCommand.Kind.HEADING,
+            descriptionRes = R.string.mx_desc_org_move_subtree_down,
+            aliases = listOf("поддерево вниз", "вниз"),
+            modes = EDITOR_STRUCTURE,
+            mxOnly = true,
+        ),
+        MxCommand(
+            id = ORG_MOVE_SUBTREE_UP,
+            kind = MxCommand.Kind.HEADING,
+            descriptionRes = R.string.mx_desc_org_move_subtree_up,
+            aliases = listOf("поддерево вверх", "вверх"),
+            modes = EDITOR_STRUCTURE,
+            mxOnly = true,
+        ),
+        MxCommand(
             id = ORG_NARROW_TO_SUBTREE,
             kind = MxCommand.Kind.HEADING,
             descriptionRes = R.string.mx_desc_org_narrow_to_subtree,
             aliases = listOf("сузить", "фокус"),
             modes = EDITOR_AGENDA,
+        ),
+        // T-388 (S-066 FR-6): the Org link under point, resolved against the
+        // live buffer — the native long-press of the field stays untouched.
+        MxCommand(
+            id = ORG_OPEN_AT_POINT,
+            kind = MxCommand.Kind.HEADING,
+            descriptionRes = R.string.mx_desc_org_open_at_point,
+            aliases = listOf("ссылка", "открыть ссылку", "перейти"),
+            modes = EDITOR_STRUCTURE,
         ),
         MxCommand(
             id = ORG_REFILE,

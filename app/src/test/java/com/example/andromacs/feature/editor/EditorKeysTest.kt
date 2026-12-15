@@ -210,6 +210,41 @@ class EditorKeysTest {
         assertEquals(Resolution.Unbound, noOccur.resolve(key(KeyCode.S, alt = true)))
     }
 
+    // --- префиксы `C-x n` и `C-c C-o` (T-388, S-066 FR-4/FR-6) ----------------
+
+    @Test
+    fun ctrlXNarrowPrefixResolvesNarrowAndWiden() {
+        val cx = km.resolve(key(KeyCode.X, ctrl = true)) as Resolution.Prefix
+        // `C-x C-s` stays where it was.
+        assertEquals(
+            command(MxCommands.SAVE_BUFFER),
+            km.resolve(key(KeyCode.S, ctrl = true), PendingPrefix(cx.map, 0L), now = 1L),
+        )
+        val armed = km.resolve(key(KeyCode.N), PendingPrefix(cx.map, 0L), now = 1L)
+        assertTrue(armed is Resolution.Prefix)
+        val pending = PendingPrefix((armed as Resolution.Prefix).map, startedAtMs = 0L)
+        assertEquals(command(MxCommands.ORG_NARROW_TO_SUBTREE), km.resolve(key(KeyCode.S), pending, now = 1L))
+        assertEquals(command(MxCommands.WIDEN), km.resolve(key(KeyCode.W), pending, now = 1L))
+        // A soft-keyboard commit resolves by layout position, like `M-s o` (ЙЦУКЕН `ц` = `w`).
+        assertEquals(command(MxCommands.WIDEN), km.resolve(commit('ц'), pending, now = 1L))
+        // «undefined key» inside `C-x n`.
+        assertEquals(Resolution.Unbound, km.resolve(key(KeyCode.Z), pending, now = 1L))
+    }
+
+    @Test
+    fun ctrlCCtrlOOpensTheLinkAtPoint() {
+        val cc = km.resolve(key(KeyCode.C, ctrl = true)) as Resolution.Prefix
+        assertEquals(
+            command(MxCommands.ORG_OPEN_AT_POINT),
+            km.resolve(key(KeyCode.O, ctrl = true), PendingPrefix(cc.map, 0L), now = 1L),
+        )
+        // `C-c C-<` (mark-all) stays where it was.
+        assertEquals(
+            command(MxCommands.MC_MARK_ALL),
+            km.resolve(key(KeyCode.COMMA, ctrl = true, shift = true), PendingPrefix(cc.map, 0L), now = 1L),
+        )
+    }
+
     // --- insertedChar (перенос из EmacsKeysTest без изменений) ----------------
 
     private fun value(text: String, cursor: Int) = TextFieldValue(text, TextRange(cursor))

@@ -74,7 +74,9 @@ import com.example.andromacs.feature.planning.PlanningRepository
 import com.example.andromacs.feature.todo.TodoCycleRepository
 import com.example.andromacs.feature.agenda.AgendaRepository
 import com.example.andromacs.feature.editor.EditorDocumentRepository
+import com.example.andromacs.feature.editor.EditorFoldingStore
 import com.example.andromacs.feature.editor.EditorSaveRepository
+import com.example.andromacs.feature.editor.FileEditorFoldingStore
 import com.example.andromacs.feature.editor.MirrorEditorDocumentRepository
 import com.example.andromacs.feature.links.IdLinkRepository
 import com.example.andromacs.feature.editor.MirrorOrgDocumentRepository
@@ -565,6 +567,15 @@ class AppContainer(context: Context) {
      * [narrowingSession].
      */
     val killRing: KillRing = KillRing()
+
+    /**
+     * Cross-session folding store of the editor (T-388, S-066 FR-8): the
+     * app-private `andromacs-folding.el`, one instance for every buffer of
+     * the session. The store keeps no state beyond the file it names, and
+     * the editor routes receive it explicitly — a route constructed without
+     * it (tests, previews) folds in memory only.
+     */
+    val foldingStore: EditorFoldingStore by lazy { FileEditorFoldingStore(appContext) }
 
     /**
      * Project-replace session (S-044 FR-R2/FR-R3, T-257): activity-scoped

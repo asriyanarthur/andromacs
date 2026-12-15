@@ -1036,6 +1036,9 @@ internal fun AppRoot(
                 // T-322 (OQ-053): общий kill-ring приложения — один ring на
                 // сессию, как в Emacs (AppContainer).
                 killRing = container.killRing,
+                // T-388 (S-066 FR-8): folding переживает уход с экрана и
+                // перезапуск приложения (`andromacs-folding.el`).
+                foldingStore = container.foldingStore,
                 onOpenDrawer = drawerOnOpen,
                 findPanelOpen = findPanelOpen,
                 onOpenFindPanel = openFindPanel,
@@ -1066,14 +1069,19 @@ internal fun AppRoot(
                     refileSession += 1
                     push(Screen.Refile(screen.path, line, refileSession))
                 },
-                onProperties = { line ->
-                    propertiesSession += 1
-                    push(Screen.Properties(screen.path, line, propertiesSession))
-                },
+                // T-388 (S-066 FR-5): `org-set-property` of the editor is a
+                // buffer edit; the Properties screen stays for the agenda.
                 onOpenVersions = if (versionsAvailable) {
                     { push(Screen.FileVersions(screen.path)) }
                 } else {
                     null
+                },
+                // T-388 (S-066 FR-6): org-open-at-point — `id:`-ссылки через
+                // индекс Room, ссылка на другой файл заменяет буферный экран
+                // (правило switch-to-buffer S-041 FR-B3, путь бывшего outline).
+                idLinkRepository = container.idLinkRepository,
+                onOpenFileLink = { filePath, startLine ->
+                    navState = navState.replace(Screen.Editor(filePath, startLine))
                 },
                 // S-050 FR-5: the outline export flow, keyed by editor path.
                 exportRepository = container.emacsExportRepository,
