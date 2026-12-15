@@ -126,8 +126,8 @@ dirty EditorBuffer, god-ViewModel, parser-per-point/keystroke и скрытог�
 
 Ветка `task/T-388`, круги 1–4 закоммичены (`ba839c88` — код, `587fe161` — instrumented);
 JVM `:app:testDebugUnitTest` зелёный, instrumented 107/107 на `emulator-5554`
-(`build/t388-c4-instr-10.log`). Дальше: сначала dogfood 2 — sparse-local `org-cycle`
-после match/isearch по проверенному Emacs parity; затем (1) `org-query` — снять
+(`build/t388-c4-instr-10.log`). Dogfood 2 fix собран и ждёт ретеста владельца;
+далее (1) `org-query` — снять
 `not_ready`: запрос MATCH через движок (`outline/query`, `EmacsEngine.outlineQuery`),
 результат — совпавшие заголовки → та же sparse-проекция; (2) instrumented
 `EditorOccurNavigationProjectionTest` (occur → скрытая цель → targeted reveal);
@@ -139,13 +139,12 @@ JVM `:app:testDebugUnitTest` зелёный, instrumented 107/107 на `emulator
 fan-out) не сдвигают якоря до debounce-парса; Enter внутри строки свёрнутого
 заголовка раскрывает узел (консервативно, FR-15).
 
-Промежуточный dogfood-APK после фиксов fold тела leaf/EOF и scroll-decoration
-собран на чистом `f0408bc3` (2026-12-15): `:app:assembleDebug` SUCCESS, копия в
+Промежуточный dogfood-APK после исправления sparse-local `org-cycle` собран на
+чистом `22b345d8` (2026-12-15): `:app:assembleDebug` SUCCESS, копия в
 `~/all/small-proj/`, sha256 совпадает; факт и ограничения — в
-[реестре](../history/deployments.md). Полный app JVM 1527/1527, real-field
-folding 11/11; **Dogfood fold подтверждён владельцем 2026-12-15** («fold работает.
-подтверждаю.»), пункты 2–6 ожидают проверки. Этот деплой не закрывает AC-7 и
-не заменяет оставшиеся гейты.
+[реестре](../history/deployments.md). Полный app JVM 1529/1529, sparse + folding
+device 20/20; пункт 2 ждёт повторной проверки. Этот деплой не закрывает AC-7
+и не заменяет оставшиеся гейты.
 
 Старт после T-387 done. Полный гейт и владельческий AC-7 — только T-389.
 
