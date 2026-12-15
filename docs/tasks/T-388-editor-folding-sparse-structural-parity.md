@@ -1,8 +1,9 @@
 # T-388: Folding, sparse и structural parity в editor-only
 
 - **ID:** T-388
-- **Статус:** `in-progress` (круг 1 — ядро folding; sparse/структурные
-  команды/decoration/instrumented — следующие круги)
+- **Статус:** `in-progress` (круги 1–4 — ядро folding, decoration, sparse,
+  reveal/Tab на устройстве/структурный паритет; org-query, occur-навигация,
+  Maestro + visual, финальный гейт — следующие круги)
 - **Milestone:** M87 (S-066, этап 4b)
 - **Спека/ADR:** [S-066](../specs/S-066-editor-only-org-buffer.md) §3/§5/§6,
   [ADR-0027](../adr/0027-editor-only-visible-projection.md)
@@ -30,13 +31,20 @@
 
 - `core/parser/.../FoldingState.kt`, `StartupFolding.kt`, `FoldingStatePersistence.kt`
   только при необходимости расширения anchors/persistence; semantics сохранить.
-- `app/src/main/.../feature/editor/EditorScreen.kt`, `EditorViewModel.kt`, новый узкий
-  `EditorFoldingController.kt`; `feature/mx/MxCommands.kt`, `core/keys/.../Keymap.kt`.
+- `app/src/main/.../feature/editor/EditorScreen.kt`, `EditorViewModel.kt`, узкие
+  `EditorFolding.kt` (folding + sparse-контроллеры), `EditorOrgLink.kt` (org-open-at-point),
+  `EditorOrgSubtree.kt` (команды поддерева), `EditorFoldingStore.kt`, `EditorSparseDialog.kt`,
+  `EditorOrgLinkDialog.kt`, `EditorPropertyDialog.kt`; `feature/mx/MxCommands.kt`,
+  `EditorKeys.kt`, `StateVisibleProjectionAdapter.kt` (маппинг absolute↔visible);
+  `core/keys/.../Keymap.kt` + `Keymaps`; wiring — `app/AppContainer.kt`, `ui/AppRoot.kt`.
 - Тесты `core/parser/.../FoldingStateTest.kt`, `FoldingStatePersistenceTest.kt`,
   `StartupFoldingTest.kt`, `OutlineTreeTest.kt`; app `MxCommandsTest`,
-  `EditorKeymapParityTest`, новые instrumented `EditorFoldingProjectionTest`,
+  `EditorKeymapParityTest`, JVM `EditorFoldingTest`, `EditorViewModelFoldingRevealTest`,
+  `EditorViewModelSparseTest`, `EditorViewModelStructuralTest`, `EditorOrgLinkTest`,
+  `EditorViewModelOpenAtPointTest`; instrumented `EditorFoldingProjectionTest`,
   `EditorSparseProjectionTest`, `EditorStructuralEditTest` и
-  `EditorOccurNavigationProjectionTest`.
+  `EditorOccurNavigationProjectionTest` (база `EditorRouteImeTestBase` — реальный
+  InputConnection).
 - Изменённые/новые Maestro flows с обязательной R-TRACE.
 
 ## Acceptance criteria
@@ -104,6 +112,20 @@ dirty EditorBuffer, god-ViewModel, parser-per-point/keystroke и скрытог�
 
 ## Точка возобновления
 
+Ветка `task/T-388`, круги 1–4 закоммичены (`ba839c88` — код, `587fe161` — instrumented);
+JVM `:app:testDebugUnitTest` зелёный, instrumented 107/107 на `emulator-5554`
+(`build/t388-c4-instr-10.log`). Дальше по порядку: (1) `org-query` — снять
+`not_ready`: запрос MATCH через движок (`outline/query`, `EmacsEngine.outlineQuery`),
+результат — совпавшие заголовки → та же sparse-проекция; (2) instrumented
+`EditorOccurNavigationProjectionTest` (occur → скрытая цель → targeted reveal);
+(3) Maestro-флоу folding/sparse/свойств/поддерева с R-TRACE + visual light/dark;
+(4) `scripts/check.sh` → R-PRE-REV → R-REVIEW-IND → merge в `main` (ADR-0028) →
+деплой. Осознанные остатки круга 4 (не блокируют, проверить на dogfood):
+сканер лиц работает по видимому тексту — строка сразу после стыка может получить
+чужой контекст (список/таблица через разрыв); пакетные правки (occur-edit, MC
+fan-out) не сдвигают якоря до debounce-парса; Enter внутри строки свёрнутого
+заголовка раскрывает узел (консервативно, FR-15).
+
 Старт после T-387 done. Полный гейт и владельческий AC-7 — только T-389.
 
 ## История изменений
@@ -114,3 +136,4 @@ dirty EditorBuffer, god-ViewModel, parser-per-point/keystroke и скрытог�
 | 2026-12-15 | **Круг 1 — ядро folding (ветка `task/T-388`):** чистая модель `EditorFolding`/`EditorFoldingController` (anchors из парса, edit-delta сдвиг ключей, reconcile по title/level — FR-15); парс вне main с identity-кешом и дебаунсом 300 мс (`perf.editor.org_parse`), typing не ждёт парсер; `projectionVisibleRanges` вычитает скрытые поддеревья — runs поверх T-387 без rebase; `org-cycle` (Tab/M-x) с порядком composing→MC→visibility и point на видимом заголовке; Tab сохраняет таблицу/обычный ввод, в mc — обычный ввод; глобальный цикл (Shift+Tab/M-x `org-global-cycle`), `org-show-suball`/`outline-hide-suball` — заглушки сняты; STARTUP + `.el`-персистентность (`FileEditorFoldingStore`, пустая запись бьёт STARTUP — S-046 FR-4); undo/redo — дебаунс-reconcile. Тесты: `EditorFoldingTest` (anchors/reconcile/lineEdit/runs/cycle/persist, 13), `EditorKeymapParityTest` с TAB/S-TAB — зелёные (20/20); `:app:compileDebugKotlin` зелёный. **Осталось на следующие круги:** decoration «…» (FR-3), sparse tree + targeted reveal (AC-2), структурные команды/canonical copy/hidden delete (AC-5), STARTUP-dirty-parse тесты, instrumented 4 класса + Maestro + visual; ORG_MATCH_SPARSE_TREE/ORG_QUERY ещё `not_ready` |
 | 2026-12-15 | **Круг 2 — decoration «…» (FR-3):** VM `foldedHeadlineLineEnds()` — концы строк свёрнутых заголовков (абсолютные LF-offset'ы); `EditorFolding.fieldLocalOffset` маппит абсолютный offset в локальный через runs проекции (заголовок, скрытый свёрнутым родителем, → null — декорируется только внешняя свёртка); экран рисует три точки-«…» в существующем слое `decorator.drawWithContent` (block-cursor/MC-регионы) — **вне буфера поля**, ни одного символа в тексте, cursor/tap/окно не сдвигаются; цвет — `onSurfaceVariant` темы. Тест `fieldLocalOffsetMapsThroughVisibleRuns`. **Visual light/dark** (Maestro 00+30a PASS → Shift+Tab → скриншоты; распознано субагентом deepseek-v4.1-flash): редактор demo.org, `* TODO Задача два` свёрнут (тело и `** Подзаголовок` скрыты), три серые точки в конце строки, наложений нет; вертикальный блок слева от «Готово.» — штатный block-cursor S-047 FR-5. Артефакты: `build/t388-c2/fold-light.png`, `fold-dark2.png`. Побочно: на «Диагностике» виден `perf.editor.org_parse — вызовов: 1`. **Осталось:** sparse + targeted reveal (AC-2), структурные команды (AC-5), instrumented 4 класса + финальный гейт; ORG_MATCH_SPARSE_TREE/ORG_QUERY ещё `not_ready` |
 | 2026-12-15 | **Круг 3 — sparse + targeted reveal (AC-2, JVM-часть):** `EditorSparseController` — visibility-проекция того же EditorBuffer, не второй outline: query (подстрока заголовка, бывшая семантика OutlineFilter) оставляет совпадения + цепочку предков, всё остальное вычитается из `projectionVisibleRanges` через `SourceRange`; пустой результат даёт один caret-position (`VisibleProjection` принимает пустой run), blank query снимает sparse. `jumpToLine` при активном sparse делает targeted reveal — добавляет целевую строку и её ancestors, не раскрывает второй диапазон; dirty-parse сохраняет валидные reveal-строки. M-x `org-match-sparse-tree`: диалог запроса (`sparse-input/run/cancel`), перед применением — `finishComposition` → выход MC, временный `not_ready` снят (ORG_QUERY остаётся), dirty/undo/source не меняются. One-shot notice «нет совпадений» из VM (`sparseNotice`, token). Тесты: `EditorFoldingTest` (+5: sparse/reveal/reparse), `EditorViewModelSparseTest` (4: runs/hidden, dirty/undo, no-match notice). `:app:testDebugUnitTest` — зелёный. **Осталось:** instrumented sparse/MC/composition guards, Maestro + visual sparse, структурные команды AC-5, финальный гейт; ORG_QUERY ещё `not_ready` |
+| 2026-12-15 | **Круг 4 — Tab на устройстве, reveal, структурный паритет (AC-1/2/4/5, FR-4/5/6/12/13/14/15; сессия OpenCode после Codex):** instrumented-тесты нашли, что **Tab без модификаторов не доходил до keymap** (`onPreviewKeyEvent` пропускал голые клавиши в поле) — биндинг круга 1 работал только в JVM-тестах карты. Теперь связанная в карте голая клавиша идёт в Keymap; Tab-как-ввод — через `editSource` (правку поля извне сессия отбрасывает как stale); M-x org-cycle вне заголовка сообщает и не правит буфер. **Targeted reveal:** `projectionReveal`, `revealNavigationTarget` (в `applyJump`, для оконного пути тоже) и `foldedInto`/`revealLines` раскрывают ровно то, чего касается выделение или цель — fold и sparse; narrowing не расширяют. `keepPointVisible` после каждой смены видимости ставит point на видимую позицию: до этого следующий live key после Shift+Tab/sparse получал reveal+reject (нарушение «следующий live key = один видимый edit»). **Якоря по edit deltas (AC-4):** `applyEdit` двигает и якоря, и ключи; правка заголовка в одну строку не раскрывает свёрнутый узел (раньше раскрывала), вставка целых строк в начале заголовка уезжает вместе со свёрткой; парс перезаписывает title-эталон, якорь не мигает до парса. Sparse — Emacs parity: дерево задаётся командой один раз и на наборе не пересчитывается (строка под курсором не исчезала бы иначе), строки следуют за правками; первый запрос без совпадений не публиковал смену видимости (флаг `changed` сравнивал пустые множества). **Паритет:** `C-x n s` / `C-x n w`; `org-open-at-point` (M-x и `C-c C-o`) — internal/file/`id:` (индекс Room)/external, цель раскрывается, внешняя ссылка показывается и копируется, не открывается; `org-cut/copy/move-subtree` — явные команды по parse текущей версии, отказ `STALE_PARSE`, один undo, point/reveal по ADR-0027 §5; `org-set-property` — правка живого буфера одним изменением (диалог «свойство/значение»), экран Properties остаётся для повестки. **Экран через проекцию:** «origin + local» (визуальные C-n/C-p, подсветка find/replace, fake-курсоры MC, date picker) неверен после первого стыка — теперь `field.absoluteOffset/visibleOffset/visibleRange`; M-w берёт канонический регион VM (маппинг поля на стыке даёт другую сторону разрыва). Гонка баннера «нет совпадений» (эффект закрытия диалога стирал флаг в том же кадре, что и заметка) закрыта. Store свёрток инжектится из AppRoot — маршрут без него (тесты) не пишет файл устройства. Тесты: JVM — `EditorFoldingTest` (+12), `EditorViewModelFoldingRevealTest` (10), `EditorViewModelSparseTest` (+1), `EditorOrgLinkTest`, `EditorViewModelOpenAtPointTest` (7), `EditorViewModelStructuralTest` (13), `EditorKeysTest` (+2), реестр 52 команды; `:app:testDebugUnitTest` зелёный. **Instrumented 107/107** — `EditorFoldingProjectionTest` (9), `EditorSparseProjectionTest` (7), `EditorStructuralEditTest` (10), `EditorMxCommandsTest` (22), регрессии `EditorKeysTest`/`EditorMarkKillRingTest`/`EditorFindReplaceTest`/`EditorMultiCursorTest` (`build/t388-c4-instr-10.log`); база `EditorRouteImeTestBase` печатает при таймауте текст поля, выделение, флаги и журнал процесса. Уроки — [lessons.md](../lessons.md), раздел T-388. **Осталось:** `org-query` ещё `not_ready` (AC-6), instrumented occur-навигация, Maestro + visual, `check.sh`, R-REVIEW-IND, merge в main, деплой |

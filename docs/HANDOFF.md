@@ -1,12 +1,28 @@
-# HANDOFF — точка возобновления (2026-12-14, ночь)
+# HANDOFF — точка возобновления (2026-12-15, T-388 круг 4)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md) и
 > [BACKLOG.md](BACKLOG.md). Здесь только точка возобновления (R-HANDOFF);
-> уроки — [lessons.md](lessons.md) (раздел T-395, пункты 7–15), закрытое —
-> одной строкой со ссылкой.
+> уроки — [lessons.md](lessons.md) (раздел T-388 — folding/sparse, затем
+> T-395, пункты 7–15), закрытое — одной строкой со ссылкой.
 
 ## Статус
 
+- **T-388 in-progress — ветка `task/T-388`, круги 1–4 закоммичены, NOT
+  pushed, `main` не тронут** ([T-388](tasks/T-388-editor-folding-sparse-structural-parity.md),
+  «Точка возобновления» там же). Сделано: ядро folding, decoration, sparse,
+  targeted reveal, Tab на устройстве (голая клавиша не доходила до keymap —
+  исправлено), якоря по edit deltas, `C-x n s/w`, `org-open-at-point`,
+  `org-cut/copy/move-subtree`, `org-set-property` как правка буфера, маппинг
+  экрана через проекцию. Зелёное: JVM `:app:testDebugUnitTest`, instrumented
+  **107/107** (8 классов, `build/t388-c4-instr-10.log`). Дальше по порядку:
+  **(1)** `org-query` — снять `not_ready` (запрос MATCH через движок
+  `outline/query` → совпавшие заголовки в ту же sparse-проекцию; AC-6);
+  **(2)** instrumented `EditorOccurNavigationProjectionTest` (occur → скрытая
+  цель → targeted reveal); **(3)** Maestro folding/sparse/свойств/поддерева с
+  R-TRACE + visual light/dark; **(4)** `check.sh` → R-PRE-REV → R-REVIEW-IND →
+  merge в `main` (ADR-0028) → debug-деплой. Осознанные остатки круга 4 — в
+  «Точке возобновления» task-файла. Сессия OpenCode продолжила после Codex
+  (незакоммичённый diff Codex вошёл в круг 4).
 - **T-396 закрыта** ([ADR-0028](adr/0028-ci-second-gate-and-task-branches.md)):
   CI — второй гейт (concurrency, cargo-кэш, docs-lint в `check.sh`);
   commit-msg — Conventional Commits + task-guard + fixture-guard (ревью
@@ -48,13 +64,11 @@
   для длинных абзацев; один кадр 132 мс в серии из шести `C-v` за 2 с.
 - M87 не закрыт. Порядок: T-388 → T-389 (старт — по команде). T-394 — по
   команде. T-392 — harness follow-up; T-390/T-391 — только по команде.
-- **T-387 закрыта** — dogfood из 7 пунктов подтверждён владельцем 2026-12-14
-  («t-387 ок»); OQ-S066-1…4 и T-390/T-391 — без изменений;
-  [T-387](tasks/T-387-editor-state-projection-integration.md).
-- Фоновых субагентов нет. Дерево чистое; при расхождении сначала проверить
-  `git status`, ничего не откатывать без разбора. Main запушен 2026-12-14:
-  12 коммитов T-396/T-397/OQ-059 до `32847ae7` включительно, pre-push
-  `check.sh` SUCCESS; CI (ADR-0028) запущится на пуше автоматически.
+- Фоновых субагентов нет. Дерево чистое на ветке `task/T-388`; при
+  расхождении сначала проверить `git status`, ничего не откатывать без
+  разбора. `main` запушен 2026-12-14: 12 коммитов T-396/T-397/OQ-059 до
+  `32847ae7` включительно, pre-push `check.sh` SUCCESS; ветка задачи не
+  запушена (push — по команде владельца).
 
 ## Проверки (что зелёное)
 
@@ -84,15 +98,12 @@
 
 ## Следующие шаги
 
-1. **T-388 in-progress (ветка `task/T-388`, круги 1–2):** ядро folding
-   готово — anchors/edit-deltas/reconcile, парс вне main, projection runs,
-   org-cycle/глобальный цикл/show/hide, STARTUP + `.el`-персистентность;
-   decoration «…» (три точки в drawWithContent вне поля, visual light/dark
-   подтверждён). Следующие круги: sparse + targeted reveal (AC-2),
-   структурные команды (AC-5), instrumented 4 класса + Maestro + visual
-   финального гейта; merge в main — после
-   `check.sh` + R-REVIEW-IND PASS (ADR-0028). Затем T-389 (полный гейт
-   M87 + dogfood); T-394 — по команде (блокирует гейт T-389). Push — по команде.
+1. **T-388 (ветка `task/T-388`):** продолжать с «Точки возобновления»
+   task-файла — `org-query` → occur-навигация instrumented → Maestro + visual
+   → `check.sh`, ревью R-REVIEW-IND, merge, деплой. Уроки круга 4 —
+   [lessons.md](lessons.md), раздел T-388 (обязателен к прочтению перед
+   правкой keymap/поля). Затем T-389 (полный гейт M87 + dogfood); T-394 — по
+   команде (блокирует гейт T-389). Push — по команде.
 2. Если владелец захочет остатки поля окна — завести задачу (кандидаты в
    «Статусе»); для кадра 132 мс — сначала журнал с `perf.editor.frames` и
    `perf.editor.window` серии быстрых `C-v`.
@@ -119,6 +130,13 @@
   работает штатно. Не задавать `GIT_SSH_COMMAND` без `-i`: override без ключа
   даёт ложный `Permission denied (publickey)`. Хук pre-push гоняет полный
   `check.sh` (`. scripts/env.sh` перед `git push`).
-- Эмуляторы, adb и демоны Gradle остановлены в конце рабочего блока по AGENTS.md.
-  Syncthing — приложение `/Applications/Syncthing.app` по команде владельца.
+- Эмуляторы, adb и демоны Gradle: **на момент handoff эмулятор
+  `emulator-5554` и демоны оставлены запущенными** (тёплый контур, работа
+  продолжается) — проверить `scripts/avd.sh status`; остановка — в конце
+  рабочего блока по AGENTS.md. Syncthing — приложение
+  `/Applications/Syncthing.app` по команде владельца.
+- Instrumented-база T-388: `EditorRouteImeTestBase` (hosting Activity, реальный
+  `InputConnection`, `runMx`/`waitText`); при таймауте ожидания печатает текст
+  поля, выделение, флаги и хвост журнала — читать сообщение падения прежде
+  логов. Новый биндинг keymap закрывать тестом на реальном поле (lessons T-388).
 - ntfy-пуш — строго последний tool-call хода (`~/.config/opencode/ntfy-attn.sh`).
