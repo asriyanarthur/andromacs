@@ -29,8 +29,8 @@
    real-field folding 11/11. Промежуточный APK собран на чистом `f0408bc3`
    (2026-12-15, [реестр](history/deployments.md)); **Dogfood fold подтверждён
    владельцем** («fold работает. подтверждаю.»). **Dogfood 2 FAIL:** `TAB` в sparse/
-   после isearch не раскрывает тело, хотя Emacs локально циклит subtree; пункты 3–6
-   ожидают проверки. Финальный гейт T-388 ещё впереди.
+   после isearch не раскрывает тело, хотя Emacs локально циклит subtree. **Dogfood
+   1, 3, 4, 6 подтверждены**, пункт 5 ожидает проверки. Финальный гейт T-388 ещё впереди.
 - **T-396 закрыта** ([ADR-0028](adr/0028-ci-second-gate-and-task-branches.md)):
   CI — второй гейт (concurrency, cargo-кэш, docs-lint в `check.sh`);
   commit-msg — Conventional Commits + task-guard + fixture-guard (ревью

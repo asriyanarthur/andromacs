@@ -112,10 +112,13 @@ dirty EditorBuffer, god-ViewModel, parser-per-point/keystroke и скрытог�
    **FAIL 2026-12-15:** match/reveal виден, но fold/unfold не показывает тело — sparse-маска
    не зависит от `org-cycle`. Проверка на Emacs 31 / Org 9.8.7 подтвердила ожидаемый parity.
 3. Переоткрыть файл → STARTUP/ручные folds восстановлены по правилам.
+   **ПОДТВЕРЖДЕНО владельцем 2026-12-15: «3 - ok».**
 4. TODO/planning/property под point → dirty + один undo, до save диск неизменен.
+   **ПОДТВЕРЖДЕНО владельцем 2026-12-15: «4 - ok».**
 5. Ссылка/narrow/widen/M-x → единый point и отсутствие отдельного Outline.
 6. При MC и активном composing запросить fold/narrow/sparse → после terminal MC выходит,
    скрытых целей нет, следующий ввод меняет только один видимый source range.
+   **ПОДТВЕРЖДЕНО владельцем 2026-12-15: «6 - ok».**
 
 ## Точка возобновления
 
