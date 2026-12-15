@@ -619,13 +619,16 @@
     суммарный порог — 2 000 мс. **Правило:** тайминг-ассерты под полным
     параллельным прогоном держат только величину, не зависящую от загрузки
     (одна операция, порядок сложности), — не сумму.
-54. **`AgendaScreenTest.schedule_keyS_keyboardReturnsAfterPickerConfirm`: одиночный
-    `mInputShown=false` после полного шард-прогона** (2026-12-15, T-388 final,
-    `build/connected-shard/20261215-220502/shard1.log`, andromacs_test2). Других
-    падений нет, editor-код вне этого сценария. Точечный повтор на том же AVD —
-    PASS (`build/T-388-agenda-picker-rerun.log`). **Правило:** сначала точечный
+54. **`AgendaScreenTest` schedule/deadline picker: одиночный `mInputShown=false`
+    после полного шард-прогона** (2026-12-15, T-388 final). Первый случай —
+    `schedule_keyS_keyboardReturnsAfterPickerConfirm`
+    (`build/connected-shard/20261215-220502/shard1.log`, andromacs_test2), точечный
+    повтор на том же AVD — PASS (`build/T-388-agenda-picker-rerun.log`). Второй —
+    `deadline_keyD_keyboardReturnsAfterPickerConfirm` на 760-тестовом контрольном
+    прогоне (`build/connected-shard/20261215-234012/shard1.log`), остальные фазы
+    зелёные; тот же сценарий на том же AVD — PASS
+    (`build/T-388-agenda-deadline-rerun.log`). **Правило:** сначала точечный
     R-RERUN на том же AVD (если скрипт его остановил — `AVD=andromacs_test2
-    scripts/avd.sh start`); повторы заносить сюда, от третьего/повтора после
-    обхода — задача на picker/IME restore. Первого события недостаточно для
-    продуктового вывода, но и полный FAIL не выдаётся за PASS.
+    scripts/avd.sh start`); повторы заносить сюда, следующее/третье событие —
+    задача на picker/IME restore. Полный FAIL не выдаётся за PASS.
 

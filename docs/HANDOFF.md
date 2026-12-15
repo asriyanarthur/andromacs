@@ -1,4 +1,4 @@
-# HANDOFF — точка возобновления (2026-12-15, T-388 круг 11)
+# HANDOFF — точка возобновления (2026-12-15, T-388 СТОП после ревью 5)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md) и
 > [BACKLOG.md](BACKLOG.md). Здесь только точка возобновления (R-HANDOFF);
@@ -7,16 +7,15 @@
 
 ## Статус
 
-- **T-388 in-progress — ветка `task/T-388`, круги 1–11 закоммичены (`a03cac06`),
+- **T-388 BLOCKED — пятикратный лимит ревью исчерпан; ветка `task/T-388`,
   NOT pushed, `main` не тронут** ([T-388](tasks/T-388-editor-folding-sparse-structural-parity.md),
-  «Точка возобновления» там же). Ревью round 1–4 закрыто правками: последний круг
-  добавил hidden-edit/MC guards, EOF/CRLF move, async-link identity и полный S-046
-  store policy (debounce/onStop/GC/atomic). Зелёное: app JVM **1570/1570**,
-  folding+sparse device **22/22**, Maestro regression **8/8**, `check.sh` SUCCESS.
-  Первый connected **760/760**; контрольный на `a03cac06` и последний
-  R-REVIEW-IND round 5 запущены. Проверить `build/T-388-connected-760-final.log`
-  и `docs/reviews/T-388-review-round5.md`; при отсутствии артефакта — перезапустить.
-  Дальше при PASS merge в `main` (ADR-0028) → финальный debug-деплой.
+  «Точка возобновления»). [Round 5](reviews/T-388-review-round5.md) — FAIL 1/2/0:
+  ordinary yank через hidden region; hidden MC motion + NEW offsets против OLD ranges;
+  visible/source lines в windowed scroll. Код после FAIL не менялся. Доказанное зелёное:
+  app JVM **1570/1570**, folding+sparse device **22/22**, Maestro regression **8/8**,
+  `check.sh` SUCCESS; connected — 760 полнота, одиночный Agenda DEADLINE FAIL →
+  targeted PASS (testing-flaky п.54). **Шестой круг, merge и финальный деплой
+  запрещены до решения владельца:** принять остаток / R-ESC / разбить задачу.
    Dogfood 2 fix принят: `TAB` локально циклит тело в sparse/после isearch;
    app JVM 1529/1529, sparse + folding device 20/20. APK собран на чистом
    `22b345d8` ([реестр](history/deployments.md)); **все пункты Dogfood (1–6)
@@ -96,11 +95,11 @@
 
 ## Следующие шаги
 
-1. **T-388 (ветка `task/T-388`):** продолжать с «Точки возобновления»
-   task-файла — ревью R-REVIEW-IND round 5, merge, финальный деплой. Уроки круга 11 —
-   [lessons.md](lessons.md), раздел T-388 (обязателен к прочтению перед
-   правкой keymap/поля). Затем T-389 (полный гейт M87 + dogfood); T-394 — по
-   команде (блокирует гейт T-389). Push — по команде.
+1. **T-388 — ждать решения владельца после пятого FAIL:** принять остаток,
+   эскалировать по R-ESC или разбить задачу. Без решения не править код, не
+   запускать шестой круг, не сливать и не деплоить. Уроки —
+   [lessons.md](lessons.md), раздел T-388. Затем T-389 (полный гейт M87 +
+   dogfood); T-394 — по команде (блокирует гейт T-389). Push — по команде.
 2. Если владелец захочет остатки поля окна — завести задачу (кандидаты в
    «Статусе»); для кадра 132 мс — сначала журнал с `perf.editor.frames` и
    `perf.editor.window` серии быстрых `C-v`.
