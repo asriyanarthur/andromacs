@@ -173,8 +173,9 @@ name: "87 Emacs-refile: план двух файлов → предпросмо�
 - eraseText: 20
 - inputText: "second"
 - hideKeyboard
+# T-392 круг 2 (minor-1 ревью): wait — канонический частичный матчер.
 - extendedWaitUntil:
-    visible: "second.org"
+    visible: ".*second\\.org.*"
     timeout: 20000
 - tapOn: "second.org"
 - extendedWaitUntil:
