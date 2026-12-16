@@ -132,6 +132,7 @@ name: "86 Emacs-capture: шаблон → предпросмотр → отме�
     id: "drawer-filter"
 - eraseText: 20
 - inputText: "demo"
+- hideKeyboard
 - extendedWaitUntil:
     visible: ".*demo\\.org.*"
     timeout: 20000

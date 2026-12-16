@@ -35,6 +35,7 @@ name: "112 T-388: folding, sparse и org-query — одна редактируе
     id: "drawer-filter"
 - eraseText: 20
 - inputText: "zz-t388"
+- hideKeyboard
 - extendedWaitUntil:
     visible: "zz-t388\\.org"
     timeout: 20000

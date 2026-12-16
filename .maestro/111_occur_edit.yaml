@@ -87,6 +87,7 @@ name: "111 Editor-only occur-edit: M-x вход, abort, apply в буфер, und
     id: "drawer-filter"
 - eraseText: 20
 - inputText: "demo"
+- hideKeyboard
 - extendedWaitUntil:
     visible: ".*demo\\.org.*"
     timeout: 20000

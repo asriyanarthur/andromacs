@@ -62,6 +62,7 @@ name: "101 Occur find: *Occur* → правая панель «Найти» → 
     id: "drawer-filter"
 - eraseText: 20
 - inputText: "demo"
+- hideKeyboard
 - extendedWaitUntil:
     visible: ".*demo\\.org.*"
     timeout: 20000

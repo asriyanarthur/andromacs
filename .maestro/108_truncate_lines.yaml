@@ -49,6 +49,7 @@ name: "108 toggle-truncate-lines: outline + editor (S-048, T-280/T-281)"
     id: "drawer-filter"
 - eraseText: 20
 - inputText: "truncate"
+- hideKeyboard
 - extendedWaitUntil:
     visible: ".*truncate\\.org.*"
     timeout: 20000

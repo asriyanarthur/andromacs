@@ -40,6 +40,7 @@ name: "50 Editor-only narrow: правится только поддерево, 
     id: "drawer-filter"
 - eraseText: 20
 - inputText: "demo"
+- hideKeyboard
 - extendedWaitUntil:
     visible: ".*demo\\.org.*"
     timeout: 20000

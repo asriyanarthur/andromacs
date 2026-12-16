@@ -67,6 +67,7 @@ name: "88 Emacs-export: html/txt через temp-файл зеркала → SAF
     id: "drawer-filter"
 - eraseText: 20
 - inputText: "demo"
+- hideKeyboard
 - extendedWaitUntil:
     visible: ".*demo\\.org.*"
     timeout: 20000

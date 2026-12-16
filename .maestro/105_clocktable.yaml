@@ -64,6 +64,7 @@ name: "105 Clocktable: M-x org-clocktable → scope/block → буфер *Clockt
     id: "drawer-filter"
 - eraseText: 20
 - inputText: "clock"
+- hideKeyboard
 - extendedWaitUntil:
     visible: ".*clock\\.org.*"
     timeout: 20000

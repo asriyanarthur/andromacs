@@ -65,6 +65,7 @@ name: "99 Occur: M-x occur → regex → *Occur* → прыжок → Назад
     id: "drawer-filter"
 - eraseText: 20
 - inputText: "demo"
+- hideKeyboard
 - extendedWaitUntil:
     visible: ".*demo\\.org.*"
     timeout: 20000

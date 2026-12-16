@@ -39,6 +39,7 @@ name: "107 Editor-only narrow re-entry: per-path фокус применяетс
     id: "drawer-filter"
 - eraseText: 20
 - inputText: "demo"
+- hideKeyboard
 - extendedWaitUntil:
     visible: ".*demo\\.org.*"
     timeout: 20000
@@ -99,6 +100,7 @@ name: "107 Editor-only narrow re-entry: per-path фокус применяетс
     id: "drawer-filter"
 - eraseText: 20
 - inputText: "demo"
+- hideKeyboard
 - extendedWaitUntil:
     visible: ".*demo\\.org.*"
     timeout: 20000

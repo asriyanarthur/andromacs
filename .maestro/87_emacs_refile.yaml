@@ -59,6 +59,7 @@ name: "87 Emacs-refile: план двух файлов → предпросмо�
     id: "drawer-filter"
 - eraseText: 20
 - inputText: "demo"
+- hideKeyboard
 - extendedWaitUntil:
     visible: ".*demo\\.org.*"
     timeout: 20000
@@ -171,6 +172,7 @@ name: "87 Emacs-refile: план двух файлов → предпросмо�
     id: "drawer-filter"
 - eraseText: 20
 - inputText: "second"
+- hideKeyboard
 - extendedWaitUntil:
     visible: "second.org"
     timeout: 20000

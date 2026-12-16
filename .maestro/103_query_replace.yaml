@@ -54,6 +54,7 @@ name: "103 Query-replace: M-x query-replace/-regexp → обход y/undo, $1-г
     id: "drawer-filter"
 - eraseText: 20
 - inputText: "demo"
+- hideKeyboard
 - extendedWaitUntil:
     visible: ".*demo\\.org.*"
     timeout: 20000

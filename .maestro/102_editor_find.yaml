@@ -54,6 +54,7 @@ name: "102 Editor find: M-x isearch-forward → inplace-поиск буфера,
     id: "drawer-filter"
 - eraseText: 20
 - inputText: "demo"
+- hideKeyboard
 - extendedWaitUntil:
     visible: ".*demo\\.org.*"
     timeout: 20000

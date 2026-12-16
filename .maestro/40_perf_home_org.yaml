@@ -49,6 +49,7 @@ name: "40 Производительность: реальный файл home.o
     id: "drawer-filter"
 - eraseText: 20
 - inputText: "home"
+- hideKeyboard
 - extendedWaitUntil:
     visible: ".*home\\.org.*"
     timeout: 20000

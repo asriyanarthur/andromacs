@@ -58,6 +58,7 @@ name: "110 Editor: multiple-cursors — M-x mark-previous-lines, inputText fan-o
     id: "drawer-filter"
 - eraseText: 20
 - inputText: "demo"
+- hideKeyboard
 - extendedWaitUntil:
     visible: ".*demo\\.org.*"
     timeout: 20000
