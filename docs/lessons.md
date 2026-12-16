@@ -31,6 +31,26 @@
   но и исходные master point/mark до любой публикации. Compose snapshot collector
   читает source buffer через `rememberUpdatedState`: совпадающий editCount без
   актуальной identity не отсекает NEW projection + captured OLD buffer.
+- **Базис guard'а обязан жить в системе координат его входов (круг 3):**
+  переиспользование window-clipped `projectionVisibleRanges()` для guard'ов,
+  чьи входы — canonical регионы и матчи replace-обхода в source-координатах, —
+  превращало край edit-окна в «скрытые байты»: `!` останавливался на первом
+  матче за окном, `C-y` региона шире окна отвергался навсегда (reveal
+  центрирует только point). Правильный базис — unclipped fold/sparse runs
+  всего сужения (паритет `mcOrgVisibility`: «окно не барьер»). Регресс ловится
+  сравнением с базой ветки: что работало ДО guard'а, обязано работать после.
+- **Перечень write-path'ов конечен — пройди его весь (круг 3):** все прямые
+  ordinary записи VM сходятся в `replaceTextRange(...)`; перечисление
+  вызовов даёт полный список guard-обязанных путей (`onProjectionEdit`,
+  `yank`, `yankPop`, `replaceRange`, `applyReplacement`, `mxInsertText`).
+  Круги 1–2 закрывали пять — шестой (`mxInsertText`, палитра M-x) нашёл
+  круг 3. Structural-исключения — только явные в контракте (Org cut/move).
+- **Синтетическая фикстура обязана повторять production-порядок событий:**
+  тест T-393 печатал на абсолютном offset'е, не поставив карет, — реальное
+  поле сообщает выборку (`onSelectionChanged`) ДО компиляции первой правки
+  и не может послать edit вне окна. После честного запрета таких входов
+  падает fixture, а не guard: чинится сетап, а не ослабление проверки;
+  измеряемый путь и бюджеты не меняются.
 
 ### T-388 — folding/sparse в проекции editor-only (M87, в работе)
 
