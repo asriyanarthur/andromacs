@@ -19,8 +19,6 @@
 
 | Задача | Суть | Спека | Статус |
 |---|---|---|---|
-| [T-388](tasks/T-388-editor-folding-sparse-structural-parity.md) | Folding/sparse/reveal/STARTUP + structural/M-x parity | S-066/ADR-0027 | blocked |
-| [T-398](tasks/T-398-hidden-yank-mc-windowed-scroll.md) | Fix-forward: hidden yank/replace, MC NEW coordinates/motion, windowed visible↔source scroll | S-066/ADR-0027 | in-progress |
 | [T-389](tasks/T-389-m87-full-gate-dogfood.md) | Полный регресс M87 + deploy + owner dogfood | S-066/ADR-0027 | todo |
 | [T-390](tasks/T-390-clamped-caret-input-dropped.md) | **Баг:** ввод на клампнутый caret в окне отбрасывается (решение владельца 2026-12-13 — пока как есть) | S-029/S-066/ADR-0027 | todo |
 | [T-391](tasks/T-391-find-last-match-clamped-at-end.md) | **Баг:** последний матч поиска не поднимается на 10% от верха (S-043 FR-5, OQ-S066-3) | S-043/S-066 | todo |
@@ -47,7 +45,9 @@
 > временные debug-регрессии приняты, далее fix-forward.** Локальные правки dirty +
 > общий undo + явный save, как в Emacs. Запрошенное сжатие контекста выполнено;
 > этап 0 идёт. ADR-0027 accepted; задачи этапов 3–5 (T-386…T-389) созданы: T-386
-> закрыт 2026-12-13, T-387 — по dogfood владельца 2026-12-14; следующая — T-388.
+> закрыт 2026-12-13, T-387 — по dogfood владельца 2026-12-14; T-388 закрыт
+> 2026-12-16 вместе с fix-forward [T-398](tasks/T-398-hidden-yank-mc-windowed-scroll.md)
+> (R-REVIEW-IND круг 4 PASS 0/0/0, пакеты слиты в `main`); следующая — T-389.
 >
 > **P-011/T-381/T-382 `cancelled`:** оптимизация тапа удаляемого Outline не
 > реализуется; кода, тестов, ревью и деплоя не было. T-380/P-010 закрыты —

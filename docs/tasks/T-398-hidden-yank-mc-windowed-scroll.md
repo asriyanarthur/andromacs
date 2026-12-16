@@ -1,7 +1,7 @@
 # T-398: Скрытые ordinary edits, MC coordinates и windowed scroll после T-388
 
 - **ID:** T-398
-- **Статус:** `in-progress`
+- **Статус:** `done` (R-REVIEW-IND круг 4 — PASS 0/0/0; T-388 закрыт этим же пакетом)
 - **Milestone:** M87 (S-066, fix-forward после пятого ревью T-388)
 - **Спека/ADR:** [S-066](../specs/S-066-editor-only-org-buffer.md) FR-4/FR-10/FR-12/FR-13/FR-14,
   [ADR-0027](../adr/0027-editor-only-visible-projection.md) §1/§4/§5/§6
@@ -112,55 +112,52 @@ scripts/connected-shard.sh --warm
 
 ## Точка возобновления
 
-Ветка `task/T-398`, HEAD `08ea25d0`: **C-1/C-2 закоммичены**, полный JVM
-**1577/1577** (`build/T-398-c1-c2-full-jvm-final.log`). Общий ordinary guard после
-единого [B,E] clamp покрывает projection/yank/yank-pop/query-replace; rejected yank
-не меняет ring, query traversal не продвигается. MC motion fail-closed, source edits
-проверяются по OLD runs, результат — по NEW runs через descending
-`VisibleProjection.remapRanges`; narrowing/EGV/off-screen регрессы зелёные.
+**Закрыта 2026-12-16: R-REVIEW-IND круг 4 — PASS 0/0/0**
+([отчёт](../reviews/T-398-review-round4.md)); код — `b99a13e6` (C-3 + фиксы
+кругов 1–3 одним коммитом). Финальные гейты на этом дереве: app JVM
+**1597/1597**, core зелёные, device folding/sparse/windowed **34/34**,
+`check.sh` SUCCESS, connected **765/765** (`build/T-398-review3-*.log`).
+[Круг 3](../reviews/T-398-review-round3.md) FAIL 0/2/0 закрыт RED → GREEN
+**4/4**: guard переведён на unclipped runs сужения (окно не барьер — паритет
+`mcOrgVisibility`; `!`/region-yank через край окна — снова обычные записи),
+`mxInsertText` — через общий guard (reveal+reject до source/history/dirty).
+Замечание круга 4 без статуса находки: тест формы B не пининирует содержимое
+вставки — достаточно для фиксировавшегося вечного reject; `%p` status-line —
+счётчиковый guard, детерминированного пути нет (круг 3).
 
-**C-3 реализован после повторного R-ARCH.** Scroll report, old-anchor,
-counter-scroll, residual и status используют visible↔source mapping одного
-projection snapshot; source delta служит только направлением. Для giant fold
-нулевой consumed scroll/drag является отдельным exhausted-intent: VM переходит к
-следующей/предыдущей действительно видимой строке, EOF/narrowing — no-op. Сам fold
-окно не двигает; source/dirty/undo не меняются.
+Догфуд финального APK — у владельца (пункты выше); подтверждение закрывает
+AC-5 полностью. Обе задачи (T-388+T-398) слиты в `main` fast-forward;
+деплой — [реестр](../history/deployments.md). Далее — T-389 (полный гейт M87).
 
-RED → GREEN: три исходных real-field теста **3/3**
-(`build/T-398-c3-device-first.log`); fold/giant-fold также возвращаются к `* Top`.
-Полные folding/sparse/windowed классы **32/32**
-(`build/T-398-c3-device-classes.log`). Полный app JVM **1582/1582**, core SUCCESS
-(`build/T-398-full-jvm.log`), `check.sh` SUCCESS (`build/T-398-check.log`).
-Первый полный connected набрал **763**, но нашёл регресс custom semantics:
-`ScrollBy(0)` вернул `false` в `EditorHighlightBandTest`; нулевой delta исправлен как
-успешный no-op, класс на исходном AVD **5/5** (`build/T-398-highlight-rerun.log`).
-Финальный `check.sh` SUCCESS (`build/T-398-check-final.log`); повторный полный
-connected **763/763, 0 фаз с падениями** (`build/T-398-connected-final.log`).
+## Хроника реализации
 
-[R-REVIEW-IND круг 1](../reviews/T-398-review-round1.md): FAIL 0/3/0. M-1/M-2/M-3
-получили RED → GREEN: общий `isVisibleMcResult` проверяет и master mark; scroll
-sample/anchor сверяют source buffer identity + editCount; Initial-pass touch observer
-сообщает exhausted intent на нижнем и верхнем краю при ненулевом range. Оба real-touch
-drag-теста зелёные (`build/T-398-review1-drag-final.log`), затронутые device-классы
-**34/34** (`build/T-398-review1-device-classes.log`), app JVM **1585/1585**, core
-SUCCESS (`build/T-398-review1-full-jvm.log`), `check.sh` SUCCESS
-(`build/T-398-review1-check.log`). Далее — полный connected (EXPECTED_TOTAL=765)
-и независимый круг 2.
+C-1/C-2 закоммичены (`08ea25d0`), полный JVM **1577/1577**. C-3 реализован
+после повторного R-ARCH: scroll report, old-anchor, counter-scroll, residual
+и status — через visible↔source mapping одного projection snapshot; source
+delta только направление; для giant fold нулевой consumed scroll/drag —
+отдельный exhausted-intent (VM переходит к следующей действительно видимой
+строке; сам fold окно не двигает; source/dirty/undo не меняются). Три
+real-field RED → GREEN **3/3** (`build/T-398-c3-device-first.log`), классы
+**32/32** (`build/T-398-c3-device-classes.log`), app JVM **1582/1582**
+(`build/T-398-full-jvm.log`), `check.sh` SUCCESS. Первый полный connected
+набрал **763** и нашёл регресс custom semantics: `ScrollBy(0)` в
+`EditorHighlightBandTest` — нулевой delta исправлен как успешный no-op
+(класс **5/5**, `build/T-398-highlight-rerun.log`); EXPECTED_TOTAL=763 → 765.
 
-Полный connected после круга 1: **765/765**, 0 фаз с падениями
-(`build/T-398-review1-connected.log`). [R-REVIEW-IND круг 2](../reviews/T-398-review-round2.md):
-FAIL 0/3/0. Добавлены RED-репродьюсеры collapsed fold/sparse yank/projection edit,
-всех marking-команд с hidden master/mark и NEW projection + stale captured buffer:
-6 failures/59 (`build/T-398-review2-red.log`). Guard теперь применяет containing-run
-и к collapsed точкам; marking до публикации проверяет master point/mark с reveal+
-reject; collector использует `rememberUpdatedState(buffer)`, helper дополнительно
-сверяет projection sourceLength. После разделения sparse yank/edit на независимые
-фикстуры три затронутых JVM-класса GREEN **60/60** (`build/T-398-review2-green.log`).
-
-**Следующая сессия:** полный app/core JVM, device folding+sparse+windowed,
-`check.sh`, полный connected 765, затем R-REVIEW-IND круг 3. Последние полные гейты
-относятся к дереву ДО дельты круга 2 и не должны выдаваться за финальные.
-Не запускать ревью T-388, не сливать и не деплоить до T-398 PASS.
+Круг 1 (FAIL 0/3/0) исправлен: `isVisibleMcResult` проверяет и master mark;
+scroll sample/anchor сверяют identity + editCount; exhausted-edge touch
+observer. Drag-тесты зелёные (`build/T-398-review1-drag-final.log`),
+device-классы **34/34**, app JVM **1585/1585**, connected **765/765**
+(`build/T-398-review1-connected.log`). Круг 2 (FAIL 0/3/0) исправлен:
+RED **6/59** (`build/T-398-review2-red.log`) → GREEN **60/60** на трёх
+классах (`build/T-398-review2-green.log`) — guard применяет containing-run и
+к collapsed точкам, marking проверяет master point/mark до публикации,
+collector на `rememberUpdatedState(buffer)` + сверка projection sourceLength.
+Полный гейт дельты круга 2 поймал единственный регресс: сетап
+`EditorViewModelPackedKeystrokeTest` (T-393) не ставил карет до сессии —
+карет ставится через `onSelectionChanged`, как реальное поле
+(`build/T-398-review2-full-jvm.log`, app JVM 1593/1593; connected 765/765,
+`build/T-398-review2-connected.log`). Круг 3 — см. точку возобновления.
 
 ## История изменений
 
@@ -171,3 +168,6 @@ reject; collector использует `rememberUpdatedState(buffer)`, helper д
 | 2026-12-16 | **C-3:** повторный R-ARCH закрыл пять coordinate-путей и отдельный zero-pixel giant-fold intent; три RED → GREEN, device 32/32, app JVM 1582/1582, `check.sh` SUCCESS, EXPECTED_TOTAL=763. Полный connected и независимый круг 1 T-398 — далее |
 | 2026-12-16 | **R-REVIEW-IND круг 1 (дефект):** FAIL 0/3/0 — master mark, source snapshot, nonzero-edge drag. Все классы исправлены с RED → GREEN; device 34/34, app JVM 1585/1585, `check.sh` SUCCESS, EXPECTED_TOTAL=765; далее полный connected и круг 2 |
 | 2026-12-16 | **R-REVIEW-IND круг 2 (дефект):** FAIL 0/3/0 — collapsed hidden writes, MC marking master/mark, NEW projection + captured OLD buffer. RED 6/59 → GREEN 60/60 на трёх классах; полные гейты после дельты и круг 3 — следующая сессия |
+| 2026-12-16 | **Полный гейт дельты круга 2:** единственный регресс — сетап `EditorViewModelPackedKeystrokeTest` (T-393): карет до первой клавиши через `onSelectionChanged`, как реальное поле; app JVM 1593/1593, device 34/34, `check.sh` SUCCESS, connected 765/765 |
+| 2026-12-16 | **R-REVIEW-IND круг 3 (дефект):** FAIL 0/2/0 — guard принимал край edit-окна за скрытые байты (`!`/region-yank регресс против базы `c8fa0f33`), `mxInsertText` без guard. Оба закрыты RED → GREEN 4/4 (`build/T-398-review3-*.log`): guard на unclipped runs сужения, палитра через общий guard; app JVM 1597/1597, device 34/34, connected 765/765 |
+| 2026-12-16 | **R-REVIEW-IND круг 4 — PASS 0/0/0** ([отчёт](../reviews/T-398-review-round4.md)): M-1/M-2 круга 3 закрыты, регрессов нет. Код `b99a13e6`; задача и T-388 закрыты, слиты в `main` fast-forward; финальный debug-деплой — [реестр](../history/deployments.md) |

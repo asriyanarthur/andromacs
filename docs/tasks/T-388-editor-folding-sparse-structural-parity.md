@@ -1,8 +1,9 @@
 # T-388: Folding, sparse и structural parity в editor-only
 
 - **ID:** T-388
-- **Статус:** `blocked` (R-REVIEW-IND round 5 — FAIL 1 blocker/2 major;
-  пятикратный лимит исчерпан, merge запрещён до решения владельца)
+- **Статус:** `done` (закрыта вместе с T-398 — R-REVIEW-IND круг 4 PASS
+  0/0/0; фиксы пятого круга ушли в [T-398](T-398-hidden-yank-mc-windowed-scroll.md)
+  по R-ESC, обе задачи слиты в `main` одним пакетом)
 - **Milestone:** M87 (S-066, этап 4b)
 - **Спека/ADR:** [S-066](../specs/S-066-editor-only-org-buffer.md) §3/§5/§6,
   [ADR-0027](../adr/0027-editor-only-visible-projection.md)
@@ -135,8 +136,8 @@ DEADLINE FAIL → targeted PASS на том же AVD (testing-flaky п.54).
 ordinary yank через hidden region; hidden MC motion + NEW offsets против OLD ranges;
 windowed scroll смешивает visible/source lines. Пятикратный лимит исчерпан:
 шестой круг по T-388 не запускается. Владелец 2026-12-16 выбрал новую задачу
-+ R-ESC: [T-398](T-398-hidden-yank-mc-windowed-scroll.md) ведёт три оставшихся
-класса на ветке `task/T-398`; T-388 остаётся blocked до её PASS. Осознанные
++ R-ESC: [T-398](T-398-hidden-yank-mc-windowed-scroll.md) вёл три оставшихся
+класса на ветке `task/T-398` до её PASS (круг 4, 2026-12-16). Осознанные
 остатки круга 4:
 сканер лиц работает по видимому тексту — строка сразу после стыка может получить
 чужой контекст (список/таблица через разрыв); пакетные правки (occur-edit, MC
@@ -149,6 +150,12 @@ fan-out) не сдвигают якоря до debounce-парса; Enter вну
 [реестре](../history/deployments.md). Полный app JVM 1529/1529, sparse + folding
 device 20/20; пункты Dogfood 1–6 подтверждены владельцем. Этот деплой не закрывает AC-7
 и не заменяет оставшиеся гейты.
+
+**Закрыта 2026-12-16:** T-398 — R-REVIEW-IND круг 4 PASS 0/0/0
+([отчёт](../reviews/T-398-review-round4.md)); обе задачи слиты в `main`
+fast-forward (`b99a13e6`), финальный debug-деплой —
+[реестр](../history/deployments.md). Остатки круга 4 выше остаются осознанными
+(вне AC, без заведённых задач); полный milestone-гейт M87 — T-389.
 
 Старт после T-387 done. Полный гейт и владельческий AC-7 — только T-389.
 
