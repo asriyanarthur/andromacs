@@ -11,7 +11,9 @@
   fast-forward от `53d82340`; **не запушено** — push по команде владельца).
   R-REVIEW-IND T-398: круг 1 FAIL 0/3/0 → круг 2 FAIL 0/3/0 → круг 3
   FAIL 0/2/0 → **круг 4 PASS 0/0/0**
-  ([отчёт](reviews/T-398-review-round4.md)). Код `b99a13e6`: C-3 windowed
+  ([отчёт](reviews/T-398-review-round4.md)). **Dogfood финального APK
+  подтверждён владельцем 2026-12-16: пп. 1–3 «ок»/«работает» — AC-5
+  полный.** Код `b99a13e6`: C-3 windowed
   scroll mapping (visible↔source одного projection snapshot,
   identity+editCount, exhausted giant-fold intent) + ordinary guard всех
   шести write-path'ов на unclipped runs сужения (окно не барьер — паритет
@@ -71,10 +73,8 @@
 
 ## Следующие шаги
 
-1. Dogfood владельца по APK из [реестра](history/deployments.md) (верхняя
-   строка — T-399; пункты 1–3 в task-файле T-398 + § Dogfood T-399:
-   M-x начала/конца буфера из UEWK, литеральные хорды по рецепту);
-   подтверждение → AC-5 закрыт, M87 готов к T-389 по команде.
+1. ~~Dogfood владельца~~ — **закрыт 2026-12-16** (пп. 1–3 подтверждены);
+   AC-5 T-398 полный, M87 готов к T-389 по команде.
 2. T-389 — полный milestone-гейт M87 (полный регресс + Maestro + visual +
    деплой + dogfood) — старт по команде владельца. T-394 — по команде.
 3. Push `main` — по команде владельца.
