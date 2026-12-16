@@ -28,7 +28,11 @@ name: "113 T-388: property и явные subtree-команды — buffer edit 
 - extendedWaitUntil:
     visible: "Обновить список"
     timeout: 20000
-- tapOn: "Фильтр по имени или пути"
+# T-392: тап по id поля + eraseText — самоочистка от остаточного запроса
+# (placeholder есть только при пустом поле и не годится как цель).
+- tapOn:
+    id: "drawer-filter"
+- eraseText: 20
 - inputText: "zz-t388"
 - extendedWaitUntil:
     visible: "zz-t388\\.org"

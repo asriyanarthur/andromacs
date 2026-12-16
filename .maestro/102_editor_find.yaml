@@ -43,14 +43,19 @@ name: "102 Editor find: M-x isearch-forward → inplace-поиск буфера,
     end: "90%, 50%"
     duration: 500
 # Ждём фактического открытия drawer (кнопка «Обновить список») — иначе
-# scrollUntilVisible ищет demo.org в повестке, а не в панели (флейк).
+# выбор файла уходит в повестку, а не в панелю (флейк).
 - extendedWaitUntil:
     visible: "Обновить список"
     timeout: 20000
-- scrollUntilVisible:
-    element:
-      text: "demo\\.org"
-    direction: DOWN
+# T-392 (testing-flaky п.37/43): выбор файла в drawer — ФИЛЬТР, не скролл:
+# позиция списка переживает открытия, направленный scrollUntilVisible терял
+# цель; eraseText — самоочистка от остаточного запроса.
+- tapOn:
+    id: "drawer-filter"
+- eraseText: 20
+- inputText: "demo"
+- extendedWaitUntil:
+    visible: ".*demo\\.org.*"
     timeout: 20000
 # Состояние: demo.org открыт в outline (буфер зарегистрирован), заголовки видны.
 - tapOn: "demo.org"

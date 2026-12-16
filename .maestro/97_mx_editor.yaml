@@ -40,8 +40,8 @@ name: "97 Editor: M-x — org-todo/org-schedule/save-buffer (T-235, S-038 §5.6)
     end: "90%, 50%"
     duration: 500
 # Повторный свайп + ожидание фактического открытия drawer («Обновить список»),
-# иначе scrollUntilVisible ищет demo.org в повестке (флейк одиночного свайпа;
-# паттерн 38/102, T-255).
+# иначе тап по полю фильтра уходит в повестку, а не в панель (флейк одиночного
+# свайпа; паттерн 38/102, T-255).
 - swipe:
     start: "10%, 50%"
     end: "90%, 50%"
@@ -49,10 +49,16 @@ name: "97 Editor: M-x — org-todo/org-schedule/save-buffer (T-235, S-038 §5.6)
 - extendedWaitUntil:
     visible: "Обновить список"
     timeout: 20000
-- scrollUntilVisible:
-    element:
-      text: "demo\\.org"
-    direction: DOWN
+# T-392 (testing-flaky п.37/43): выбор файла в drawer — ФИЛЬТР, не скролл:
+# позиция списка переживает открытия, направленный scrollUntilVisible терял
+# цель; eraseText — самоочистка от остаточного запроса.
+# Состояние: drawer открыт, demo.org виден (единственная строка фильтра).
+- tapOn:
+    id: "drawer-filter"
+- eraseText: 20
+- inputText: "demo"
+- extendedWaitUntil:
+    visible: ".*demo\\.org.*"
     timeout: 20000
 # Состояние: demo.org открыт в outline, заголовки видны.
 - tapOn: "demo.org"

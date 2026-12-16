@@ -36,11 +36,16 @@ name: "30 Editor-only: Org-файл открывается сразу в ред�
 - extendedWaitUntil:
     visible: "Обновить список"
     timeout: 20000
-# Состояние: drawer открыт, demo.org виден в списке файлов.
-- scrollUntilVisible:
-    element:
-      text: "demo\\.org"
-    direction: DOWN
+# T-392 (testing-flaky п.37/43): выбор файла в drawer — ФИЛЬТР, не скролл:
+# позиция списка переживает открытия, направленный scrollUntilVisible терял
+# цель; eraseText — самоочистка от остаточного запроса.
+# Состояние: drawer открыт, demo.org виден (единственная строка фильтра).
+- tapOn:
+    id: "drawer-filter"
+- eraseText: 20
+- inputText: "demo"
+- extendedWaitUntil:
+    visible: ".*demo\\.org.*"
     timeout: 20000
 # Состояние: editor demo.org (выбор файла закрывает drawer), Outline отсутствует.
 - tapOn: "demo.org"
@@ -83,6 +88,13 @@ name: "30 Editor-only: Org-файл открывается сразу в ред�
 - extendedWaitUntil:
     visible: "Обновить список"
     timeout: 20000
+# T-392: сброс запроса фильтра до перехода — финальное состояние без течи
+# (п.37); hideKeyboard — IME поднят тапом по полю (п.25), nav-пункты ниже
+# открываются после гашения (паттерн 70: eraseText → hideKeyboard → тап).
+- tapOn:
+    id: "drawer-filter"
+- eraseText: 20
+- hideKeyboard
 # Состояние: настройки (переход пунктом панели закрывает drawer).
 - tapOn: "Настройки"
 - extendedWaitUntil:

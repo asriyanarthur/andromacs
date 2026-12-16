@@ -53,15 +53,20 @@ name: "99 Occur: M-x occur → regex → *Occur* → прыжок → Назад
           start: "10%, 50%"
           end: "90%, 50%"
           duration: 500
-# Состояние: drawer открыт; буферов нет — секция «Буферы» скрыта (FR-B2),
-# demo.org за нижним краем списка файлов (паттерн 39a/97).
+# Состояние: drawer открыт; буферов нет — секция «Буферы» скрыта (FR-B2).
+# T-392 (testing-flaky п.37/43): выбор файла в drawer — ФИЛЬТР, не скролл:
+# позиция списка переживает открытия, направленный scrollUntilVisible терял
+# цель; eraseText — самоочистка от остаточного запроса.
 - extendedWaitUntil:
     visible: "Обновить список"
     timeout: 20000
-- scrollUntilVisible:
-    element:
-      text: "demo\\.org"
-    direction: DOWN
+# Состояние: demo.org виден (единственная строка фильтра).
+- tapOn:
+    id: "drawer-filter"
+- eraseText: 20
+- inputText: "demo"
+- extendedWaitUntil:
+    visible: ".*demo\\.org.*"
     timeout: 20000
 # Состояние: demo.org открыт в outline (буфер demo.org зарегистрирован,
 # MRU=[demo.org]); дерево развёрнуто (фикстура без #+STARTUP, T-231).

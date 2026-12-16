@@ -47,14 +47,19 @@ name: "98 Editor-only ID create: org-id-get-create под point + явный sav
           start: "10%, 50%"
           end: "90%, 50%"
           duration: 500
-# Состояние: drawer открыт; demo.org за нижним краем списка (паттерн 39a/97).
+# T-392 (testing-flaky п.37/43): выбор файла в drawer — ФИЛЬТР, не скролл:
+# позиция списка переживает открытия, направленный scrollUntilVisible терял
+# цель; eraseText — самоочистка от остаточного запроса.
 - extendedWaitUntil:
     visible: "Обновить список"
     timeout: 20000
-- scrollUntilVisible:
-    element:
-      text: "demo\\.org"
-    direction: DOWN
+# Состояние: drawer открыт, demo.org виден (единственная строка фильтра).
+- tapOn:
+    id: "drawer-filter"
+- eraseText: 20
+- inputText: "demo"
+- extendedWaitUntil:
+    visible: ".*demo\\.org.*"
     timeout: 20000
 # Состояние: demo.org открыт в outline, дерево развёрнуто (без #+STARTUP).
 - tapOn: "demo.org"

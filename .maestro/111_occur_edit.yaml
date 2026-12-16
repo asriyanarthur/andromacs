@@ -68,8 +68,10 @@ name: "111 Editor-only occur-edit: M-x вход, abort, apply в буфер, und
     timeout: 60000
 
 # Состояние: drawer открыт (паттерн 99: два свайпа + ожидание «Обновить
-# список», T-249/флейк одиночного свайпа); demo.org за нижним краем списка
-# файлов — прокручиваем.
+# список», T-249/флейк одиночного свайпа).
+# T-392 (testing-flaky п.37/43): выбор файла в drawer — ФИЛЬТР, не скролл:
+# позиция списка переживает открытия, направленный scrollUntilVisible терял
+# цель; eraseText — самоочистка от остаточного запроса.
 - swipe:
     start: "10%, 50%"
     end: "90%, 50%"
@@ -81,10 +83,12 @@ name: "111 Editor-only occur-edit: M-x вход, abort, apply в буфер, und
 - extendedWaitUntil:
     visible: "Обновить список"
     timeout: 20000
-- scrollUntilVisible:
-    element:
-      text: "demo\\.org"
-    direction: DOWN
+- tapOn:
+    id: "drawer-filter"
+- eraseText: 20
+- inputText: "demo"
+- extendedWaitUntil:
+    visible: ".*demo\\.org.*"
     timeout: 20000
 # Состояние: demo.org открыт в outline (буфер demo.org, вид OUTLINE; MRU=
 # [demo.org]); «Текст первой заметки» и «Ещё текст» — тела заметок.

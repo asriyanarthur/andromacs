@@ -35,13 +35,16 @@ name: "70 Повестка — домашний экран, файлы — из 
 - extendedWaitUntil:
     visible: "Обновить список"
     timeout: 20000
-# Drawer: список .org растёт с фикстурами — demo.org за нижним краем
-# списка, прокручиваем до него (T-196).
-# Состояние: drawer открыт, demo.org виден в списке.
-- scrollUntilVisible:
-    element:
-      text: "demo\\.org"
-    direction: DOWN
+# T-392 (testing-flaky п.37/43): выбор файла в drawer — ФИЛЬТР, не скролл:
+# позиция списка переживает открытия, направленный scrollUntilVisible терял
+# цель; eraseText — самоочистка от остаточного запроса.
+# Состояние: drawer открыт, demo.org виден (единственная строка фильтра).
+- tapOn:
+    id: "drawer-filter"
+- eraseText: 20
+- inputText: "demo"
+- extendedWaitUntil:
+    visible: ".*demo\\.org.*"
     timeout: 20000
 - assertVisible: "demo.org"
 
@@ -66,11 +69,12 @@ name: "70 Повестка — домашний экран, файлы — из 
     start: "10%, 50%"
     end: "90%, 50%"
     duration: 500
-# T-246 (R-TRACE): second.org ищем скроллом, как demo.org выше. Список файлов
-# сортируется по mtime desc (OrgFileSorting), а reseed кладёт все фикстуры с
-# одинаковым mtime → тай-брейк по имени ставит second.org 7-м; с секцией
-# «Буферы» (demo.org открыт шагом выше) он не влезает в первый экран drawer.
-# Голое `visible:` зависел от порядка mtime и падал в точечном прогоне.
+# T-246 (R-TRACE): second.org берём ФИЛЬТром панели, как demo.org выше
+# (T-392): список файлов сортируется по mtime desc (OrgFileSorting), а
+# reseed кладёт все фикстуры с одинаковым mtime → тай-брейк по имени ставит
+# second.org 7-м; с секцией «Буферы» (demo.org открыт шагом выше) он не
+# влезает в первый экран drawer. Голое `visible:` зависел от порядка mtime
+# и падал в точечном прогоне.
 # Состояние: drawer открыт, second.org виден.
 # Как и в 100: позиция drawer переживает предыдущие флоу, поэтому второй
 # файл берём ФИЛЬТром, а не direction-зависимым scrollUntilVisible.

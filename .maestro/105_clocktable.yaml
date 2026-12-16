@@ -32,7 +32,7 @@ name: "105 Clocktable: M-x org-clocktable → scope/block → буфер *Clockt
 # Круг 1: свайп во время холодной загрузки повестки (reseed → sync → индекс)
 # не открывал drawer — modeline «Agenda: …» рендерится и под спиннером.
 # Дожидаемся СПИСКА (testTag agenda-list доступен как resource-id в главном
-# окне) — повестка загружена, жест стабилен (паттерн 00: scrollUntilVisible).
+# окне) — повестка загружена, жест стабилен (паттерн 00: ожидание списка).
 - extendedWaitUntil:
     visible:
       id: "agenda-list"
@@ -46,14 +46,26 @@ name: "105 Clocktable: M-x org-clocktable → scope/block → буфер *Clockt
 
 # --- Шаг 2: открыть clock.org -----------------------------------------------
 # Состояние: повестка. Панель → clock.org (фикстура с CLOCK на сегодня).
+# Круг 1: свайп во время холодной загрузки мог теряться — ждём фактического
+# открытия (кнопка «Обновить список», паттерн 00; T-392 — без этого
+# следующий тап по полю фильтра уходил в повестку).
 - swipe:
     start: "10%, 50%"
     end: "90%, 50%"
     duration: 500
-- scrollUntilVisible:
-    element:
-      text: "clock\\.org"
-    direction: DOWN
+- extendedWaitUntil:
+    visible: "Обновить список"
+    timeout: 20000
+# T-392 (testing-flaky п.37/43): выбор файла в drawer — ФИЛЬТР, не скролл:
+# позиция списка переживает открытия, направленный scrollUntilVisible терял
+# цель; eraseText — самоочистка от остаточного запроса (этот флоу — горячий
+# launchApp: поле мог прийти от предыдущего).
+- tapOn:
+    id: "drawer-filter"
+- eraseText: 20
+- inputText: "clock"
+- extendedWaitUntil:
+    visible: ".*clock\\.org.*"
     timeout: 20000
 - tapOn: "clock.org"
 # Состояние: outline clock.org; первый разбор после холодного старта движка

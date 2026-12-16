@@ -39,14 +39,18 @@ name: "40 Производительность: реальный файл home.o
 - extendedWaitUntil:
     visible: "Обновить список"
     timeout: 20000
-# Drawer сортирует файлы по mtime desc: после флоу 39 (save-pipeline
-# перезаписывает demo.org) home.org уезжает за нижний край списка —
-# прокручиваем до него (T-196, T-207).
-# Состояние: drawer открыт, home.org виден в списке файлов.
-- scrollUntilVisible:
-    element:
-      text: "home\\.org"
-    direction: DOWN
+# T-392 (testing-flaky п.37/43): выбор файла в drawer — ФИЛЬТР, не скролл:
+# позиция списка переживает открытия, направленный scrollUntilVisible терял
+# цель; eraseText — самоочистка от остаточного запроса. Ниже — запасной
+# wait на случай медленного первичного скана папки (home.org — самый
+# большой файл, разбор измеряется этим же флоу).
+# Состояние: drawer открыт, home.org виден (единственная строка фильтра).
+- tapOn:
+    id: "drawer-filter"
+- eraseText: 20
+- inputText: "home"
+- extendedWaitUntil:
+    visible: ".*home\\.org.*"
     timeout: 20000
 - extendedWaitUntil:
     visible: "home.org"
@@ -83,6 +87,13 @@ name: "40 Производительность: реальный файл home.o
 - extendedWaitUntil:
     visible: "Обновить список"
     timeout: 20000
+# T-392: сброс запроса фильтра до перехода — финальное состояние без течи
+# (п.37); hideKeyboard — IME поднят тапом по полю (п.25), nav-пункты ниже
+# открываются после гашения (паттерн 70: eraseText → hideKeyboard → тап).
+- tapOn:
+    id: "drawer-filter"
+- eraseText: 20
+- hideKeyboard
 # Состояние: настройки (переход пунктом панели закрывает drawer).
 - tapOn: "Настройки"
 - extendedWaitUntil:

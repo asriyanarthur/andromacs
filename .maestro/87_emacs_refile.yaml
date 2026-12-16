@@ -30,8 +30,10 @@ name: "87 Emacs-refile: план двух файлов → предпросмо�
 # (extendedWaitUntil, запас не меньше 15 с). Состояние: повестка, drawer закрыт.
 
 # --- Шаг 2: открыть demo.org ------------------------------------------------
-# Состояние: повестка, drawer закрыт. Панель → demo.org (за нижним краем
-# списка, T-196).
+# Состояние: повестка, drawer закрыт. Панель → demo.org.
+# T-392 (testing-flaky п.37/43): выбор файла в drawer — ФИЛЬТР, не скролл:
+# позиция списка переживает открытия, направленный scrollUntilVisible терял
+# цель; eraseText — самоочистка от остаточного запроса (горячий launchApp).
 # T-249 (S-043 FR-13): «☰» повестки убран — drawer открывается свайпом
 # (паттерн флоу 70; старт не у края — системный жест «Назад»).
 # T-261 (R-TRACE): открытие детерминированное (паттерн флоу 00).
@@ -52,11 +54,13 @@ name: "87 Emacs-refile: план двух файлов → предпросмо�
 - extendedWaitUntil:
     visible: "Обновить список"
     timeout: 20000
-# Состояние: drawer открыт, demo.org виден в списке файлов.
-- scrollUntilVisible:
-    element:
-      text: "demo\\.org"
-    direction: DOWN
+# Состояние: drawer открыт, demo.org виден (единственная строка фильтра).
+- tapOn:
+    id: "drawer-filter"
+- eraseText: 20
+- inputText: "demo"
+- extendedWaitUntil:
+    visible: ".*demo\\.org.*"
     timeout: 20000
 - tapOn: "demo.org"
 # T-233: при изолированном прогоне (`--only 00,87`) движок включился здесь же —
@@ -158,9 +162,14 @@ name: "87 Emacs-refile: план двух файлов → предпросмо�
 - tapOn:
     text: ".*Список буферов.*"
 - extendedWaitUntil:
-    visible: "Фильтр по имени или пути"
+    visible: "Буферы"
     timeout: 15000
-- tapOn: "Фильтр по имени или пути"
+# T-392: тап по id поля — placeholder есть только при пустом поле и не
+# годится как цель (после первого выбора в этом же флоу поле держит
+# «demo»); eraseText — самоочистка, как в каноническом блоке.
+- tapOn:
+    id: "drawer-filter"
+- eraseText: 20
 - inputText: "second"
 - extendedWaitUntil:
     visible: "second.org"

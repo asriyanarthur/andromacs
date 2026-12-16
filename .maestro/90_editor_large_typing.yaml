@@ -47,17 +47,17 @@ name: "90 Большой файл: набор в оконном редактор
 - extendedWaitUntil:
     visible: "Обновить список"
     timeout: 20000
-# T-233: панель сортирует файлы по mtime desc и показывает ~7 строк из 15 —
-# large-edit.org уходит за нижний край. T-342 (ред. m-10 ревью P-007): reseed
-# теперь touch'ит mtime всех файлов, large-edit не «со старым mtime» — позиция
-# определяется тай-брейком по имени; scrollUntilVisible робастен к любой.
-# Поэтому не ждём `visible`, а прокручиваем список до строки файла
-# (паттерн T-196, как в 87/88 для demo.org; матчер — полное имя файла).
-# Состояние: drawer открыт, large-edit.org виден в списке файлов.
-- scrollUntilVisible:
-    element:
-      text: "large-edit\\.org"
-    direction: DOWN
+# T-392 (testing-flaky п.37/43): выбор файла в drawer — ФИЛЬТР, не скролл:
+# позиция списка переживает открытия, направленный scrollUntilVisible терял
+# цель; eraseText — самоочистка от остаточного запроса. Запас 30 с сохранён
+# от прежнего скролла — возможен медленный первичный скан папки.
+# Состояние: drawer открыт, large-edit.org виден (единственная строка).
+- tapOn:
+    id: "drawer-filter"
+- eraseText: 20
+- inputText: "large-edit"
+- extendedWaitUntil:
+    visible: ".*large-edit\\.org.*"
     timeout: 30000
 - tapOn: "large-edit.org"
 # Editor-only: файл сразу открывается в оконном редакторе, Outline не загружается.

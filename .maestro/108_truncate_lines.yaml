@@ -42,10 +42,15 @@ name: "108 toggle-truncate-lines: outline + editor (S-048, T-280/T-281)"
 - extendedWaitUntil:
     visible: "Обновить список"
     timeout: 20000
-- scrollUntilVisible:
-    element:
-      text: "truncate\\.org"
-    direction: DOWN
+# T-392 (testing-flaky п.37/43): выбор файла в drawer — ФИЛЬТР, не скролл:
+# позиция списка переживает открытия, направленный scrollUntilVisible терял
+# цель; eraseText — самоочистка от остаточного запроса.
+- tapOn:
+    id: "drawer-filter"
+- eraseText: 20
+- inputText: "truncate"
+- extendedWaitUntil:
+    visible: ".*truncate\\.org.*"
     timeout: 20000
 # Состояние: truncate.org открыт в outline, заголовки видны.
 - tapOn: "truncate.org"

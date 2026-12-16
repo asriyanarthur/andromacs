@@ -32,10 +32,15 @@ name: "107 Editor-only narrow re-entry: per-path фокус применяетс
 - extendedWaitUntil:
     visible: "Обновить список"
     timeout: 20000
-- scrollUntilVisible:
-    element:
-      text: "demo\\.org"
-    direction: DOWN
+# T-392 (testing-flaky п.37/43): выбор файла в drawer — ФИЛЬТР, не скролл:
+# позиция списка переживает открытия, направленный scrollUntilVisible терял
+# цель; eraseText — самоочистка от остаточного запроса.
+- tapOn:
+    id: "drawer-filter"
+- eraseText: 20
+- inputText: "demo"
+- extendedWaitUntil:
+    visible: ".*demo\\.org.*"
     timeout: 20000
 - tapOn: "demo.org"
 # Состояние: outline demo.org, фокуса нет.
@@ -88,10 +93,14 @@ name: "107 Editor-only narrow re-entry: per-path фокус применяетс
 - extendedWaitUntil:
     visible: "Обновить список"
     timeout: 20000
-- scrollUntilVisible:
-    element:
-      text: "demo\\.org"
-    direction: DOWN
+# T-392: тот же канонический блок — eraseText стирает запрос первого
+# выбора этого же флоу, второй ввод идёт с чистого поля.
+- tapOn:
+    id: "drawer-filter"
+- eraseText: 20
+- inputText: "demo"
+- extendedWaitUntil:
+    visible: ".*demo\\.org.*"
     timeout: 20000
 - tapOn: "demo.org"
 
