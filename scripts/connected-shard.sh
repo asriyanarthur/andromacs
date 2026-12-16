@@ -243,8 +243,9 @@ log "Итог: $TOTAL тестов суммарно, фаз с падениям�
 # двухшардовый прогон дал 757 (361+20 и 355+21), без пропавших/дублированных;
 # ревью round 2 добавил +1 stale clipboard instrumented = 758; round 3 добавил
 # +1 sparse point/Tab regression = 759; T-399 добавил +2 device M-x
-# beginning/end-of-buffer = 767.
-EXPECTED_TOTAL="${EXPECTED_TOTAL:-767}"
+# beginning/end-of-buffer = 767; T-389 fix-circle добавил +1 device
+# whole-file selection-request scroll = 768.
+EXPECTED_TOTAL="${EXPECTED_TOTAL:-768}"
 if [[ "$TOTAL" -ne "$EXPECTED_TOTAL" ]]; then
   fail "Полнота сьюта: $TOTAL ≠ ожидаемых $EXPECTED_TOTAL (потери или дубли шардов)"
   exit 1
