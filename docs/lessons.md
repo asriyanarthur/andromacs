@@ -821,6 +821,18 @@
   `EXPECTED_TOTAL` в `scripts/connected-shard.sh` обновляется ДО гейта, а не
   после его красного прогона; чек перед коммитом: `grep -c '@Test'
   app/src/androidTest/...` vs «итог» последнего шарда.
+- **Whole-file selection request не доверяет focus-follow поля (гейт T-389):**
+  bring-into-view сфокусированного Compose-поля недетерминирован (гонка
+  focus/layout под нагрузкой — Maestro flow 104 падал только в параллельных
+  полных прогонах). «Point виден» — контракт АВТОРА скролла: app-сетка
+  caret-follow взводится НОВЫМ запросом в обоих режимах; no-op, когда карета
+  видна. Диагностика таких падений: uiautomator-срез живого экрана (текст
+  поля читается в XML даже когда PNG недоступен) + накопительный
+  `diagnostics.log` приложения (logcat-кольцо уже прокрутился).
+- **Оракул скролла в Compose-тестах:** `ScrollAxisRange.value/maxValue` —
+  ЖИВЫЕ геттеры; сравнивать снапшоты (`val p = axis.value()`), не вызовы.
+  Нормализация «парк к верху» отдельным token-запросом ПОСЛЕ settle —
+  открытие экрана съедает запрос, испечённый в первый composition.
 - Прежние уроки (Maestro-шарды параллельно, --only включает 00, uimode-тоггл
   ломает adb-навигацию → scratch zz-флоу, waitUntil(Selected) не waitForIdle,
   мутационный контроль репродьюсеров) — в [testing-flaky.md](testing-flaky.md)

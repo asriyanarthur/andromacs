@@ -1,8 +1,8 @@
 # T-389: Полный гейт и Dogfood M87
 
 - **ID:** T-389
-- **Статус:** `in-progress` (старт 2026-12-16 по команде владельца «продолжи
-  разработки», после push `main` и подтверждённого dogfood T-398)
+- **Статус:** `done` (гейт пройден, R-REVIEW-IND гейт-пакета PASS 0/0/4,
+  dogfood владельца 2026-12-16 — «подтверждаю»; M87 закрыт)
 - **Milestone:** M87 (S-066, этап 5)
 - **Спека/ADR:** [S-066](../specs/S-066-editor-only-org-buffer.md) §9/§10,
   [ADR-0027](../adr/0027-editor-only-visible-projection.md)
@@ -90,9 +90,10 @@ Observation-minor (осознанные остатки, вне AC): M-2 — уз
 фикса); M-4 — инструментированный гвард сценария «бар-тап → jump» для
 механики RED-среза.
 
-**Dogfood AC-4 у владельца** на APK из [реестра](../history/deployments.md)
-(верхняя строка): 6 пунктов § «Dogfood-чек-лист». Подтверждение владельца
-закрывает T-389 и M87; после — BACKLOG-очистка done-строк и архив M87.
+**Dogfood AC-4 — подтверждён владельцем 2026-12-16 («подтверждаю»): все
+6 пунктов `home.org` приняты.** T-389 и M87 закрыты; APK —
+[реестр](../history/deployments.md) (верхняя строка); архив —
+[M87](../history/milestones/M87.md).
 
 ## История изменений
 
@@ -102,3 +103,4 @@ Observation-minor (осознанные остатки, вне AC): M-2 — уз
 | 2026-12-16 | Старт по команде владельца «продолжи разработки» (после push main и dogfood T-398). Гейт: check.sh SUCCESS ×2; connected 765→768 со стражем полноты (две недоработки EXPECTED_TOTAL пойманы честно — урок в lessons); Maestro ×2 поймал production-дефект 104 (whole-file selection scroll) |
 | 2026-12-16 | **Fix-круг `c28ecceb`:** whole-file сетка caret-follow (RED×2 параллельно → GREEN; device-тест 3/3). Полный повтор: connected 768/768 (п.54 environmental → таргет 108/108, третье событие → T-400 по R-E2E), Maestro **37/37**, check-90 все PASS, visual |
 | 2026-12-16 | **R-REVIEW-IND гейт-пакета — PASS 0/0/4** ([отчёт](../reviews/T-389-gate-review.md)); M-1 закрыт (п.54 + T-400). Финальный APK задеплоен ([реестр](../history/deployments.md)). **Ждёт dogfood владельца (AC-4)** |
+| 2026-12-16 | **Dogfood AC-4 подтверждён владельцем («подтверждаю»), все 6 пунктов — T-389 закрыта, M87 закрыт**; архив — [M87](../history/milestones/M87.md) |

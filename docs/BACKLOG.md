@@ -19,7 +19,6 @@
 
 | Задача | Суть | Спека | Статус |
 |---|---|---|---|
-| [T-389](tasks/T-389-m87-full-gate-dogfood.md) | Полный регресс M87 + deploy + owner dogfood | S-066/ADR-0027 | in-progress |
 | [T-400](tasks/T-400-agenda-picker-ime-restore.md) | **Harness/продукт:** Agenda picker/IME restore — причина флака п.54 (третье событие, R-E2E); старт по команде | S-053/S-062 | todo |
 | [T-390](tasks/T-390-clamped-caret-input-dropped.md) | **Баг:** ввод на клампнутый caret в окне отбрасывается (решение владельца 2026-12-13 — пока как есть) | S-029/S-066/ADR-0027 | todo |
 | [T-391](tasks/T-391-find-last-match-clamped-at-end.md) | **Баг:** последний матч поиска не поднимается на 10% от верха (S-043 FR-5, OQ-S066-3) | S-043/S-066 | todo |
@@ -40,18 +39,13 @@
 > канонический GPLv3, ADR-0029/DECISIONS/README/CHANGELOG обновлены;
 > [T-397](tasks/T-397-license-gpl3-or-later.md).
 
-> **P-012/S-066 `accepted` 2026-12-12:** [editor-only без Outline](proposals/P-012-unified-file-buffer.md).
-> Один редактируемый Org-буфер; folding, narrowing и структурные команды — прямо
-> в редакторе. **Outline удаляется первым implementation-этапом, без fallback;
-> временные debug-регрессии приняты, далее fix-forward.** Локальные правки dirty +
-> общий undo + явный save, как в Emacs. Запрошенное сжатие контекста выполнено;
-> этап 0 идёт. ADR-0027 accepted; задачи этапов 3–5 (T-386…T-389) созданы: T-386
-> закрыт 2026-12-13, T-387 — по dogfood владельца 2026-12-14; T-388 закрыт
-> 2026-12-16 вместе с fix-forward [T-398](tasks/T-398-hidden-yank-mc-windowed-scroll.md)
-> (R-REVIEW-IND круг 4 PASS 0/0/0, пакеты слиты в `main`); **T-399** закрыта
-> 2026-12-16 тем же днём (S-задача по dogfood-запросу: M-x
-> beginning/end-of-buffer, [task](tasks/T-399-mx-buffer-boundaries-uewk.md),
-> код в `main`, деплой — реестр); следующая — T-389.
+> **P-012/S-066 — ЗАКРЫТ 2026-12-16 (M87, dogfood гейта «подтверждаю»):**
+> [editor-only](proposals/P-012-unified-file-buffer.md) — один редактируемый
+> Org-буфер; folding, narrowing и структурные команды прямо в редакторе;
+> Outline удалён первым implementation-этапом без fallback; локальные правки
+> dirty + общий undo + явный save, как в Emacs. Полный путь T-383…T-389
+> (+T-393/T-395/T-398/T-399) — [архив](history/milestones/M87.md); гейт:
+> connected 768/768, Maestro 37/37, ревью гейт-пакета PASS 0/0/4.
 >
 > **P-011/T-381/T-382 `cancelled`:** оптимизация тапа удаляемого Outline не
 > реализуется; кода, тестов, ревью и деплоя не было. T-380/P-010 закрыты —
