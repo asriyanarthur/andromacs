@@ -1112,17 +1112,24 @@ fun AgendaScreen(
                 // возврате фокуса (onCreateInputConnection) иначе постит
                 // отложенный hide (wantsSoftInput ещё false) и гасит подъём.
                 // m-2 (ревью T-360): обёртка симметрична ретраям ниже.
-                runCatching { view.showKeyboard() }
+                var restoreDone = runCatching { view.showKeyboard() }.getOrDefault(false)
                 runCatching { view.requestFocus() }
-                // Ретраи ПО РЕЗУЛЬТАТУ (паттерн T-328): окно возвращает фокус
-                // асинхронно, ранний showSoftInput отклоняется. Стоп на первом
-                // принятом запросе — после ручного скрытия не поднимаем (T-292).
-                repeat(6) {
-                    if (dialogOpenNow || findPanelNow) return@LaunchedEffect
-                    if (runCatching { view.showKeyboard() }.getOrDefault(false)) {
-                        return@LaunchedEffect
-                    }
-                    delay(120)
+                // T-400 (п.54): ретраи — по РЕАЛЬНОМУ Handler ViewRootImpl
+                // (view.postDelayed), а не по часам композиции: в instrumented
+                // тестах delay() LaunchedEffect схлопывается виртуальным
+                // временем (mainClock.advanceTimeBy) и весь бюджет ретраев
+                // сгорал за ~26 мс — окно брало фокус позже, IME оставался
+                // скрытым навсегда. Попытка идёт ТОЛЬКО при hasWindowFocus():
+                // showSoftInput без фокуса окна система отклоняет. Стоп после
+                // принятого запроса (T-292: после ручного скрытия не поднимаем).
+                repeat(8) { i ->
+                    view.postDelayed({
+                        if (restoreDone || dialogOpenNow || findPanelNow) return@postDelayed
+                        if (!view.hasWindowFocus()) return@postDelayed
+                        if (runCatching { view.showKeyboard() }.getOrDefault(false)) {
+                            restoreDone = true
+                        }
+                    }, 150L * (i + 1))
                 }
             }
             // Панель isearch открыта: фокус остаётся у её поля (ревью D-5).

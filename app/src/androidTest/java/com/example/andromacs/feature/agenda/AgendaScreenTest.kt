@@ -175,6 +175,26 @@ class AgendaScreenTest {
             ?.trim() ?: "mInputShown=<no line>"
     }
 
+    /**
+     * T-400 (п.54): ожидание системного флага IME по РЕАЛЬНОМУ времени.
+     * Возврат фокуса окна после диалога и показ клавиатуры — системные
+     * асинхронные события: фиксированный `advanceTimeBy`+sleep вместо оракула
+     * гонялся с ними (ретраи продукта в часах композиции схлопывались до
+     * ~26 мс и исчерпывались до фокуса окна). Поллим dumpsys с реальным
+     * ожиданием между пробами; таймаут — честный FAIL, не обход.
+     */
+    private fun awaitImeShown(timeoutMs: Long = 10_000) {
+        val deadline = android.os.SystemClock.uptimeMillis() + timeoutMs
+        while (android.os.SystemClock.uptimeMillis() < deadline) {
+            if (imeShown().endsWith("true")) return
+            Thread.sleep(100)
+        }
+        assertTrue(
+            "T-360: клавиатура не вернулась за ${timeoutMs}мс; ${imeShown()}",
+            imeShown().endsWith("true"),
+        )
+    }
+
     /** Поднять экранную клавиатуру хоста (опорная точка FR-9, паттерн KeysReviewRepro). */
     private fun raiseHostKeyboard() {
         composeRule.runOnUiThread {
@@ -3000,14 +3020,9 @@ class AgendaScreenTest {
         composeRule.onNodeWithText("OK").performClick()
         composeRule.waitUntil(5_000) { written }
         composeRule.onNodeWithTag("agenda-mx-date-picker").assertDoesNotExist()
-        // Restore-ветка: ретраи showSoftInput (окно возвращает фокус асинхронно).
-        composeRule.mainClock.advanceTimeBy(2_000)
-        composeRule.waitForIdle()
-        Thread.sleep(1_500)
-        assertTrue(
-            "T-360: после OK planning-picker клавиатура возвращается; ${imeShown()}",
-            imeShown().endsWith("true"),
-        )
+        // Restore-ветка: ретраи showSoftInput по реальному Handler (T-400);
+        // оракул — реальное ожидание системного флага IME.
+        awaitImeShown()
     }
 
     @Test
@@ -3023,14 +3038,9 @@ class AgendaScreenTest {
         composeRule.onNodeWithText("Отмена").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("agenda-mx-date-picker").assertDoesNotExist()
-        composeRule.mainClock.advanceTimeBy(2_000)
-        composeRule.waitForIdle()
-        Thread.sleep(1_500)
+        composeRule.onNodeWithTag("agenda-mx-date-picker").assertDoesNotExist()
         assertEquals(0, writes)
-        assertTrue(
-            "T-360: после «Отмена» planning-picker клавиатура возвращается; ${imeShown()}",
-            imeShown().endsWith("true"),
-        )
+        awaitImeShown()
     }
 
     @Test
@@ -3047,13 +3057,7 @@ class AgendaScreenTest {
         composeRule.onNodeWithText("OK").performClick()
         composeRule.waitUntil(5_000) { written }
         composeRule.onNodeWithTag("agenda-mx-date-picker").assertDoesNotExist()
-        composeRule.mainClock.advanceTimeBy(2_000)
-        composeRule.waitForIdle()
-        Thread.sleep(1_500)
-        assertTrue(
-            "T-360: после OK DEADLINE-picker клавиатура возвращается; ${imeShown()}",
-            imeShown().endsWith("true"),
-        )
+        awaitImeShown()
     }
 
     @Test
