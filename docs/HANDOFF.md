@@ -31,6 +31,19 @@
   ([T-398](tasks/T-398-hidden-yank-mc-windowed-scroll.md) § Dogfood);
   подтверждение закрывает AC-5 полностью. При FAIL — заводить отдельную
   дефект-задачу (не круг ревью T-398).
+- **T-389 (полный гейт M87) — пройден 2026-12-16, ждёт dogfood владельца.**
+  Гейт: `check.sh` SUCCESS ×2; connected **768/768** (1 environmental п.54 →
+  таргет **108/108**; третье событие п.54 → по R-E2E заведена
+  [T-400](tasks/T-400-agenda-picker-ime-restore.md), todo по команде);
+  Maestro ×2 параллельно **37/37** — поймал и закрыл production-дефект
+  `104_project_replace` (whole-file selection scroll: сетка caret-follow
+  взводится whole-file запросом; RED×2 → GREEN, фикс `c28ecceb`); check-90
+  все PASS (без крашей/ANR/binder, PSS 113768); visual light/dark;
+  **R-REVIEW-IND гейт-пакета PASS 0/0/4**
+  ([отчёт](reviews/T-389-gate-review.md)); observation-minor M-2/M-3/M-4 —
+  осознанные остатки в task-файле. Финальный APK —
+  [реестр](history/deployments.md) (верхняя строка). **Dogfood AC-4
+  (6 пунктов home.org) — у владельца; подтверждение закрывает T-389 и M87.**
 - **T-399 закрыта** (S-задача, dogfood-запрос из п.3 T-398, `b4acd0c0` в
   `main`): M-x `beginning-of-buffer`/`end-of-buffer` — границы буфера с
   любой софт-клавиатуры; клавишные `M-<`/`M->` не тронуты. Для литеральных
@@ -73,10 +86,12 @@
 
 ## Следующие шаги
 
-1. ~~Dogfood владельца~~ — **закрыт 2026-12-16** (пп. 1–3 подтверждены);
-   AC-5 T-398 полный, M87 готов к T-389 по команде.
-2. T-389 — полный milestone-гейт M87 (полный регресс + Maestro + visual +
-   деплой + dogfood) — старт по команде владельца. T-394 — по команде.
+1. **Dogfood владельца M87** (AC-4, 6 пунктов `home.org` в task-файле T-389) —
+   APK из [реестра](history/deployments.md) (верхняя строка). Подтверждение →
+   T-389 и M87 закрыты: BACKLOG-очистка, архив M87 в
+   [истории](history/milestones/).
+2. После M87: T-400 (picker/IME restore) и T-394 (memory-guard 400k) — по
+   команде; T-392 — harness follow-up.
 3. Push `main` — по команде владельца.
 
 ## Машинные заметки

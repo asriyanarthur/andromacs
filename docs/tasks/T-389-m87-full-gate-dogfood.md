@@ -56,11 +56,49 @@ folding/sparse/narrowing/structural parity, безопасные IME/selection/b
 
 ## Точка возобновления
 
-Старт после T-388 done. Если гейт находит production defect — отдельный fix-круг с
-точечными reruns и повторным R-REVIEW-IND; handoff после каждого круга.
+**Гейт пройден 2026-12-16, ждёт dogfood владельца (AC-4).** Полный прогон на
+финальном дереве: `check.sh` SUCCESS ×2 (старт + после фикса); полный
+connected (2 AVD) **768/768**, страж полноты зелёный (767 → 768: +1
+device-тест фикс-круга); одна фаза с падением — известный environmental
+**п.54** (Agenda deadline, третье событие → по R-E2E заведена
+[T-400](T-400-agenda-picker-ime-restore.md), таргет-рерун **108/108 PASS**).
+Полный Maestro шардингом ×2 параллельно: **37/37, 0 FAIL** — включая
+**104_project_replace** (production-дефект гейта, см. ниже) и 99 (одноразовый
+п.34-класс в промежуточном прогоне, финал зелёный). check-90 все PASS:
+байт-в-байт целостность, crash-буфер без TransactionTooLarge/FATAL, lastanr
+не упоминает приложение, процесс жив; PSS 113768. Visual light/dark осевшие
+(`build/visual-sanity/20261216-124631/`).
+
+**Production-дефект гейта (fix-круг `c28ecceb`):** `104_project_replace`
+падал дважды в параллельных прогонах — третья загрузка обхода открывала курсор
+на матче (статус 68%), но вьюпорт оставался у верха: whole-file ветка синка
+`selectionRequest` разоружала app-сетку caret-follow (T-376) и полагалась на
+bring-into-view сфокусированного поля — недетерминированную гонку
+focus/layout (в тест-харнессе follow срабатывал через раз). Диагноз — по
+uiautomator-срезу падения (`build/T-389-fail-screen.xml`: поле с текстом от
+`#+TITLE`, бар «Файл 3/3 · строка 14»). Фикс: сетка взводится НОВЫМ
+whole-file запросом и работает в обоих режимах; device-тест
+`wholeFileSelectionRequest_scrollsTheViewportToTheTargetLine` (парк token-1 →
+скролл token-2, оракул — снапшот живого ScrollAxisRange) стабилен 3/3.
+
+**R-REVIEW-IND гейт-пакета — PASS 0/0/4**
+([отчёт](../reviews/T-389-gate-review.md)): фикс корректен и полон, гейт полон
+по контракту, environmental легитимны. M-1 закрыт (п.54 повтор + T-400).
+Observation-minor (осознанные остатки, вне AC): M-2 — узкие narrow/IME-visual
+дня гейта не пересняты (кумулятивно закрыты milestone'ом); M-3 — прямой тест
+формы «M-w с регионом за экраном» (единственное расширение видимого поведения
+фикса); M-4 — инструментированный гвард сценария «бар-тап → jump» для
+механики RED-среза.
+
+**Dogfood AC-4 у владельца** на APK из [реестра](../history/deployments.md)
+(верхняя строка): 6 пунктов § «Dogfood-чек-лист». Подтверждение владельца
+закрывает T-389 и M87; после — BACKLOG-очистка done-строк и архив M87.
 
 ## История изменений
 
 | Дата | Что изменилось |
 |---|---|
 | 2026-12-12 | Создан контракт после GO T-385; primary Kimi K3.1 Pro |
+| 2026-12-16 | Старт по команде владельца «продолжи разработки» (после push main и dogfood T-398). Гейт: check.sh SUCCESS ×2; connected 765→768 со стражем полноты (две недоработки EXPECTED_TOTAL пойманы честно — урок в lessons); Maestro ×2 поймал production-дефект 104 (whole-file selection scroll) |
+| 2026-12-16 | **Fix-круг `c28ecceb`:** whole-file сетка caret-follow (RED×2 параллельно → GREEN; device-тест 3/3). Полный повтор: connected 768/768 (п.54 environmental → таргет 108/108, третье событие → T-400 по R-E2E), Maestro **37/37**, check-90 все PASS, visual |
+| 2026-12-16 | **R-REVIEW-IND гейт-пакета — PASS 0/0/4** ([отчёт](../reviews/T-389-gate-review.md)); M-1 закрыт (п.54 + T-400). Финальный APK задеплоен ([реестр](../history/deployments.md)). **Ждёт dogfood владельца (AC-4)** |
