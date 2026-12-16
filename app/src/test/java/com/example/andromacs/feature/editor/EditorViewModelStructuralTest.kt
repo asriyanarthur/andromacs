@@ -157,6 +157,71 @@ class EditorViewModelStructuralTest {
     }
 
     @Test
+    fun collapsedYankStrictlyInsideFoldIsRejectedBeforeMutation() = runTest {
+        val (viewModel, _, ring) = loaded("* Top\nhidden\n* Next\n")
+        ring.push("X")
+        viewModel.orgCycle(0)
+        advanceUntilIdle()
+        val before = viewModel.text()
+
+        val inserted = viewModel.yank(8)
+
+        assertNull(inserted)
+        assertEquals(before, viewModel.text())
+        assertFalse(viewModel.isDirty)
+        assertFalse(viewModel.historyState.value.canUndo)
+    }
+
+    @Test
+    fun collapsedProjectionEditStrictlyInsideFoldIsRejectedButVisibleControlsPass() = runTest {
+        val (viewModel, _, _) = loaded("* Top\nhidden\n* Next\n")
+        viewModel.orgCycle(0)
+        advanceUntilIdle()
+        val before = viewModel.text()
+
+        assertFalse(viewModel.onProjectionEdit(EditorBuffer.RangeEdit(8, 8, "X")))
+        assertEquals(before, viewModel.text())
+        assertFalse(viewModel.isDirty)
+        assertFalse(viewModel.historyState.value.canUndo)
+
+        // The rejected point is visible now: a same-point retry is ordinary.
+        assertTrue(viewModel.onProjectionEdit(EditorBuffer.RangeEdit(8, 8, "R")))
+        assertEquals("* Top\nhiRdden\n* Next\n", viewModel.text())
+    }
+
+    @Test
+    fun paletteInsertStrictlyInsideFoldIsRejectedBeforeMutation() = runTest {
+        val (viewModel, _, _) = loaded("* Top\nhidden\n* Next\n")
+        viewModel.orgCycle(0)
+        advanceUntilIdle()
+        val before = viewModel.text()
+
+        // Offset 8 lies strictly inside the hidden "hidden", not a joint.
+        assertFalse(viewModel.mxInsertText(8, "X"))
+        assertEquals(before, viewModel.text())
+        assertFalse(viewModel.isDirty)
+        assertFalse(viewModel.historyState.value.canUndo)
+
+        // The rejected point is revealed now: the palette retry applies
+        // as an ordinary write (T-398 round 3 M-2, C-1).
+        assertTrue(viewModel.mxInsertText(8, "R"))
+        assertEquals("* Top\nhiRdden\n* Next\n", viewModel.text())
+    }
+
+    @Test
+    fun collapsedProjectionEditAtBothFoldJointSidesRemainsAllowed() = runTest {
+        val (viewModel, _, _) = loaded("* Top\nhidden\n* Next\n")
+        viewModel.orgCycle(0)
+        advanceUntilIdle()
+
+        // First edit the downstream side so the upstream offset stays exact.
+        assertTrue(viewModel.onProjectionEdit(EditorBuffer.RangeEdit(13, 13, "B")))
+        assertTrue(viewModel.onProjectionEdit(EditorBuffer.RangeEdit(6, 6, "A")))
+
+        assertEquals("* Top\nAhidden\nB* Next\n", viewModel.text())
+    }
+
+    @Test
     fun yankPopAfterFoldingItsInsertionRejectsWithoutConsumingTheRingThenRetriesVisible() = runTest {
         val (viewModel, _, ring) = loaded()
         ring.push("* Old\nbody old\n")

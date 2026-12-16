@@ -1,5 +1,6 @@
 package com.example.andromacs.feature.editor
 
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -9,8 +10,12 @@ import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.center
+import androidx.compose.ui.test.down
+import androidx.compose.ui.test.moveBy
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.up
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.andromacs.core.logging.AppLog
 import org.junit.Assert.assertEquals
@@ -36,6 +41,10 @@ class EditorWindowedScrollTest : EditorScreenTestBase() {
 
     private fun windowRecords(): Int =
         AppLog.log.recentRecords().count { it.name == "perf.editor.window" }
+
+    private fun scrollMax(): Float =
+        composeRule.onNodeWithTag("editor-text").fetchSemanticsNode()
+            .config[SemanticsProperties.VerticalScrollAxisRange].maxValue()
 
     /**
      * Абсолютная строка документа под верхом вьюпорта: визуальная строка на
@@ -122,6 +131,114 @@ class EditorWindowedScrollTest : EditorScreenTestBase() {
             typed.lineTop >= -60 && typed.lineBottom > 0 &&
                 typed.lineBottom <= typed.viewport.toInt() + 60,
         )
+    }
+
+    @Test
+    fun windowedFold_scrollsPastTheFirstSourceWindowToEof() {
+        assertFoldedWindowReachesEof(bodyLines = 100)
+    }
+
+    @Test
+    fun windowedGiantFold_singleHeadlineInSourceWindowStillReachesEof() {
+        assertFoldedWindowReachesEof(bodyLines = 1_000)
+    }
+
+    @Test
+    fun windowedGiantFold_dragAtNonZeroBottomMovesForward() {
+        setLongGiantFold()
+        assertTrue(scrollByPx(20_000f))
+        composeRule.waitForIdle()
+        assertTrue(fieldGeometry().scroll > 0)
+
+        composeRule.onNodeWithTag("editor-text").performTouchInput { swipeUp(durationMillis = 200) }
+        composeRule.waitForIdle()
+
+        assertTrue("forward drag reaches the next visible run", fieldGeometry().text.contains("* Next\n"))
+        assertEquals(0, fieldGeometry().selection.start)
+    }
+
+    @Test
+    fun windowedGiantFold_dragAtNonZeroTopMovesBackward() {
+        val longTitle = setLongGiantFold()
+        repeat(2) {
+            if (!fieldGeometry().text.contains("* Next\n")) scrollByPx(20_000f)
+            composeRule.waitForIdle()
+        }
+        assertTrue(fieldGeometry().text.contains("* Next\n"))
+        val beforeReverse = fieldGeometry().scroll
+        if (beforeReverse > 0f) {
+            assertTrue(scrollByPx(-beforeReverse))
+            composeRule.waitForIdle()
+        }
+        assertEquals("reverse fixture starts at the top edge", 0f, fieldGeometry().scroll)
+
+        // Start inside the field: the default edge-to-edge swipeDown can begin
+        // outside the IME-resized decorator after a projection window shift.
+        composeRule.onNodeWithTag("editor-text").performTouchInput {
+            down(center)
+            moveBy(Offset(0f, 400f))
+            up()
+        }
+        composeRule.waitForIdle()
+
+        val returned = fieldGeometry()
+        assertTrue(
+            "backward drag returns to Top: scroll=${returned.scroll}, max=${scrollMax()}, " +
+                "head=${returned.text.take(50)}",
+            returned.text == longTitle,
+        )
+        assertEquals(0, fieldGeometry().selection.start)
+    }
+
+    private fun setLongGiantFold(): String {
+        val longTitle = "* Top ${"T".repeat(2_000)}\n"
+        val source = buildString {
+            append(longTitle)
+            repeat(1_000) { append("body $it ${"x".repeat(24)}\n") }
+            append("* Next\n")
+            repeat(8_000) { append("* line $it ${"x".repeat(20)}\n") }
+        }
+        setRouteContent(source)
+        emacsFocusAndHome()
+        pressKey(AndroidKeyEvent.KEYCODE_TAB)
+        composeRule.waitUntil(5_000) {
+            fieldGeometry().text.let { it == longTitle }
+        }
+        assertTrue("the wrapped headline must have a non-zero scroll range", scrollMax() > 0f)
+        return longTitle
+    }
+
+    private fun assertFoldedWindowReachesEof(bodyLines: Int) {
+        val source = buildString {
+            append("* Top\n")
+            repeat(bodyLines) { append("body $it ${"x".repeat(24)}\n") }
+            append("* Next\n")
+            repeat(8000) { append("* line $it ${"x".repeat(20)}\n") }
+        }
+        setRouteContent(source)
+        emacsFocusAndHome()
+        pressKey(AndroidKeyEvent.KEYCODE_TAB)
+        composeRule.waitUntil(5000) {
+            fieldGeometry().text.let { !it.contains("body ${bodyLines - 1} ") && it.contains("* Top") }
+        }
+
+        var steps = 0
+        while (!fieldGeometry().text.contains("* line 7999 ") && steps++ < 120) {
+            if (!scrollByPx(20_000f)) break
+            composeRule.waitForIdle()
+        }
+
+        assertTrue("folded projection must scroll to EOF", fieldGeometry().text.contains("* line 7999 "))
+        assertEquals("folding itself stays clean", 0, fieldGeometry().selection.start)
+
+        steps = 0
+        while (!fieldGeometry().text.contains("* Top\n") && steps++ < 120) {
+            if (!scrollByPx(-20_000f)) break
+            composeRule.waitForIdle()
+        }
+
+        assertTrue("folded projection must scroll back to Top", fieldGeometry().text.contains("* Top\n"))
+        assertEquals("backward scrolling keeps the canonical point", 0, fieldGeometry().selection.start)
     }
 
     @Test

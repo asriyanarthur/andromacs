@@ -16,6 +16,7 @@ import com.example.andromacs.core.editor.ProjectionSelection
 import com.example.andromacs.core.editor.ProjectedEditSession
 import com.example.andromacs.core.editor.ProjectedValue
 import com.example.andromacs.core.editor.SourceRange
+import com.example.andromacs.core.editor.VisibleProjection
 
 /**
  * Owner of the buffer, as the adapter sees it: the editor view model. Every
@@ -263,6 +264,9 @@ class StateVisibleProjectionAdapter(
 
     /** Source ranges the field shows now. */
     val visibleRanges: List<SourceRange> get() = session.projection.visibleRanges()
+
+    /** Immutable projection that owns the current field text (scroll mapping, T-398). */
+    val projectionSnapshot: VisibleProjection get() = session.projection
 
     /**
      * Absolute LF offset of the visible field [offset] (T-388): the inverse

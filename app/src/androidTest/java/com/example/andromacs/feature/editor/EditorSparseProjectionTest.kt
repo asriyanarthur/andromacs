@@ -1,11 +1,13 @@
 package com.example.andromacs.feature.editor
 
 import android.view.KeyEvent as AndroidKeyEvent
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -81,6 +83,14 @@ class EditorSparseProjectionTest : EditorRouteImeTestBase() {
         }
         composeRule.onNodeWithTag("sparse-input").performTextInput(query)
         composeRule.onNodeWithTag("sparse-run").performClick()
+    }
+
+    private fun scrollByPx(dy: Float): Boolean {
+        var result = false
+        composeRule.onNodeWithTag("editor-text").performSemanticsAction(SemanticsActions.ScrollBy) { action ->
+            result = action(0f, dy)
+        }
+        return result
     }
 
     /** The caret on the given visible line start: M-< then C-n per line. */
@@ -282,5 +292,27 @@ class EditorSparseProjectionTest : EditorRouteImeTestBase() {
         )
         assertFlags(cleanFlags)
         waitText("* Alpha\n** Be!ta\n") // the sparse tree survives the save
+    }
+
+    @Test
+    fun windowedSparse_scrollsPastTheFirstSourceWindowToEof() {
+        val source = buildString {
+            append("* Top\n")
+            repeat(100) { append("body $it ${"x".repeat(24)}\n") }
+            append("* Next\n")
+            repeat(8000) { append("* line $it ${"x".repeat(20)}\n") }
+        }
+        setRouteContent(source, CapturingSave())
+        runSparseQuery("line")
+        composeRule.waitUntil(5_000) { editorText().contains("* line 0 ") }
+
+        var steps = 0
+        while (!editorText().contains("* line 7999 ") && steps++ < 120) {
+            if (!scrollByPx(20_000f)) break
+            composeRule.waitForIdle()
+        }
+
+        assertTrue("sparse projection must scroll to EOF", editorText().contains("* line 7999 "))
+        assertFlags(cleanFlags)
     }
 }

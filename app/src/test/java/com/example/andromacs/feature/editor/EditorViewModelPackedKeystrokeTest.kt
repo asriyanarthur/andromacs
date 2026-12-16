@@ -108,6 +108,11 @@ class EditorViewModelPackedKeystrokeTest {
         assertNotNull("the document is shown through a window", viewModel.windowState.value.window)
         val caret = document.lineStartOffset(5_000) + 7
         val far = listOf(9_000, 200, 5_000, 10_700).map { document.lineStartOffset(it) + 3 }
+        // The field reports the caret before it compiles the first keystroke,
+        // and the edit window follows the caret. Without this placement the
+        // session would type outside the visible window, which a real field
+        // never compiles: T-398 reveals and rejects such a first write.
+        viewModel.onSelectionChanged(caret, caret)
 
         var commands = 0
         var keys = 0

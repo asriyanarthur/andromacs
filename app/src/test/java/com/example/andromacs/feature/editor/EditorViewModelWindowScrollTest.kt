@@ -8,6 +8,7 @@ import com.example.andromacs.core.io.save.SaveSuccess
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.OutlineFocus
 import com.example.andromacs.feature.editor.NarrowingSession
+import com.example.andromacs.ui.edit.KillRing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -20,6 +21,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -71,12 +73,14 @@ class EditorViewModelWindowScrollTest {
         text: String,
         session: NarrowingSession = NarrowingSession(),
         initialStartLine: Int? = null,
+        killRing: KillRing = KillRing(),
     ) = EditorViewModel(
         relativePath = "todo.org",
         repository = FakeEditorRepository(text),
         saveRepository = FakeSaveRepository(),
         narrowingSession = session,
         initialStartLine = initialStartLine,
+        killRing = killRing,
         ioDispatcher = UnconfinedTestDispatcher(),
     )
 
@@ -84,8 +88,9 @@ class EditorViewModelWindowScrollTest {
         text: String = largeText(),
         session: NarrowingSession = NarrowingSession(),
         initialStartLine: Int? = null,
+        killRing: KillRing = KillRing(),
     ): EditorViewModel {
-        val viewModel = viewModel(text, session, initialStartLine)
+        val viewModel = viewModel(text, session, initialStartLine, killRing)
         viewModel.load()
         advanceUntilIdle()
         return viewModel
@@ -152,6 +157,49 @@ class EditorViewModelWindowScrollTest {
         assertTrue(0 in window.startLine until window.endExclusive)
         val shifts = windowRecords().size - baseline
         assertTrue("shifts=$shifts must be bounded", shifts in 1..44)
+    }
+
+    @Test
+    fun exhaustedGiantFold_movesToNextVisibleLineAndBackWithoutSourceEdit() = runTest {
+        val text = buildString {
+            append("* Top\n")
+            repeat(1_000) { append("body $it ${"x".repeat(24)}\n") }
+            append("* Next\n")
+            append(largeText())
+        }
+        val viewModel = loadedWindowed(text)
+        val original = viewModel.buffer()
+        viewModel.orgCycle(0)
+        advanceUntilIdle()
+        assertEquals(EditorWindow(0, 400), viewModel.windowState.value.window)
+
+        assertTrue(viewModel.onWindowScrollExhausted(1))
+
+        val forward = viewModel.windowState.value.window!!
+        assertTrue("next visible headline is outside $forward", 1_001 in forward.startLine until forward.endExclusive)
+        val nextOffset = viewModel.buffer().lineStartOffset(1_001)
+        assertTrue(viewModel.projectionVisibleRanges().any { nextOffset in it.start until it.endExclusive })
+        assertEquals(original.editableText(), viewModel.buffer().editableText())
+        assertFalse(viewModel.buffer().isDirty)
+        assertFalse(viewModel.historyState.value.canUndo)
+
+        assertTrue(viewModel.onWindowScrollExhausted(-1))
+
+        val backward = viewModel.windowState.value.window!!
+        assertTrue(0 in backward.startLine until backward.endExclusive)
+        assertEquals(original.editableText(), viewModel.buffer().editableText())
+        assertFalse(viewModel.buffer().isDirty)
+        assertFalse(viewModel.historyState.value.canUndo)
+    }
+
+    @Test
+    fun exhaustedScrollAtEofIsANoOp() = runTest {
+        val viewModel = loadedWindowed(initialStartLine = 7_999)
+        val before = viewModel.windowState.value.window
+
+        assertFalse(viewModel.onWindowScrollExhausted(1))
+
+        assertEquals(before, viewModel.windowState.value.window)
     }
 
     @Test
@@ -386,5 +434,55 @@ class EditorViewModelWindowScrollTest {
         assertTrue(viewModel.mcState.value.active)
         assertEquals(cursors, viewModel.mcState.value.cursors)
         assertEquals(EditorWindow(500, 600), viewModel.narrowingState.value.window)
+    }
+
+    @Test
+    fun replaceAllReplacesAMatchOutsideTheCurrentWindow() = runTest {
+        val source = buildString {
+            append("needle\n")                                        // match 1 — the window opens on it
+            repeat(4_000) { append("filler $it ${"x".repeat(24)}\n") } // ~145 KiB without a match
+            append("needle\n")                                        // match 2 — far beyond the first window
+            repeat(500) { append("tail $it ${"x".repeat(24)}\n") }   // total >150 KiB → windowed
+        }
+        val viewModel = loadedWindowed(source)
+        assertEquals(
+            ReplaceStartResult.Started,
+            viewModel.startQueryReplace("needle", "Q", regexMode = false, absoluteCursorOffset = 0),
+        )
+
+        viewModel.replaceAll()
+
+        // FR-R1.3: ONE `!` replaces BOTH matches and finishes the session. The
+        // window edge is not hidden bytes: the out-of-window match is an
+        // ordinary write, not a reject (T-398 round 3, form A).
+        assertFalse(
+            "the out-of-window match must be replaced by one `!`",
+            viewModel.buffer().editableText().contains("\nneedle\n"),
+        )
+        assertNull("…and the session must be finished", viewModel.replaceState.value)
+    }
+
+    @Test
+    fun yankOverARegionCrossingTheCurrentWindowEdgeReplacesIt() = runTest {
+        val ring = KillRing().apply { push("Y") }
+        val viewModel = loadedWindowed(killRing = ring)
+        val buffer = viewModel.buffer()
+        assertTrue(viewModel.setMark(offsetOfLine(buffer, 10))) // C-SPC: the mark in the first window
+        // Pure scroll by several windows: the mark survives (publishPoint
+        // keeps it — only a user selection deactivates it, S-059 FR-2).
+        viewModel.onWindowScrolledToLine(6_000)
+        advanceUntilIdle()
+        val point = offsetOfLine(buffer, 6_000)
+        viewModel.movePointTo(point, point, "hardware", "test")
+
+        // S-059 FR-5: C-y over the active canonical region replaces it. The
+        // region is ordinary content of ONE source run even though it crosses
+        // the window edge (T-398 round 3, form B).
+        val inserted = viewModel.yank(point)
+        assertNotNull("C-y over the active region must replace it", inserted)
+        assertFalse(
+            "the replaced lines are gone from the source",
+            viewModel.buffer().editableText().contains("* line 5000"),
+        )
     }
 }

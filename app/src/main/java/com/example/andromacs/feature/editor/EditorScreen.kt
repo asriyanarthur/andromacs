@@ -92,6 +92,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.verticalScrollAxisRange
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
@@ -110,7 +111,9 @@ import com.example.andromacs.core.editor.EditorBuffer
 import com.example.andromacs.core.editor.EditorWindow
 import com.example.andromacs.core.editor.EmacsMotion
 import com.example.andromacs.core.editor.MultiCursorState
+import com.example.andromacs.core.editor.ProjectionAffinity
 import com.example.andromacs.core.editor.SourceRange
+import com.example.andromacs.core.editor.VisibleProjection
 import com.example.andromacs.core.editor.ProjectedValue
 import com.example.andromacs.core.editor.ProjectionSelection
 import com.example.andromacs.core.emacs.EmacsEngine
@@ -558,6 +561,7 @@ fun EditorRoute(
             windowState = windowState,
             selectionRequest = selectionRequest,
             onWindowScrolledToLine = viewModel::onWindowScrolledToLine,
+            onWindowScrollExhausted = viewModel::onWindowScrollExhausted,
             // S-047 FR-4 (T-268): Emacs-перемещения point — в VM.
             onEmacsMotion = viewModel::movePoint,
             // S-047 T-273: visual-line C-n/C-p — публикация point из экрана.
@@ -876,6 +880,7 @@ fun EditorScreen(
     /** Selection to adopt after load/undo/redo (windowed mode only). */
     selectionRequest: EditorSelectionRequest? = null,
     onWindowScrolledToLine: (Int) -> Unit = {},
+    onWindowScrollExhausted: (Int) -> Boolean = { false },
     /**
      * Emacs point motion (S-047 FR-4, T-268): `VM.movePoint` — команда,
      * абсолютный point, высота viewport в строках, источник
@@ -1140,6 +1145,7 @@ fun EditorScreen(
                     projection = projection,
                     initialReplaceRegex = initialReplaceRegex,
                     onWindowScrolledToLine = onWindowScrolledToLine,
+                    onWindowScrollExhausted = onWindowScrollExhausted,
                     onEmacsMotion = onEmacsMotion,
                     onEmacsPointTo = onEmacsPointTo,
                     markState = mark,
@@ -1334,6 +1340,7 @@ private fun EditorContent(
      */
     initialReplaceRegex: Boolean? = null,
     onWindowScrolledToLine: (Int) -> Unit,
+    onWindowScrollExhausted: (Int) -> Boolean,
     /** Emacs point motion (S-047 FR-4, T-268): VM.movePoint. */
     onEmacsMotion: (EmacsMotion.Command, Int, Int, String) -> Int? =
         { _, _, _, _ -> null },
@@ -2956,26 +2963,26 @@ private fun EditorContent(
         scrollShiftPending = false
         scrollAwaitingAck = false
         val oldFieldText = field.text
+        val oldProjection = field.projectionSnapshot
+        val oldSourceBuffer = buffer
+        val oldSourceEditCount = fieldHost.editCount
         if (newRequest != null) appliedSelectionToken = newRequest.token
         // The caret matters again unless the viewport itself asked for the
         // shift: then the field must not follow it (it is away from the
         // viewport by definition of a scroll).
         caretFollowSuspended = scrollDrivenShift
-        field.syncVm(newRequest?.let { ProjectionSelection(it.start, it.end) })
 
         if (previousStart != Int.MIN_VALUE && previousStart != startLine) {
             val delta = startLine - previousStart
-            // T-376: exact counter-scroll for scroll-driven shifts. The old
-            // layout still covers the OLD field text here (the rewrite above
-            // has not been laid out yet): a downshift drops a known prefix,
-            // so its REAL pixel height (wrapped lines included) is measurable.
-            // The average-lineHeight estimate of T-158 jumped on wrapped lines
-            // and fed the T-162 ratchet.
+            // Capture the anchor from the OLD projection BEFORE syncVm replaces
+            // it. Source delta is only a direction: it is not a visible-line
+            // count once folding/sparse runs intervene (T-398 C-3).
             val oldLayout = layout?.takeIf {
                 it.layoutInput.text.text == oldFieldText && it.lineCount > 0
             }
             var anchor: ScrollAnchor? = null
-            var exactTargetPx: Int? = null
+            var oldAnchorLocal: Int? = null
+            var oldStarts: IntArray? = null
             // T-376 dogfood (C-v «прыгает и обратно возвращается»): the exact
             // old-layout counter-scroll applies to CURSOR-driven shifts too —
             // the average-lineHeight estimate under-subtracts wrapped lines,
@@ -2985,14 +2992,45 @@ private fun EditorContent(
                 val visual = visualLineAt(oldLayout, yOld)
                 val anchorOffset = oldLayout.getLineStart(visual)
                 val starts = lineStartsCache.of(oldFieldText)
-                val anchorLocal = logicalLineOfOffset(starts, anchorOffset)
-                anchor = ScrollAnchor(
-                    absoluteLine = previousStart + anchorLocal,
-                    fractionPx = yOld - oldLayout.getLineTop(visual),
-                    estimatedTargetPx = 0,
+                val local = logicalLineOfOffset(starts, anchorOffset)
+                oldStarts = starts
+                oldAnchorLocal = local
+                if (oldProjection.editCount == oldSourceEditCount) {
+                    sourceLineAtVisibleLine(oldProjection, starts, local, oldSourceBuffer::lineOfOffset)
+                        ?.let { absoluteLine ->
+                            anchor = ScrollAnchor(
+                                absoluteLine = absoluteLine,
+                                sourceBuffer = oldSourceBuffer,
+                                sourceEditCount = oldSourceEditCount,
+                                fractionPx = yOld - oldLayout.getLineTop(visual),
+                                estimatedTargetPx = 0,
+                            )
+                        }
+                }
+            }
+
+            field.syncVm(newRequest?.let { ProjectionSelection(it.start, it.end) })
+
+            val newStarts = lineStartsCache.of(field.text)
+            val newProjection = field.projectionSnapshot
+            val newAnchorLocal = anchor?.takeIf { current ->
+                current.sourceBuffer === buffer &&
+                    current.sourceEditCount == fieldHost.editCount &&
+                    newProjection.editCount == current.sourceEditCount
+            }?.let { current ->
+                visibleLineAtSourceLine(
+                    newProjection,
+                    lineStartOffset(current.sourceBuffer, current.absoluteLine),
+                    newStarts,
                 )
-                if (delta > 0) {
-                    val cut = starts[minOf(delta, starts.size - 1)]
+            }
+            var exactTargetPx: Int? = null
+            if (delta > 0 && oldLayout != null && oldAnchorLocal != null &&
+                newAnchorLocal != null && oldStarts != null
+            ) {
+                val removed = oldAnchorLocal - newAnchorLocal
+                if (removed in 0 until oldStarts.size) {
+                    val cut = oldStarts[removed]
                     val dropPx = if (cut >= oldFieldText.length) {
                         oldLayout.getLineBottom(oldLayout.lineCount - 1)
                     } else {
@@ -3002,9 +3040,16 @@ private fun EditorContent(
                         .coerceIn(0, maxOf(0, scrollState.maxValue))
                 }
             }
-            val targetPx = exactTargetPx
-                ?: (scrollState.value - delta * lineHeightPx).roundToInt()
-                    .coerceIn(0, maxOf(0, scrollState.maxValue))
+            val estimatedTargetPx = when {
+                anchor != null && oldAnchorLocal != null && newAnchorLocal != null ->
+                    (scrollState.value - (newAnchorLocal - oldAnchorLocal) * lineHeightPx).roundToInt()
+                // An exhausted giant-fold field jumps to the next visible run.
+                // A cursor-driven jump is placed by bring-into-view instead.
+                scrollDrivenShift -> 0
+                else -> scrollState.value
+            }
+            val targetPx = (exactTargetPx ?: estimatedTargetPx)
+                .coerceIn(0, maxOf(0, scrollState.maxValue))
             if (targetPx != scrollState.value) {
                 // Relative delta: the single executor applies it after any
                 // earlier queued scroll, so concurrent shifts compose.
@@ -3012,7 +3057,13 @@ private fun EditorContent(
             }
             // Upshifts prepend lines whose heights the old layout cannot know:
             // the anchor refines the estimate when the NEW layout arrives.
-            pendingScrollAnchor = anchor?.copy(estimatedTargetPx = targetPx)
+            pendingScrollAnchor = if (newAnchorLocal == null) {
+                null
+            } else {
+                anchor.copy(estimatedTargetPx = targetPx)
+            }
+        } else {
+            field.syncVm(newRequest?.let { ProjectionSelection(it.start, it.end) })
         }
         lastWindowStartLine = startLine
         // T-376: the (window, text, scroll) pair is consistent again — stale
@@ -3047,15 +3098,23 @@ private fun EditorContent(
             // Frame race (T-335 pattern): wait for the layout of the NEW text.
             return@LaunchedEffect
         }
-        val window = editWindow ?: run {
-            pendingScrollAnchor = null
-            return@LaunchedEffect
-        }
         val currentText = field.text
         val starts = lineStartsCache.of(currentText)
-        val localLine = anchor.absoluteLine - window.startLine
-        if (localLine < 0 || localLine >= starts.size - 1 ||
-            starts[localLine] >= currentText.length
+        val currentProjection = field.projectionSnapshot
+        val localLine = if (anchor.sourceBuffer === buffer &&
+            anchor.sourceEditCount == fieldHost.editCount &&
+            currentProjection.editCount == anchor.sourceEditCount
+        ) {
+            visibleLineAtSourceLine(
+                currentProjection,
+                lineStartOffset(anchor.sourceBuffer, anchor.absoluteLine),
+                starts,
+            )
+        } else {
+            null
+        }
+        if (localLine == null || localLine >= starts.size - 1 ||
+            starts[localLine] > currentText.length
         ) {
             // The anchor line left the window (a cursor jump superseded the
             // scroll shift) — nothing to preserve.
@@ -3100,22 +3159,14 @@ private fun EditorContent(
         }
     }
 
-    // Публикует строку под курсором для `%p` строки статуса (T-317): считается
-    // по ВИДИМОМУ тексту поля + начало видимого диапазона (сужение/окно S-029),
-    // поэтому не сериализует весь документ. Срабатывает на ввод, тап, undo.
-    val cursorShownWindow = editWindow
-    LaunchedEffect(fieldSelection, fieldText, cursorShownWindow, narrowWindow) {
-        val offset = fieldSelection.start.coerceIn(0, fieldText.length)
-        var localLine = 0
-        for (index in 0 until offset) {
-            if (fieldText[index] == '\n') localLine++
+    // Публикует canonical source-строку под курсором для `%p` (T-317/T-398):
+    // projection gaps не искажают её, весь документ не сериализуется.
+    LaunchedEffect(fieldSelection, fieldText) {
+        // The adapter owns the canonical source point and its joint affinity;
+        // visible line arithmetic is invalid after a fold/sparse gap.
+        if (field.projectionSnapshot.editCount == fieldHost.editCount) {
+            onCursorLineChanged(buffer.lineOfOffset(field.absoluteSelection.end))
         }
-        val firstVisibleLine = when {
-            cursorShownWindow != null -> cursorShownWindow.startLine
-            narrowWindow != null -> narrowWindow.startLine
-            else -> 0
-        }
-        onCursorLineChanged(firstVisibleLine + localLine)
     }
     LaunchedEffect(selectionRequest) {
         // Внешний запрос выборки (загрузка, undo/redo, M-x) — курсор мог
@@ -3736,9 +3787,33 @@ private fun EditorContent(
     // reports the selection of the field → `onSelectionChanged` →
     // `ensureVisible`).
     val latestEditWindow by rememberUpdatedState(editWindow)
+    val latestBuffer by rememberUpdatedState(buffer)
     // T-387: the ranges the field actually shows are its adapter's; they are
     // compared with the ranges the owner published in the same composition.
     val latestVisibleRanges by rememberUpdatedState(fieldHost.visibleRanges)
+
+    /** Scroll intent at an exhausted edge, including a wrapped giant-fold headline. */
+    fun reportExhaustedScroll(direction: Int): Boolean {
+        val window = editWindow ?: return false
+        if (!windowed || direction == 0 || scrollAwaitingAck || pendingWindowSync ||
+            pendingCaretVisible || pendingScrollAnchor != null || !scrollCommands.isEmpty ||
+            field.composition != null
+        ) {
+            return false
+        }
+        scrollShiftPending = true
+        caretFollowSuspended = true
+        lastReportedWindow = window
+        scrollAwaitingAck = true
+        val moved = onWindowScrollExhausted(direction)
+        if (!moved) {
+            scrollShiftPending = false
+            scrollAwaitingAck = false
+            settleScroll()
+        }
+        return moved
+    }
+
     // scrollAwaitingAck is a KEY: the collector's own state writes are not
     // composition reads, so without a keyed read no recomposition (and thus
     // no SideEffect ack release) would ever happen (live telemetry 2026-12-11).
@@ -3748,6 +3823,9 @@ private fun EditorContent(
             ScrollReportSample(
                 scrollPx = scrollState.value,
                 visible = field.visibleRanges,
+                projection = field.projectionSnapshot,
+                sourceBuffer = latestBuffer,
+                sourceEditCount = fieldHost.editCount,
                 text = field.text,
                 composing = field.composition != null,
                 selection = field.selection,
@@ -3780,8 +3858,15 @@ private fun EditorContent(
             if (tl.lineCount == 0 || tl.layoutInput.text.text != sample.text) return@collect
             val y = sample.scrollPx.toFloat().coerceAtLeast(0f)
             val visual = visualLineAt(tl, y)
-            val local = logicalLineOfOffset(lineStartsCache.of(sample.text), tl.getLineStart(visual))
-            val topAbs = window.startLine + local
+            val starts = lineStartsCache.of(sample.text)
+            val local = logicalLineOfOffset(starts, tl.getLineStart(visual))
+            val topAbs = sourceLineForScrollSample(
+                sample,
+                starts,
+                local,
+                currentBuffer = latestBuffer,
+                currentEditCount = fieldHost.editCount,
+            ) ?: return@collect
             if (topAbs == lastScrollReportLine &&
                 window.startLine == lastScrollReportWindowStart
             ) {
@@ -4094,6 +4179,16 @@ private fun EditorContent(
                             value = { scrollState.value.toFloat() },
                             maxValue = { scrollState.maxValue.toFloat() },
                         )
+                        scrollBy { _, dy ->
+                            if (dy == 0f) return@scrollBy true
+                            val consumed = scrollState.dispatchRawDelta(dy)
+                            val shifted = if (consumed == 0f) {
+                                reportExhaustedScroll(if (dy > 0f) 1 else -1)
+                            } else {
+                                false
+                            }
+                            consumed != 0f || shifted
+                        }
                     }
                     .onFocusChanged { editorFieldFocused = it.isFocused },
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
@@ -4232,6 +4327,34 @@ private fun EditorContent(
                                     }
                                 }
                                 drawContent()
+                            }
+                            // T-398 C-3: observe every drag in Initial pass without
+                            // consuming field events. An edge with no pixels left still
+                            // has scroll intent when a giant fold hides the source gap.
+                            .pointerInput(windowed) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(
+                                        requireUnconsumed = false,
+                                        pass = PointerEventPass.Initial,
+                                    )
+                                    var reported = false
+                                    while (true) {
+                                        val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        val drag = change.position - down.position
+                                        val vertical = kotlin.math.abs(drag.y) > viewConfiguration.touchSlop &&
+                                            kotlin.math.abs(drag.y) > kotlin.math.abs(drag.x)
+                                        val atEdge = if (drag.y < 0f) {
+                                            scrollState.value >= scrollState.maxValue
+                                        } else {
+                                            scrollState.value <= 0
+                                        }
+                                        if (!reported && vertical && atEdge) {
+                                            reported = reportExhaustedScroll(if (drag.y < 0f) 1 else -1)
+                                        }
+                                        if (!change.pressed) break
+                                    }
+                                }
                             }
                             // Observe gestures in the Initial pass without consuming them:
                             // the text field still moves the cursor. A tap on a planning
@@ -4722,6 +4845,55 @@ private fun cellAdvance(layout: TextLayoutResult, text: CharSequence, offset: In
 internal fun shouldApplyWindowedSync(composing: Boolean, hasExternalWork: Boolean): Boolean =
     hasExternalWork && !composing
 
+/** Visible logical line -> source line, never mixing the two line spaces (T-398 C-3). */
+internal fun sourceLineAtVisibleLine(
+    projection: VisibleProjection,
+    visibleStarts: IntArray,
+    localLine: Int,
+    sourceLineOfOffset: (Int) -> Int,
+): Int? {
+    if (localLine !in 0 until visibleStarts.size - 1) return null
+    val visibleStart = visibleStarts[localLine]
+    if (!projection.isEmpty && visibleStart >= projection.visibleLength) return null
+    return projection.visibleToSource(visibleStart, ProjectionAffinity.START)
+        ?.let(sourceLineOfOffset)
+}
+
+/** A report may use only the immutable source buffer/version captured with its projection. */
+internal fun sourceLineForScrollSample(
+    sample: ScrollReportSample,
+    visibleStarts: IntArray,
+    localLine: Int,
+    currentBuffer: EditorBuffer,
+    currentEditCount: Long,
+): Int? {
+    if (sample.sourceBuffer !== currentBuffer ||
+        sample.sourceEditCount != currentEditCount ||
+        sample.projection.editCount != sample.sourceEditCount ||
+        sample.projection.sourceLength != sample.sourceBuffer.editableLength
+    ) {
+        return null
+    }
+    return sourceLineAtVisibleLine(
+        sample.projection,
+        visibleStarts,
+        localLine,
+        sample.sourceBuffer::lineOfOffset,
+    )
+}
+
+/** Source line -> exact visible logical line; hidden/outside lines have no anchor (T-398 C-3). */
+internal fun visibleLineAtSourceLine(
+    projection: VisibleProjection,
+    sourceLineStart: Int,
+    visibleStarts: IntArray,
+): Int? {
+    val visible = projection.sourceToVisible(sourceLineStart, ProjectionAffinity.START) ?: return null
+    var local = logicalLineOfOffset(visibleStarts, visible)
+    while (local > 0 && visibleStarts[local - 1] == visible) local--
+    return local.takeIf { it in visibleStarts.indices && visibleStarts[it] == visible }
+}
+
 /**
  * T-376: viewport-top anchor of a scroll-driven window shift, captured BEFORE
  * the field rewrite. [absoluteLine] is the document line at the viewport top,
@@ -4742,6 +4914,8 @@ private sealed interface ScrollCommand {
 
 private data class ScrollAnchor(
     val absoluteLine: Int,
+    val sourceBuffer: EditorBuffer,
+    val sourceEditCount: Long,
     val fractionPx: Float,
     val estimatedTargetPx: Int,
 )
@@ -4751,10 +4925,14 @@ private data class ScrollAnchor(
  * collector — all values read in ONE snapshot so the pair can never desync
  * (the T-162 ratchet was a new scroll paired with an old window projection).
  */
-private data class ScrollReportSample(
+internal data class ScrollReportSample(
     val scrollPx: Int,
     /** What the field shows, in source ranges: the window that owns the text. */
     val visible: List<SourceRange>,
+    /** The exact projection paired with [visible] and [text] in this snapshot. */
+    val projection: VisibleProjection,
+    val sourceBuffer: EditorBuffer,
+    val sourceEditCount: Long,
     val text: String,
     val composing: Boolean,
     val layout: TextLayoutResult?,

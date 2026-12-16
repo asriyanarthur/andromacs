@@ -1835,8 +1835,12 @@ class EditorViewModel(
     }
 
     /**
-     * ADR-0027 §5: a non-empty ordinary replace belongs to ONE visible run.
-     * Otherwise only reveal what it touches; source/history stay untouched.
+     * ADR-0027 §5: an ordinary replace belongs to ONE visible run. A collapsed
+     * point must be inside a run or on one of its boundary joints; strictly
+     * hidden points are revealed and rejected too. The runs are fold/sparse
+     * visibility of the whole narrowed document — the edit window is not a
+     * barrier (mcOrgVisibility parity): a canonical region or a replace match
+     * crossing the window edge is an ordinary write, not a hidden one.
      * Structural Org commands deliberately do not use this ordinary guard.
      */
     /** The SAME [B,E] clamp for early guards and the eventual ordinary write. */
@@ -1855,8 +1859,14 @@ class EditorViewModel(
     }
 
     private fun rejectHiddenReplace(start: Int, endExclusive: Int): Boolean {
-        if (start == endExclusive) return false
-        val visible = projectionVisibleRanges()
+        // T-398 round 3 (M-1): only fold/sparse runs are hidden; bytes outside
+        // the current edit window are ordinary visible content. Guard inputs
+        // (canonical regions, replace traversal matches) live in source
+        // coordinates and may legitimately cross the window edge, so the
+        // check runs against the UNCLIPPED runs of the whole narrowed
+        // document (mcOrgVisibility parity: the window is not a barrier).
+        val loaded = _state.value as? EditorState.Loaded ?: return false
+        val visible = projectionVisibleRanges(loaded.buffer, editWindow = null)
         if (visible.any { start >= it.start && endExclusive <= it.endExclusive }) return false
         projectionReveal(visible, ProjectionSelection(start, endExclusive))
         return true
@@ -1950,16 +1960,20 @@ class EditorViewModel(
      */
     internal fun projectionVisibleRanges(): List<SourceRange> {
         val loaded = _state.value as? EditorState.Loaded ?: return listOf(SourceRange(0, 0))
-        val buffer = loaded.buffer
+        return projectionVisibleRanges(loaded.buffer, currentEditWindow)
+    }
+
+    /** Visible runs of one source window; `null` means the whole narrowed document. */
+    private fun projectionVisibleRanges(buffer: EditorBuffer, editWindow: EditorWindow?): List<SourceRange> {
         val narrowing = _narrowing.value
         val narrowWindow = narrowing.window?.takeIf { it.endExclusive <= buffer.lineCount }
-        val editWindow = currentEditWindow?.takeIf { window ->
+        val validEditWindow = editWindow?.takeIf { window ->
             narrowWindow == null || window.startLine >= narrowWindow.startLine &&
                 window.endExclusive <= narrowWindow.endExclusive
         }
         val document = motionDocument(buffer)
-        val start = document.lineStartOffset(editWindow?.startLine ?: narrowWindow?.startLine ?: 0)
-        val end = document.lineStartOffset(editWindow?.endExclusive ?: narrowWindow?.endExclusive ?: buffer.lineCount)
+        val start = document.lineStartOffset(validEditWindow?.startLine ?: narrowWindow?.startLine ?: 0)
+        val end = document.lineStartOffset(validEditWindow?.endExclusive ?: narrowWindow?.endExclusive ?: buffer.lineCount)
         val clip = if (narrowWindow != null) narrowing.endOffset else null
         val base = SourceRange(start, (clip ?: end).coerceIn(start, end))
         // T-388 (S-066 FR-10): folding subtracts hidden subtrees from the
@@ -2358,9 +2372,12 @@ class EditorViewModel(
      * After the edit the cursor moves PAST the inserted text (Emacs point
      * behaviour): a [EditorSelectionRequest] is published with the new absolute
      * offset, which the field adopts in both the whole-file and windowed paths.
-     * Returns `false` when there is no loaded buffer or [text] is empty — the
-     * buffer stays untouched. The undo snapshot records the pre-insertion
-     * cursor (the selection is published only after [applyMxEdit]).
+     * Returns `false` when there is no loaded buffer, [text] is empty, or
+     * the target offset lies strictly inside hidden (fold/sparse) bytes —
+     * then the hidden range is revealed first and the buffer stays
+     * untouched; the retry on the revealed region applies. The undo snapshot
+     * records the pre-insertion cursor (the selection is published only
+     * after [applyMxEdit]).
      */
     fun mxInsertText(absoluteCursorOffset: Int, text: String): Boolean {
         val loaded = _state.value as? EditorState.Loaded ?: return false
@@ -2374,6 +2391,11 @@ class EditorViewModel(
             val b = motionDocument(buffer).lineStartOffset(narrowing.window.startLine)
             offset = offset.coerceIn(b, partialEnd)
         }
+        // T-398 round 3 (M-2): the palette write is an ordinary one — through
+        // strictly hidden bytes it is revealed+rejected BEFORE any
+        // source/history/dirty mutation; the retry on the revealed region
+        // is an ordinary write (ADR-0027 §5, C-1).
+        if (rejectHiddenReplace(offset, offset)) return false
         val next = replaceTextRange(buffer, offset, offset, text)
         if (next === buffer) return false
         val line = lineOfAbsoluteOffset(buffer, offset)
@@ -3922,6 +3944,37 @@ class EditorViewModel(
         }
     }
 
+    /** Every published result coordinate belongs to the SAME (NEW) visibility. */
+    private fun isVisibleMcResult(result: FanOutResult, visibility: McVisibility): Boolean =
+        isVisibleMcPoint(result.masterPoint, visibility) &&
+            (result.masterMark?.let { isVisibleMcPoint(it, visibility) } != false) &&
+            result.cursors.all { cursor ->
+                isVisibleMcPoint(cursor.point, visibility) &&
+                    (cursor.mark?.let { isVisibleMcPoint(it, visibility) } != false)
+            }
+
+    /** Do not activate/extend MC from a hidden master or master mark. */
+    private fun mcMarkingTargetIsVisible(point: Int, masterMark: Int?): Boolean {
+        if (!hasOrgVisibilityFilter()) return true
+        val visibility = mcOrgVisibility() ?: return false
+        if (isVisibleMcPoint(point, visibility) &&
+            (masterMark?.let { isVisibleMcPoint(it, visibility) } != false)
+        ) {
+            return true
+        }
+        projectionReveal(
+            visibility.ranges,
+            ProjectionSelection(point, masterMark ?: point),
+        )
+        if (mc != null) {
+            mcExit()
+            keepPointVisible()
+        } else {
+            clearMarkCycle()
+        }
+        return false
+    }
+
     /** Hidden fake targets are dropped BEFORE they can activate/extend MC. */
     private fun mcVisibleOutcome(outcome: MarkOutcome): MarkOutcome = when (outcome) {
         is MarkOutcome.Ok -> {
@@ -4013,6 +4066,7 @@ class EditorViewModel(
         point: Int,
         emptyHint: String = "no more matches found.",
     ): Boolean {
+        if (!mcMarkingTargetIsVisible(point, mark ?: mcTouchMark())) return true
         when (val visible = mcVisibleOutcome(outcome)) {
             is MarkOutcome.Ok -> mcEnterOrExtend(visible.cursors, point, emptyHint)
             is MarkOutcome.Err -> mcHint(visible.message)
@@ -4030,6 +4084,7 @@ class EditorViewModel(
         val (min, max) = mcBounds(buffer)
         // Регион — mark VM либо тач-выделение (паритет S-059, M-2 ревью M85).
         val p = point.coerceIn(min, max)
+        if (!mcMarkingTargetIsVisible(p, mark ?: mcTouchMark())) return true
         val outcome = mcVisibleOutcome(
             MultiCursorState.editLines(buffer, mark ?: mcTouchMark(), p, min, max),
         )
@@ -4166,12 +4221,7 @@ class EditorViewModel(
         val result = state.move(buffer, mcMaster(), command, min, max)
         if (hasOrgVisibilityFilter()) {
             val visibility = mcOrgVisibility()
-            val visible = visibility != null &&
-                isVisibleMcPoint(result.masterPoint, visibility) &&
-                result.cursors.all { cursor ->
-                    isVisibleMcPoint(cursor.point, visibility) &&
-                        (cursor.mark?.let { isVisibleMcPoint(it, visibility) } != false)
-                }
+            val visible = visibility != null && isVisibleMcResult(result, visibility)
             if (!visible) {
                 // Motion has no source edit to reject: leave MC instead of
                 // publishing even one frame with active hidden destinations.
@@ -4578,12 +4628,7 @@ class EditorViewModel(
             } else {
                 null
             }
-            val motionVisible = newVisibility != null &&
-                isVisibleMcPoint(result.masterPoint, newVisibility) &&
-                result.cursors.all { cursor ->
-                    isVisibleMcPoint(cursor.point, newVisibility) &&
-                        (cursor.mark?.let { isVisibleMcPoint(it, newVisibility) } != false)
-                }
+            val motionVisible = newVisibility != null && isVisibleMcResult(result, newVisibility)
             if (!editsVisible || !motionVisible) {
                 mcExit()
                 keepPointVisible()
@@ -4773,6 +4818,44 @@ class EditorViewModel(
         controller.ensureVisible(EditorWindow(top, top + controller.policy.visibleLines))
         currentEditWindow = controller.window
         publishWindow()
+    }
+
+    /**
+     * A scroll gesture arrived although the visible field has no pixels left
+     * in that direction (T-398 C-3, giant fold). Move to the next genuinely
+     * visible source line, skipping fold/sparse gaps; EOF/narrowing is a no-op.
+     */
+    fun onWindowScrollExhausted(direction: Int): Boolean {
+        if (direction == 0) return false
+        val controller = windowController ?: return false
+        val current = currentEditWindow ?: return false
+        val document = windowDocument ?: return false
+        val buffer = document.buffer
+        val ranges = projectionVisibleRanges(buffer, editWindow = null)
+        val motion = motionDocument(buffer)
+        val candidate = if (direction > 0) {
+            val line = current.endExclusive
+            ranges.firstNotNullOfOrNull { range ->
+                if (range.isEmpty) return@firstNotNullOfOrNull null
+                val first = motion.lineOfOffset(range.start)
+                val last = motion.lineOfOffset(range.endExclusive - 1)
+                if (last >= line) maxOf(line, first) else null
+            }
+        } else {
+            val line = current.startLine - 1
+            ranges.asReversed().firstNotNullOfOrNull { range ->
+                if (range.isEmpty) return@firstNotNullOfOrNull null
+                val first = motion.lineOfOffset(range.start)
+                val last = motion.lineOfOffset(range.endExclusive - 1)
+                if (first <= line) minOf(line, last) else null
+            }
+        } ?: return false
+
+        controller.ensureVisible(EditorWindow(candidate, candidate + 1))
+        if (controller.window == current) return false
+        currentEditWindow = controller.window
+        publishWindow()
+        return true
     }
 
     /**

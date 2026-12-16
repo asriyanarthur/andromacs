@@ -259,6 +259,76 @@ class EditorViewModelSparseTest {
     }
 
     @Test
+    fun collapsedYankInsideSparseGapRevealsAndRejects() = runTest {
+        val source = "* Same\nbody one\n* Same\nbody two\n"
+        val viewModel = loaded(source, KillRing().apply { push("X") })
+        viewModel.orgMatchSparseTree("Same")
+        advanceUntilIdle()
+
+        assertNull(viewModel.yank(10))
+
+        assertEquals(source, viewModel.buffer().editableText())
+        assertFalse(viewModel.isDirty)
+        assertFalse(viewModel.historyState.value.canUndo)
+        assertTrue(viewModel.projectionVisibleRanges().any { 10 >= it.start && 10 < it.endExclusive })
+    }
+
+    @Test
+    fun collapsedProjectionEditInsideSparseGapRevealsAndRejects() = runTest {
+        val source = "* Same\nbody one\n* Same\nbody two\n"
+        val viewModel = loaded(source)
+        viewModel.orgMatchSparseTree("Same")
+        advanceUntilIdle()
+
+        assertFalse(viewModel.onProjectionEdit(EditorBuffer.RangeEdit(10, 10, "Y")))
+
+        assertEquals(source, viewModel.buffer().editableText())
+        assertFalse(viewModel.isDirty)
+        assertFalse(viewModel.historyState.value.canUndo)
+        assertTrue(viewModel.projectionVisibleRanges().any { 10 >= it.start && 10 < it.endExclusive })
+    }
+
+    @Test
+    fun markingDoesNotActivateHiddenMasterAndMark() = runTest {
+        val viewModel = loaded("* Same\nbody Same\n* Same\nbody two\n")
+        viewModel.orgMatchSparseTree("Same")
+        advanceUntilIdle()
+        val source = viewModel.buffer().editableText()
+
+        viewModel.setMark(12)
+        assertTrue(viewModel.mcMarkAll(16))
+
+        assertFalse(viewModel.mcState.value.active)
+        assertNull(viewModel.markState.value.mark)
+        assertEquals(source, viewModel.buffer().editableText())
+        assertTrue(viewModel.projectionVisibleRanges().any { 16 >= it.start && 16 < it.endExclusive })
+    }
+
+    @Test
+    fun allMarkingCommandsRejectAHiddenMasterBeforePublishing() = runTest {
+        val commands = listOf<(EditorViewModel) -> Unit>(
+            { it.mcMarkNext(16) },
+            { it.mcMarkPrevious(16) },
+            { it.mcMarkNextLines(16) },
+            { it.mcMarkPreviousLines(16) },
+            { it.mcEditLines(16) },
+        )
+        for (command in commands) {
+            val viewModel = loaded("* Same\nbody Same\n* Same\nbody two\n")
+            viewModel.orgMatchSparseTree("Same")
+            advanceUntilIdle()
+            viewModel.setMark(12)
+
+            command(viewModel)
+
+            assertFalse(viewModel.mcState.value.active)
+            assertNull(viewModel.markState.value.mark)
+            assertFalse(viewModel.isDirty)
+            assertFalse(viewModel.historyState.value.canUndo)
+        }
+    }
+
+    @Test
     fun sparseMcMotionNeverPublishesHiddenActiveTargets() = runTest {
         val source = "* Same\nbody one\n* Same\nbody two\n"
         val viewModel = loaded(source)
@@ -280,6 +350,50 @@ class EditorViewModelSparseTest {
         assertTrue(state.cursors.all { cursor ->
             isVisible(cursor.point) && (cursor.mark?.let(::isVisible) != false)
         })
+    }
+
+    @Test
+    fun mcMoveRejectsHiddenMasterMark() = runTest {
+        val viewModel = mcWithHiddenMasterMark()
+        val source = viewModel.buffer().editableText()
+
+        viewModel.mcMove(EmacsMotion.Command.END_OF_LINE, 40, "test")
+
+        assertFalse(viewModel.mcState.value.active)
+        assertNull(viewModel.markState.value.mark)
+        assertEquals(source, viewModel.buffer().editableText())
+    }
+
+    @Test
+    fun fanOutRejectsNewHiddenMasterMarkBeforeSourceMutation() = runTest {
+        val viewModel = mcWithHiddenMasterMark()
+        val source = viewModel.buffer().editableText()
+
+        viewModel.mcImeEdit(McImeEdit.Fallback(6, 6, "!"))
+
+        assertFalse(viewModel.mcState.value.active)
+        assertNull(viewModel.markState.value.mark)
+        assertEquals(source, viewModel.buffer().editableText())
+        assertFalse(viewModel.isDirty)
+        assertFalse(viewModel.historyState.value.canUndo)
+    }
+
+    /** A visible MC result with a canonical master mark inside the sparse gap. */
+    private fun TestScope.mcWithHiddenMasterMark(): EditorViewModel {
+        val viewModel = loaded("* Same\nbody one\n* Same\nbody two\n")
+        viewModel.orgMatchSparseTree("Same")
+        advanceUntilIdle()
+        viewModel.setMark(2)
+        viewModel.movePointTo(2, 6, "hardware", "test-setup")
+        assertTrue(viewModel.mcMarkAll(6))
+        assertTrue(viewModel.mcState.value.active)
+        // Public set-mark path: first call deactivates the old mark, the second
+        // installs a canonical mark in the hidden body without leaving MC.
+        viewModel.setMark(7)
+        viewModel.setMark(7)
+        assertEquals(7, viewModel.markState.value.mark)
+        assertTrue(viewModel.mcState.value.active)
+        return viewModel
     }
 
     @Test
@@ -328,6 +442,27 @@ class EditorViewModelSparseTest {
         assertTrue(viewModel.mcState.value.cursors.all { cursor ->
             visible.any { cursor.point >= it.start && cursor.point < it.endExclusive }
         })
+    }
+
+    @Test
+    fun paletteInsertStrictlyInsideSparseGapIsRejectedBeforeMutation() = runTest {
+        val source = "* Same\nbody one\n* Same\nbody two\n"
+        val viewModel = loaded(source)
+        viewModel.orgMatchSparseTree("Same")
+        advanceUntilIdle()
+
+        // Offset 10 lies strictly inside the hidden "body one", not a joint.
+        assertFalse(viewModel.mxInsertText(10, "X"))
+
+        // Reveal+reject BEFORE any source/history/dirty mutation (C-1,
+        // ADR-0027 §5; T-398 round 3 M-2).
+        assertEquals(source, viewModel.buffer().editableText().toString())
+        assertFalse(viewModel.isDirty)
+        assertFalse(viewModel.historyState.value.canUndo)
+
+        // The reveal opened the hidden line: the palette retry applies.
+        assertTrue(viewModel.mxInsertText(10, "R"))
+        assertEquals("* Same\nbodRy one\n* Same\nbody two\n", viewModel.buffer().editableText().toString())
     }
 
     private fun EditorViewModel.buffer() = (state.value as EditorState.Loaded).buffer
