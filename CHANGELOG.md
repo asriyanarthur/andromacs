@@ -48,6 +48,9 @@
 
 ### Fixed
 
+- **Границы буфера доступны с любой клавиатуры:** M-x
+  `beginning-of-buffer`/`end-of-buffer` (UEWK и Gboard не могут послать
+  хорду `M-<`) — [T-399](docs/tasks/T-399-mx-buffer-boundaries-uewk.md).
 - **Fold/sparse в большом Org-файле больше не останавливают прокрутку**, включая
   giant fold; скрытые диапазоны защищены при ordinary yank и multiple-cursors
   ([T-398](docs/tasks/T-398-hidden-yank-mc-windowed-scroll.md)).

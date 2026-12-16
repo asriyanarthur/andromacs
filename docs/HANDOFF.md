@@ -29,6 +29,14 @@
   ([T-398](tasks/T-398-hidden-yank-mc-windowed-scroll.md) § Dogfood);
   подтверждение закрывает AC-5 полностью. При FAIL — заводить отдельную
   дефект-задачу (не круг ревью T-398).
+- **T-399 закрыта** (S-задача, dogfood-запрос из п.3 T-398, `b4acd0c0` в
+  `main`): M-x `beginning-of-buffer`/`end-of-buffer` — границы буфера с
+  любой софт-клавиатуры; клавишные `M-<`/`M->` не тронуты. Для литеральных
+  хорд в UEWK — рецепт кастомной раскладки (макро-клавиша
+  `M<:alt,shift,keyevent:55`) — [T-399](tasks/T-399-mx-buffer-boundaries-uewk.md)
+  § Dogfood; код приложения не меняется. Гейты: MxCommandsTest 40/40,
+  device 25/25, `check.sh` SUCCESS; **новый APK задеплоен**
+  ([реестр](history/deployments.md), верхняя строка) — dogfood идёт по нему.
 - T-396 (CI-гейт, ADR-0028) и T-397 (GPL-3.0-or-later, ADR-0029) закрыты
   ранее; release-подпись — по появлении keystore (OQ-059 «путь 3»).
 - **M87 не закрыт.** Порядок: **T-389 — полный гейт M87, старт по команде**;
@@ -43,6 +51,9 @@
 - **T-398/T-388, финальный код:** `check.sh` SUCCESS (core parser 462,
   app JVM 1597); полный connected (2 AVD) **765/765**; device
   `EditorFolding/Sparse/Windowed` **34/34**; круг 3 RED 4/4 → GREEN.
+- **T-399:** `check.sh` SUCCESS (app JVM **1598**); MxCommandsTest
+  **40/40**; device `EditorMxCommandsTest` **25/25**
+  (`build/T-399-device-mx.log`); полный connected не гонялся (S-задача).
 - Прежние базы (T-387: connected 2×700/700, Maestro 34/34; T-393/T-395
   dogfood принят) — [STATE.md](STATE.md) и task-файлы.
 
@@ -60,7 +71,9 @@
 
 ## Следующие шаги
 
-1. Dogfood владельца по финальному APK (3 пункта в task-файле T-398);
+1. Dogfood владельца по APK из [реестра](history/deployments.md) (верхняя
+   строка — T-399; пункты 1–3 в task-файле T-398 + § Dogfood T-399:
+   M-x начала/конца буфера из UEWK, литеральные хорды по рецепту);
    подтверждение → AC-5 закрыт, M87 готов к T-389 по команде.
 2. T-389 — полный milestone-гейт M87 (полный регресс + Maestro + visual +
    деплой + dogfood) — старт по команде владельца. T-394 — по команде.
