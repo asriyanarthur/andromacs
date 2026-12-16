@@ -186,6 +186,8 @@
     <string name="mx_desc_save_buffer">Сохранить файл</string>
     <string name="mx_desc_undo">Отменить правку</string>
     <string name="mx_desc_undo_redo">Повторить правку</string>
+    <string name="mx_desc_beginning_of_buffer">В начало буфера (M-&lt;)</string>
+    <string name="mx_desc_end_of_buffer">В конец буфера (M-&gt;)</string>
     <!-- S-064 FR-8 (T-363): multiple-cursors. -->
     <string name="mx_desc_mc_edit_lines">Курсор на каждой строке региона</string>
     <string name="mx_desc_mc_mark_next">Курсор на следующем вхождении региона</string>

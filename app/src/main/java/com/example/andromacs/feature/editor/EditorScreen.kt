@@ -2607,6 +2607,15 @@ private fun EditorContent(
         }
     }
 
+    /** Высота viewport в строках для страничных команд (C-v/M-v) и M-x
+     *  движений буфера (T-399): объявлена до диспетчера палитры. */
+    fun viewportLines(): Int =
+        if (lineHeightPx > 0f && scrollState.viewportSize > 0) {
+            maxOf(1, (scrollState.viewportSize / lineHeightPx).toInt())
+        } else {
+            40
+        }
+
     /**
      * Диспетчер M-x редактора (S-038 FR-E3/E4, T-235): FILE-команды буфера
      * выполняются сразу, строчные применяются к заголовку под курсором
@@ -2640,6 +2649,27 @@ private fun EditorContent(
             MxCommands.SAVE_BUFFER -> onSave()
             MxCommands.UNDO -> onUndo()
             MxCommands.UNDO_REDO -> onRedo()
+            // T-399: границы буфера через палитру — тот же путь, что клавишные
+            // `M-<`/`M->` (run-once и в mc-режиме: whitelist fan-out их не
+            // включает). Viewport для границ не участвует (point-min/max).
+            MxCommands.BEGINNING_OF_BUFFER -> {
+                val target = onEmacsMotion(
+                    EmacsMotion.Command.BEGINNING_OF_BUFFER,
+                    absoluteCursorOffset(),
+                    viewportLines(),
+                    "mx",
+                )
+                if (target != null) showSelection(ProjectionSelection.point(target))
+            }
+            MxCommands.END_OF_BUFFER -> {
+                val target = onEmacsMotion(
+                    EmacsMotion.Command.END_OF_BUFFER,
+                    absoluteCursorOffset(),
+                    viewportLines(),
+                    "mx",
+                )
+                if (target != null) showSelection(ProjectionSelection.point(target))
+            }
             // S-043 FR-5 (T-254): inplace-поиск буфера (панель editor-find).
             // T-256: панели взаимоисключающие — isearch останавливает replace.
             MxCommands.ISEARCH_FORWARD -> {
@@ -3241,14 +3271,6 @@ private fun EditorContent(
         }
         field.noteHardwareKey()
     }
-
-    /** Высота viewport в строках для страничных команд (C-v/M-v). */
-    fun viewportLines(): Int =
-        if (lineHeightPx > 0f && scrollState.viewportSize > 0) {
-            maxOf(1, (scrollState.viewportSize / lineHeightPx).toInt())
-        } else {
-            40
-        }
 
     /** › панели поиска / C-s (S-047 FR-1): следующий матч, циклически. */
     fun findNext() {

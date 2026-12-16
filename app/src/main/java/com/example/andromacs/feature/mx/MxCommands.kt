@@ -78,6 +78,13 @@ object MxCommands {
     const val UNDO = "undo"
     const val UNDO_REDO = "undo-redo"
 
+    // T-399 (dogfood T-398 п.3): buffer-boundary motions через M-x — тот же
+    // путь, что клавишные `M-<`/`M->` (S-047 FR-4). Софт-клавиатуры не могут
+    // послать `Alt+Shift+,` (UEWK отправляет `<` текстом без keycode), а
+    // M-x работает с любой клавиатуры.
+    const val BEGINNING_OF_BUFFER = "beginning-of-buffer"
+    const val END_OF_BUFFER = "end-of-buffer"
+
     // S-048 FR-1 (T-279; ред. T-281): `toggle-truncate-lines` toggles the
     // long-line mode (wrap ↔ no wrap + horizontal scroll) of the editor AND
     // the outline rows. A shared FILE command of the outline/editor palettes.
@@ -631,6 +638,22 @@ object MxCommands {
             kind = MxCommand.Kind.FILE,
             descriptionRes = R.string.mx_desc_undo_redo,
             aliases = listOf("повторить", "вернуть"),
+            modes = setOf(MxMode.EDITOR),
+        ),
+        // T-399: границы буфера через палитру — биндинги клавиш (`M-<`/`M->`)
+        // остаются каноничными; движение run-once и в mc-режиме.
+        MxCommand(
+            id = BEGINNING_OF_BUFFER,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_beginning_of_buffer,
+            aliases = listOf("начало буфера", "начало файла"),
+            modes = setOf(MxMode.EDITOR),
+        ),
+        MxCommand(
+            id = END_OF_BUFFER,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_end_of_buffer,
+            aliases = listOf("конец буфера", "конец файла"),
             modes = setOf(MxMode.EDITOR),
         ),
 

@@ -16,6 +16,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.andromacs.R
 import com.example.andromacs.core.editor.EditorWindow
+import com.example.andromacs.core.editor.EmacsMotion
 import com.example.andromacs.ui.theme.AndromacsTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -98,11 +99,13 @@ class EditorMxCommandsTest : EditorScreenTestBase() {
         // +org-time-stamp). Список полный, но 14 строк могут не влезть над IME —
         // каждый пункт проверяется fuzzy-фильтром по id (паттерн реального
         // использования, testing-flaky.md п.2); outline/agenda-команд нет вовсе.
+        // T-399: +beginning-of-buffer/end-of-buffer (границы буфера через M-x).
         val editorIds = listOf(
             "org-todo", "org-schedule", "org-deadline", "org-id-get-create", "org-cycle",
             "isearch-forward", "kill-buffer", "list-buffers", "occur", "org-query",
             "org-match-sparse-tree", "org-show-suball", "outline-hide-suball",
             "org-time-stamp", "save-buffer", "switch-to-buffer", "undo", "undo-redo", "widen",
+            "beginning-of-buffer", "end-of-buffer",
         )
         editorIds.forEach { id ->
             composeRule.onNodeWithTag("mx-input").performTextClearance()
@@ -163,6 +166,76 @@ class EditorMxCommandsTest : EditorScreenTestBase() {
         openPalette()
         composeRule.onNodeWithTag("mx-input").performTextInput(id)
         composeRule.waitForIdle()
+    }
+
+    @Test
+    fun mxBeginningOfBuffer_dispatchesTheSameMotionPathAsTheKey() {
+        // T-399: M-x beginning-of-buffer идёт через onEmacsMotion с текущим
+        // абсолютным курсором (тот же путь, что клавишный M-<), source=mx;
+        // буфер и undo не меняются — движение уже покрыто тестами S-047/T-376.
+        var motion: EmacsMotion.Command? = null
+        var fromOffset: Int? = null
+        var journalSource: String? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(buffer),
+                    onEmacsMotion = { command, current, _, source ->
+                        motion = command
+                        fromOffset = current
+                        journalSource = source
+                        0
+                    },
+                )
+            }
+        }
+
+        openMxCommand("beginning-of-buffer")
+        composeRule.onNodeWithTag("mx-item-beginning-of-buffer", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitForIdle()
+
+        composeRule.runOnIdle {
+            assertEquals(EmacsMotion.Command.BEGINNING_OF_BUFFER, motion)
+            // Whole-file: начальный курсор — конец текста (как org-time-stamp).
+            assertEquals(buffer.editableText().length, fromOffset)
+            assertEquals("mx", journalSource)
+        }
+    }
+
+    @Test
+    fun mxEndOfBuffer_dispatchesTheSameMotionPathAsTheKey() {
+        // T-399: симметричная команда конца буфера — END_OF_BUFFER с текущим
+        // абсолютным курсором; возвращённая цель публикуется выборкой поля.
+        var motion: EmacsMotion.Command? = null
+        var fromOffset: Int? = null
+        var journalSource: String? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(buffer),
+                    onEmacsMotion = { command, current, _, source ->
+                        motion = command
+                        fromOffset = current
+                        journalSource = source
+                        current
+                    },
+                )
+            }
+        }
+
+        openMxCommand("end-of-buffer")
+        composeRule.onNodeWithTag("mx-item-end-of-buffer", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitForIdle()
+
+        composeRule.runOnIdle {
+            assertEquals(EmacsMotion.Command.END_OF_BUFFER, motion)
+            assertEquals(buffer.editableText().length, fromOffset)
+            assertEquals("mx", journalSource)
+        }
     }
 
     @Test

@@ -26,15 +26,17 @@ class MxCommandsTest {
         // S-065 (T-368): +4 occur-edit (50 → 54).
         // T-388 (S-066 FR-3): +org-global-cycle (54 → 55);
         // T-388 (S-066 FR-6): +org-open-at-point (55 → 56);
-        // T-388 (S-066 FR-13): +4 subtree commands (56 → 60).
-        assertEquals(60, MxCommands.REGISTRY.size)
+        // T-388 (S-066 FR-13): +4 subtree commands (56 → 60);
+        // T-399: +beginning-of-buffer/end-of-buffer (60 → 62).
+        assertEquals(62, MxCommands.REGISTRY.size)
         assertEquals(
             MxCommands.REGISTRY.size,
             MxCommands.REGISTRY.map { command -> command.id }.distinct().size,
         )
         assertTrue(MxCommands.REGISTRY.all { command -> command.modes.isNotEmpty() })
         // S-066: Outline mode removed; its five visibility/query commands join Editor.
-        assertEquals(52, MxCommands.forMode(MxMode.EDITOR).size)
+        // T-399: +2 границы буфера (52 → 54).
+        assertEquals(54, MxCommands.forMode(MxMode.EDITOR).size)
         // S-058 FR-5 (T-312): +isearch-forward в палитре повестки (7 → 8).
         // S-062 (T-356): +org-agenda-open (RET, всегда) (8 → 9).
         assertEquals(9, MxCommands.forAgenda(true, true, true, true, true, true).size)
@@ -73,9 +75,11 @@ class MxCommandsTest {
         // EDITOR_FILE to the FILE group (27 → 29) — вход из outline.
         // T-281 (S-048 ред.): toggle-truncate-lines moved from EDITOR_FILE to
         // the FILE group (29 → 30) — режим нужен и в outline.
-        assertEquals(52, MxCommands.forEditor().size)
+        // T-399: beginning-of-buffer/end-of-buffer joined the FILE group
+        // (52 → 54) — границы буфера через M-x (софт-клавиатуры не шлют M-<).
+        assertEquals(54, MxCommands.forEditor().size)
         assertEquals(14, MxCommands.forEditor().filter { it.kind == MxCommand.Kind.HEADING }.size)
-        assertEquals(38, MxCommands.forEditor().filter { it.kind == MxCommand.Kind.FILE }.size)
+        assertEquals(40, MxCommands.forEditor().filter { it.kind == MxCommand.Kind.FILE }.size)
         assertEquals(
             MxCommands.forEditor().size,
             MxCommands.forEditor().map { command -> command.id }.distinct().size,
@@ -155,7 +159,7 @@ class MxCommandsTest {
             command.id != MxCommands.ORG_AGENDA_LIST && command.id != MxCommands.ORG_CAPTURE
         }
 
-        assertEquals(50, withoutNavigation.size)
+        assertEquals(52, withoutNavigation.size)
         assertTrue(MxCommands.filter(withoutNavigation, "повестка").isEmpty())
         assertEquals(
             listOf(MxCommands.ORG_CAPTURE),
@@ -169,6 +173,19 @@ class MxCommandsTest {
         assertTrue(MxCommands.forEditor().all { command -> command.descriptionRes != 0 })
         val aliased = MxCommands.forEditor().filter { command -> command.aliases.isNotEmpty() }
         assertEquals(MxCommands.forEditor().size, aliased.size)
+    }
+
+    @Test
+    fun `the buffer boundary motions are editor FILE commands with russian aliases`() {
+        // T-399: границы буфера через M-x — immediate FILE-команды (не
+        // heading); движение run-once, работает с любой софт-клавиатуры.
+        val commands = MxCommands.forEditor()
+        val beginning = commands.first { it.id == MxCommands.BEGINNING_OF_BUFFER }
+        val end = commands.first { it.id == MxCommands.END_OF_BUFFER }
+        assertEquals(MxCommand.Kind.FILE, beginning.kind)
+        assertEquals(MxCommand.Kind.FILE, end.kind)
+        assertTrue("начало буфера" in beginning.aliases)
+        assertTrue("конец буфера" in end.aliases)
     }
 
     // ------------------------------------------------------------------
@@ -504,7 +521,8 @@ class MxCommandsTest {
         // S-059 (T-314): forEditor=33 (+mark/kill-ring, только EDITOR).
         // S-064 (T-363/T-364): forEditor=41 (+multiple-cursors, только EDITOR).
         // T-388 (S-066 FR-3): +org-global-cycle (46 → 47).
-        assertEquals(52, MxCommands.forEditor().size)
+        // T-399: +2 границы буфера (52 → 54).
+        assertEquals(54, MxCommands.forEditor().size)
         assertEquals(6, MxCommands.forAgenda(true, true, true).size)
         assertEquals(4, MxCommands.QUICK_OCCUR.size)
         // Буферное ядро + глобальные команды forOccur — подмножество ALL;
@@ -592,6 +610,9 @@ class MxCommandsTest {
                 MxCommands.ORG_SCHEDULE,
                 MxCommands.ORG_SET_PROPERTY,
                 MxCommands.ORG_TODO,
+                // T-399: границы буфера — файловая группа по id, перед isearch.
+                MxCommands.BEGINNING_OF_BUFFER,
+                MxCommands.END_OF_BUFFER,
                 MxCommands.ISEARCH_FORWARD,
                 MxCommands.KILL_BUFFER,
                 MxCommands.KILL_RING_SAVE,
@@ -636,8 +657,9 @@ class MxCommandsTest {
         // S-059 (T-314): +4 mark/kill-ring (29 → 33); S-064: +8 mc (33 → 41);
         // T-388 (S-066 FR-3): +org-global-cycle (46 → 47);
         // T-388 (S-066 FR-6): +org-open-at-point (47 → 48);
-        // T-388 (S-066 FR-13): +4 subtree commands (48 → 52).
-        assertEquals(52, commands.size)
+        // T-388 (S-066 FR-13): +4 subtree commands (48 → 52);
+        // T-399: +beginning/end-of-buffer (52 → 54).
+        assertEquals(54, commands.size)
         // Строчные — из реестра outline (те же объекты), файловые editor-only
         // и widen — kind FILE. T-388: +org-open-at-point и +4 команды
         // поддерева в строчной группе — индексы файловой группы сдвинулись на 5.
@@ -651,17 +673,19 @@ class MxCommandsTest {
         assertEquals(MxCommands.byId(MxCommands.ORG_TODO), commands[13])
         assertEquals(MxCommands.byId(MxCommands.YANK_POP), commands.last())
         // Буферные команды — те же объекты реестра (byId ищет ALL).
-        assertEquals(MxCommands.byId(MxCommands.OCCUR), commands[26])
-        assertEquals(MxCommands.byId(MxCommands.KILL_BUFFER), commands[15])
+        // T-399: +beginning/end-of-buffer в начале FILE-группы — индексы
+        // сдвинулись на 2.
+        assertEquals(MxCommands.byId(MxCommands.OCCUR), commands[28])
+        assertEquals(MxCommands.byId(MxCommands.KILL_BUFFER), commands[17])
         // isearch-forward — общий объект реестра (S-043 FR-5).
-        assertEquals(MxCommands.byId(MxCommands.ISEARCH_FORWARD), commands[14])
+        assertEquals(MxCommands.byId(MxCommands.ISEARCH_FORWARD), commands[16])
         // org-time-stamp — editor-only запись EDITOR_FILE (S-043 FR-12).
         // S-059: kill-ring-save вставился в FILE-группу (сдвиг индексов на 1);
         // S-064: +8 mc-записей перед occur (сдвиг ещё на 8).
-        assertEquals(MxCommands.ORG_TIME_STAMP, commands[36].id)
-        assertTrue(commands[36] in editorOnlyCommands())
+        assertEquals(MxCommands.ORG_TIME_STAMP, commands[38].id)
+        assertTrue(commands[38] in editorOnlyCommands())
         // org-clocktable — общая запись реестра (S-045 FR-C2.1).
-        assertEquals(MxCommands.byId(MxCommands.ORG_CLOCKTABLE), commands[30])
+        assertEquals(MxCommands.byId(MxCommands.ORG_CLOCKTABLE), commands[32])
     }
 
 
@@ -724,8 +748,8 @@ class MxCommandsTest {
         assertTrue(MxCommands.forSearch().none { it.id in forbidden })
         assertTrue(MxCommands.forVersion().none { it.id in forbidden })
         // S-066: единая файловая палитра включает structural/query команды
-        // (T-388: +org-global-cycle — шесть).
-        assertEquals(52, MxCommands.forEditor().size)
+        // (T-388: +org-global-cycle — шесть; T-399: +2 границы буфера).
+        assertEquals(54, MxCommands.forEditor().size)
         // S-065 (T-368): *Occur* + квартет occur-edit (10 → 14).
         assertEquals(14, MxCommands.forOccur().size)
         assertEquals(10, MxCommands.forClocktable().size)
@@ -985,6 +1009,9 @@ class MxCommandsTest {
         MxCommands.SAVE_BUFFER,
         MxCommands.UNDO,
         MxCommands.UNDO_REDO,
+        // T-399: границы буфера через M-x — тот же путь, что M-< / M->.
+        MxCommands.BEGINNING_OF_BUFFER,
+        MxCommands.END_OF_BUFFER,
         MxCommands.ISEARCH_FORWARD,
         MxCommands.WIDEN,
         MxCommands.OCCUR,
