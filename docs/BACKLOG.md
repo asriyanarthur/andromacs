@@ -22,8 +22,15 @@
 | [T-400](tasks/T-400-agenda-picker-ime-restore.md) | **Harness/продукт:** Agenda picker/IME restore — причина флака п.54 (третье событие, R-E2E); старт по команде | S-053/S-062 | todo |
 | [T-390](tasks/T-390-clamped-caret-input-dropped.md) | **Баг:** ввод на клампнутый caret в окне отбрасывается (решение владельца 2026-12-13 — пока как есть) | S-029/S-066/ADR-0027 | todo |
 | [T-391](tasks/T-391-find-last-match-clamped-at-end.md) | **Баг:** последний матч поиска не поднимается на 10% от верха (S-043 FR-5, OQ-S066-3) | S-043/S-066 | todo |
-| [T-392](tasks/T-392-maestro-drawer-file-lookup.md) | **Harness:** детерминированный выбор файла drawer без сохранённого scroll/overscroll | S-020/S-022 | in-progress |
 | [T-394](tasks/T-394-memory-guard-400k-pss-noise.md) | **Harness:** memory-guard 400k красный по paired median PSS на базовой сборке (testing-flaky п.50) — воспроизводимый вердикт; метод согласован с владельцем 2026-12-14 (пробы PSS на стадию + 9 циклов), старт — по команде; блокирует AC-11 T-393 и гейт T-389 | ADR-0027 | todo |
+
+> **T-392 закрыта 2026-12-16** (команда владельца «приступай к разработке
+> т-392»): все 27 drawer-выборов Maestro переведены на канонический
+> фильтр-блок с hideKeyboard; точечный батч 24/24, полный Maestro на двух
+> AVD ×2 раунда 37/37 + 37/37, `check.sh` SUCCESS, R-REVIEW-IND PASS
+> 0/0/4 ([отчёт](reviews/T-392-maestro-drawer-review.md)); п.37/43 реестра —
+> устранены, обходы сняты; residual 104 → [п.55](testing-flaky.md) —
+> [task](tasks/T-392-maestro-drawer-file-lookup.md).
 
 ### Сопровождение процесса
 
