@@ -2955,7 +2955,12 @@ private fun EditorContent(
             scrollShiftPending = false
             scrollAwaitingAck = false
             pendingScrollAnchor = null
-            pendingCaretVisible = false
+            // T-389 (Maestro flow 104): a NEW whole-file request must arm the
+            // caret net — the focused field's own bring-into-view is not
+            // guaranteed (a traversal bar tap owns the focus, a busy frame
+            // loses the race), and the viewport then rests at the top far
+            // from the caret. The net is a no-op when the caret is visible.
+            pendingCaretVisible = newRequest != null
             settleScroll()
             return@LaunchedEffect
         }
@@ -3172,8 +3177,10 @@ private fun EditorContent(
     // the field itself follows the caret in the same layout; this stays as the
     // net for the cases it does not cover — an unfocused field, a caret the
     // field was told not to follow — and is a no-op when the caret is visible.
+    // T-389 (flow 104): whole-file selection requests need the net exactly as
+    // windowed ones — the focused field's own follow is not guaranteed either.
     LaunchedEffect(pendingCaretVisible, layout, fieldText, fieldSelection, windowed) {
-        if (!pendingCaretVisible || !windowed) return@LaunchedEffect
+        if (!pendingCaretVisible) return@LaunchedEffect
         val tl = layout ?: return@LaunchedEffect
         if (tl.lineCount == 0 || tl.layoutInput.text.text != field.text) {
             // The layout of the NEW text is not published yet: wait for it.

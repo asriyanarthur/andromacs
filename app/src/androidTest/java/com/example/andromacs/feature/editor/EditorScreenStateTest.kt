@@ -576,4 +576,75 @@ class EditorScreenStateTest : EditorScreenTestBase() {
         composeRule.onNodeWithTag("mx-sheet").assertDoesNotExist()
         composeRule.runOnIdle { assertEquals(1, toggles) }
     }
+
+    /** Semantics-ось verticalScroll узла поля; `null` — скролла нет. */
+    private fun verticalScrollAxis(): ScrollAxisRange? {
+        val config = composeRule.onNodeWithTag("editor-text").fetchSemanticsNode().config
+        return if (config.contains(SemanticsProperties.VerticalScrollAxisRange)) {
+            config[SemanticsProperties.VerticalScrollAxisRange]
+        } else {
+            null
+        }
+    }
+
+    @Test
+    fun wholeFileSelectionRequest_scrollsTheViewportToTheTargetLine() {
+        // T-389 (Maestro flow 104, parallel gate): the whole-file branch of the
+        // selection sync disarmed the app's caret net (T-376) and relied on the
+        // FOCUSED field's own bring-into-view — nondeterministic even in this
+        // harness (two runs: the follow fired once, not once). After a
+        // traversal bar tap owns the focus, the third file opened with the
+        // caret at the match while the viewport rested elsewhere — the target
+        // line was off-screen for the whole assert budget. The net must cover
+        // whole-file requests as it covers windowed ones.
+        //
+        // The initial request (token 1) parks the viewport at the top through
+        // the net itself — on the fixed code the rest is deterministic, and a
+        // focused follow agrees with it. The second request (token 2) then
+        // must scroll DOWN to the caret: only the net guarantees it.
+        val tall = buildString {
+            repeat(60) { append("filler line $it above the target\n") }
+            append("FAR TARGET LINE X7\n")
+            repeat(60) { append("filler line $it below the target\n") }
+        }
+        val farOffset = tall.indexOf("FAR TARGET LINE X7")
+        var request by mutableStateOf<EditorSelectionRequest?>(null)
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "tall.org",
+                    state = EditorState.Loaded(EditorBuffer.fromText(tall)),
+                    selectionRequest = request,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Park the viewport at the top THROUGH the net: a post-settle request
+        // (the open-time adapter is ready now, unlike a request baked into the
+        // first composition). On the fixed code this is deterministic from
+        // either initial rest (the focused follow agrees with the net here).
+        composeRule.runOnIdle { request = EditorSelectionRequest(0, 0, 1) }
+        composeRule.waitForIdle()
+        val before = verticalScrollAxis()
+        assertNotNull("the whole-file field must expose vertical scroll", before)
+        val beforeAxis = before!!
+        assertTrue(
+            "the target line must start below the fold (max=${beforeAxis.maxValue()})",
+            beforeAxis.maxValue() > 0f,
+        )
+        // ScrollAxisRange.value is a LIVE getter — snapshot it for comparisons.
+        val parkedPx = beforeAxis.value()
+        assertEquals("the top request must park the viewport at the top", 0f, parkedPx)
+
+        composeRule.runOnIdle { request = EditorSelectionRequest(farOffset, farOffset, 2) }
+        composeRule.waitForIdle()
+
+        val after = verticalScrollAxis()!!
+        assertTrue(
+            "the selection request must scroll the caret line into view " +
+                "(parked $parkedPx, now ${after.value()})",
+            after.value() > parkedPx,
+        )
+    }
 }
