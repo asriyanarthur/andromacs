@@ -1,7 +1,8 @@
 # T-389: Полный гейт и Dogfood M87
 
 - **ID:** T-389
-- **Статус:** `todo`
+- **Статус:** `in-progress` (старт 2026-12-16 по команде владельца «продолжи
+  разработки», после push `main` и подтверждённого dogfood T-398)
 - **Milestone:** M87 (S-066, этап 5)
 - **Спека/ADR:** [S-066](../specs/S-066-editor-only-org-buffer.md) §9/§10,
   [ADR-0027](../adr/0027-editor-only-visible-projection.md)
