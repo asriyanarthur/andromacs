@@ -627,8 +627,14 @@
     `deadline_keyD_keyboardReturnsAfterPickerConfirm` на 760-тестовом контрольном
     прогоне (`build/connected-shard/20261215-234012/shard1.log`), остальные фазы
     зелёные; тот же сценарий на том же AVD — PASS
-    (`build/T-388-agenda-deadline-rerun.log`). **Правило:** сначала точечный
+    (`build/T-388-agenda-deadline-rerun.log`). **Третий повтор — 2026-12-16,
+    T-389 final connected** (`build/connected-shard/20261216-120806/shard1.log`):
+    `deadline_keyD_keyboardReturnsAfterPickerConfirm`, остальные фазы зелёные,
+    точечный рерун того же класса — 108/108 PASS
+    (`build/T-389-agenda-rerun.log`). **Правило:** сначала точечный
     R-RERUN на том же AVD (если скрипт его остановил — `AVD=andromacs_test2
     scripts/avd.sh start`); повторы заносить сюда, следующее/третье событие —
     задача на picker/IME restore. Полный FAIL не выдаётся за PASS.
+    Третье событие наступило → заведена
+    [T-400](tasks/T-400-agenda-picker-ime-restore.md) (R-E2E, старт по команде).
 
