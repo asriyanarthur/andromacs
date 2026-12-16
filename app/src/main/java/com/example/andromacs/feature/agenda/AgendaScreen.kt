@@ -44,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -1084,7 +1085,13 @@ fun AgendaScreen(
     // одного запроса (без цикла: повторный show() после закрытия клавиатуры
     // пользователем снова её поднимал).
     val dialogOpen = mxSheetOpen || filterPanelOpen || planningTarget != null || fileDrawerOpen
-    LaunchedEffect(dialogOpen) {
+    DisposableEffect(dialogOpen) {
+        // T-400 (ревью M-1): ретраи IME-restore живут в DisposableEffect,
+        // а не LaunchedEffect — onDispose (смена dialogOpen/выход из
+        // композиции) снимает postDelayed-колбэки из Handler: старый цикл
+        // не конкурирует с новым и не поднимает клавиатуру после ручного
+        // скрытия пользователем (T-292).
+        val retryRunnables = mutableListOf<Runnable>()
         when {
             dialogOpen -> {
                 // Фокус уходит с хоста: активная InputConnection держит
@@ -1107,7 +1114,7 @@ fun AgendaScreen(
                 // фокуса окна (picker — отдельное окно) и перепривязкой IME —
                 // отклонялся, клавиатура оставалась скрытой навсегда (тап по
                 // строке ставит point, но IME не зовёт).
-                val view = hostController.view ?: return@LaunchedEffect
+                hostController.view?.let { view ->
                 // wantsSoftInput взводим ДО requestFocus: перепривязка IME при
                 // возврате фокуса (onCreateInputConnection) иначе постит
                 // отложенный hide (wantsSoftInput ещё false) и гасит подъём.
@@ -1123,13 +1130,16 @@ fun AgendaScreen(
                 // showSoftInput без фокуса окна система отклоняет. Стоп после
                 // принятого запроса (T-292: после ручного скрытия не поднимаем).
                 repeat(8) { i ->
-                    view.postDelayed({
-                        if (restoreDone || dialogOpenNow || findPanelNow) return@postDelayed
-                        if (!view.hasWindowFocus()) return@postDelayed
+                    val retry = Runnable {
+                        if (restoreDone || dialogOpenNow || findPanelNow) return@Runnable
+                        if (!view.hasWindowFocus()) return@Runnable
                         if (runCatching { view.showKeyboard() }.getOrDefault(false)) {
                             restoreDone = true
                         }
-                    }, 150L * (i + 1))
+                    }
+                    retryRunnables += retry
+                    view.postDelayed(retry, 150L * (i + 1))
+                }
                 }
             }
             // Панель isearch открыта: фокус остаётся у её поля (ревью D-5).
@@ -1140,6 +1150,12 @@ fun AgendaScreen(
             else -> if (imeRequested && !findPanelOpen) {
                 runCatching { hostController.view?.requestFocus() }
             }
+        }
+        onDispose {
+            // Смена цикла/выход из композиции: снять ВСЕ ещё не отработавшие
+            // ретраи этого цикла — Handler больше не тащит их в новый цикл.
+            val view = hostController.view
+            retryRunnables.forEach { view?.removeCallbacks(it) }
         }
     }
 
