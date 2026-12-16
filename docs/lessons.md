@@ -816,6 +816,11 @@
   (латентность Maestro); паттерн tap→ENTER флоу 80 эмпирически зелёный.
 - **Мутационный контроль паритет-стражей:** пересечение `names ∩ registry`
   вакуумно для новых имён — классифицируй whitelist'ом движений (M-1 ревью).
+- **Добавил instrumented-тест — подними EXPECTED_TOTAL в том же коммите**
+  (T-399 и T-389, оба пойманы стражем полноты на полном connected): строка
+  `EXPECTED_TOTAL` в `scripts/connected-shard.sh` обновляется ДО гейта, а не
+  после его красного прогона; чек перед коммитом: `grep -c '@Test'
+  app/src/androidTest/...` vs «итог» последнего шарда.
 - Прежние уроки (Maestro-шарды параллельно, --only включает 00, uimode-тоггл
   ломает adb-навигацию → scratch zz-флоу, waitUntil(Selected) не waitForIdle,
   мутационный контроль репродьюсеров) — в [testing-flaky.md](testing-flaky.md)
