@@ -19,10 +19,23 @@
 
 | Задача | Суть | Спека | Статус |
 |---|---|---|---|
-| [T-400](tasks/T-400-agenda-picker-ime-restore.md) | **Harness/продукт:** Agenda picker/IME restore — причина флака п.54 (третье событие, R-E2E); старт по команде | S-053/S-062 | todo |
 | [T-390](tasks/T-390-clamped-caret-input-dropped.md) | **Баг:** ввод на клампнутый caret в окне отбрасывается (решение владельца 2026-12-13 — пока как есть) | S-029/S-066/ADR-0027 | todo |
 | [T-391](tasks/T-391-find-last-match-clamped-at-end.md) | **Баг:** последний матч поиска не поднимается на 10% от верха (S-043 FR-5, OQ-S066-3) | S-043/S-066 | todo |
-| [T-394](tasks/T-394-memory-guard-400k-pss-noise.md) | **Harness:** memory-guard 400k красный по paired median PSS на базовой сборке (testing-flaky п.50) — воспроизводимый вердикт; метод согласован с владельцем 2026-12-14 (пробы PSS на стадию + 9 циклов), старт — по команде; блокирует AC-11 T-393 и гейт T-389 | ADR-0027 | todo |
+| [T-394](tasks/T-394-memory-guard-400k-pss-noise.md) | **Harness:** memory-guard 400k красный по paired median PSS на базовой сборке (testing-flaky п.50) — воспроизводимый вердикт; метод согласован с владельцем 2026-12-14 (пробы PSS на стадию + 9 циклов), старт — по команде; область включает и 1MiB+ (событие T-400) | ADR-0027 | todo |
+
+> **T-400 закрыта 2026-12-16** (команда владельца «продолжай разработку»):
+> Agenda picker/IME restore (п.54, третье событие R-E2E). Root-cause
+> стрессом ×30: `delay(120)` LaunchedEffect схлопывается виртуальным
+> временем композиции — ретраи restore за ~26 мс, окно берёт фокус позже →
+> IME навсегда скрыт. Фикс: restore-ретраи по реальному `view.postDelayed`
+> с гейтом `hasWindowFocus()` + `DisposableEffect` (onDispose снимает
+> колбэки) + оракул `awaitImeShown()`; 4 полных connected без падения
+> класса (RUN1/RUN2 — 768/768 ×2; RUN3/RUN4 — только п.50 PSS-шум,
+> A/B на `main`: красный-на-базе), `check.sh` SUCCESS, R-REVIEW-IND
+> круг 2 PASS 0/0/0 ([отчёт](reviews/T-400-agenda-ime-restore-review.md)).
+> П.54 закрыт; debug-деплой — [реестр](history/deployments.md) (верхняя
+> строка); dogfood — [T-400](tasks/T-400-agenda-picker-ime-restore.md)
+> § Dogfood, ожидает владельца.
 
 > **T-392 закрыта 2026-12-16** (команда владельца «приступай к разработке
 > т-392»): все 27 drawer-выборов Maestro переведены на канонический

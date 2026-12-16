@@ -1,4 +1,4 @@
-# HANDOFF — точка возобновления (2026-12-16: T-400 — AC-2 по классу, ревью круг 2)
+# HANDOFF — точка возобновления (2026-12-16: T-400 закрыта, очередь — по команде)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md) и
 > [BACKLOG.md](BACKLOG.md). Здесь только точка возобновления (R-HANDOFF);
@@ -8,43 +8,49 @@
 
 - **M87 — закрыт 2026-12-16** ([архив](history/milestones/M87.md));
   [T-392](tasks/T-392-maestro-drawer-file-lookup.md) — закрыта и слита
-  (ревью PASS 0/0/4). Push `main` — по команде.
-- **Активная: [T-400](tasks/T-400-agenda-picker-ime-restore.md)** (Agenda
-  picker/IME restore, п.54/R-E2E). Ветка **`task/T-400`** (от `main` @
-  `fbd46179`), дерево чистое. Root-cause: `delay(120)` LaunchedEffect
-  схлопывается часами композиции — ретраи restore за ~26 мс, окно берёт
-  фокус позже → IME навсегда скрыт (стресс ×30, итерации 24/15).
-  Фикс: restore-ретраи по реальному `view.postDelayed` с гейтом
-  `hasWindowFocus()` + оракул `awaitImeShown()`. **Ревью круг 1 — FAIL
-  0/1/0** (postDelayed переживает отмену LaunchedEffect → T-292) →
-  **круг 2 `51144fe8`:** `DisposableEffect(dialogOpen)`, onDispose снимает
-  postDelayed-колбэки. Проверено: стресс 3×30 — 0 сбоев, R-INSTR 147/147;
-  стресс-метод удалён — сьют 768; `check.sh` SUCCESS.
-- **AC-2 по классу п.54:** 4 полных connected — **ни одного падения
-  picker/IME-класса**. Полностью зелёные: RUN1/RUN2 (768/768 ×2);
-  RUN3/RUN4 — красные ТОЛЬКО по п.50 paired median PSS (1MiB+ впервые,
-  затем 400k) — A/B на `main`: красный-на-базе на обоих AVD, T-400 не
-  причастен; п.50 дополнен событием 1MiB+ (область T-394).
-- **Сейчас: R-REVIEW-IND круг 2** — сессия `ses_d7ff6de53ffek8KVTfgC6dwbJN`,
-  отчёт — docs/reviews/T-400-agenda-ime-restore-review.md (раздел «Круг 2»).
-  Если ход оборвался: отчёт есть → разобрать; нет — перезапустить тем же
-  брифом. Оба AVD живы.
+  (ревью PASS 0/0/4).
+- **[T-400](tasks/T-400-agenda-picker-ime-restore.md) — ЗАКРЫТА
+  2026-12-16** (Agenda picker/IME restore, п.54/R-E2E). Root-cause
+  стрессом ×30: `delay(120)` LaunchedEffect схлопывается виртуальным
+  временем композиции — ретраи restore за ~26 мс, окно берёт фокус позже →
+  IME навсегда скрыт. Фикс: restore-ретраи по реальному
+  `view.postDelayed` с гейтом `hasWindowFocus()` + `DisposableEffect`
+  (onDispose снимает postDelayed-колбэки, T-292 сохранён) + тест-оракул
+  `awaitImeShown()` (реальный поллинг dumpsys). Гейты: стресс 3×30 — 0
+  сбоев, R-INSTR 147/147, `check.sh` SUCCESS, **4 полных connected — ни
+  одного падения picker/IME-класса** (RUN1/RUN2 — 768/768 ×2; RUN3/RUN4 —
+  красные только по п.50 PSS-шуму, A/B на `main`: красный-на-базе),
+  **R-REVIEW-IND круг 2 PASS 0/0/0**
+  ([отчёт](reviews/T-400-agenda-ime-restore-review.md)). Слито в `main`
+  fast-forward `3f83875a`, ветка удалена. П.54 закрыт; debug-деплой —
+  [реестр](history/deployments.md) (верхняя строка); **dogfood-чек-лист
+  ожидает владельца** (T-400 § Dogfood).
+- **Очередь — по команде владельца:** T-394 (memory-guard 400k, метод
+  согласован; область включает и 1MiB+ после события T-400);
+  T-390/T-391 — только по команде. Push `main` (19+ коммитов) — по команде.
+  Канал релиза — F-Droid (OQ-059 «путь 3»), release — после подписи.
 
-## Что дальше
+## Следующие шаги
 
-1. Ревью круг 2 PASS → fast-forward в `main`; FAIL → правки класса.
-2. Закрытие: task-файл (история), STATE/BACKLOG/HANDOFF; docs-коммит.
-   Продукт-фикс → **debug-деплой в `~/all/small-proj/` после коммита в
-   `main`** + реестр + dogfood-чек-лист владельцу (R-DEPLOY).
-3. Остановка контура в конце блока: оба AVD, adb, демоны; ntfy-пуш —
-   строго последний tool-call хода.
-4. Очередь после T-400 — по команде: T-394 (memory-guard 400k);
-   T-390/T-391 — только по команде.
+1. Очередь — по команде владельца: T-394 или новый milestone/спека.
+2. Push `main` — по команде.
 
 ## Машинные заметки
 
+- Дерево чистое на `main`; при расхождении сначала `git status`, ничего не
+  откатывать без разбора. Pre-push гоняет полный `check.sh` (ключ — в
+  `core.sshCommand` клона; `GIT_SSH_COMMAND` без `-i` не задавать).
+- Эмуляторы/adb/демоны — **остановлены** (конец рабочего блока): оба AVD
+  (`andromacs_test`, `andromacs_test2`), adb-сервер, Gradle/Kotlin-даемоны.
 - `. scripts/env.sh`; полный connected — `scripts/connected-shard.sh`
-  (`EXPECTED_TOTAL` = 768 — не менялся). Maestro — `.maestro/run.sh
-  --shard N/M --device <id> --no-build --keep-emulator`.
-- AVD `andromacs_test`: Gboard English (US) активна — не менять (п.51).
+  (`EXPECTED_TOTAL` = 768 — не менялся; при новых instrumented-тестах
+  обновлять в том же коммите). Maestro — `.maestro/run.sh --shard N/M
+  --device <id> --no-build --keep-emulator`.
+- Уроки итерации: restore-подъёмы IME НЕ делать через `delay()` в
+  LaunchedEffect — в instrumented-тестах виртуальное время схлопывает
+  бюджет (реальный Handler `view.postDelayed` + гейт `hasWindowFocus()`);
+  postDelayed-колбэки — через `DisposableEffect`+`onDispose`
+  (`view.removeCallbacks`), НЕ LaunchedEffect+invokeOnCompletion (тот
+  снял бы их сразу после постановки). П.50 paired median PSS — шумит на
+  обоих сценариях (400k/1MiB+), область T-394.
 - ntfy-пуш — строго последний tool-call хода (`~/.config/opencode/ntfy-attn.sh`).
