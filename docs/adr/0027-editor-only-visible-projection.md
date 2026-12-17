@@ -160,14 +160,17 @@ parser отклоняет только Org-операцию, expanded-редак
 ### 8. Performance и memory gate
 
 Действующие latency/ANR/autofill бюджеты ADR-0020/S-029 сохраняются. Memory facts
-собираются на 400 КиБ и ≥1 МиБ giant fold после cold warmup в пяти stage-paired
+собираются на 400 КиБ и ≥1 МиБ giant fold после cold warmup в девяти stage-paired
 baseline→large циклах. Baseline выполняет те же open/typing/selection/fold/scroll/save.
 
-Канонический принятый владельцем критерий — median paired retained heap/PSS delta
-≤3× размера файла на каждом stage. Raw positive/negative deltas, baseline spread и
-continuous before/peak/after/settled samples публикуются. Воспроизводимое PSS-превышение
-5/5 или 4/5 при малом baseline spread — FAIL. Transient peak не получает отдельного
-выдуманного лимита, но post-stage budget и leak assertions обязательны.
+Канонический критерий (пересмотр T-394 разрешён владельцем 2026-12-17): median
+paired retained heap delta ≤3×file, PSS budget — 4×file на каждом stage. Для PSS
+на стадии берутся несколько post-settle проб; raw positive/negative deltas,
+baseline spread и continuous before/peak/after/settled samples публикуются. PSS
+FAIL требует median>budget и превышения минимум в 8 из 9 циклов; редкие outliers
+остаются опубликованным шумом. Heap и absolute leak assertions не ослабляются.
+Transient peak не получает отдельного выдуманного лимита, но post-stage budget и
+leak assertions обязательны.
 
 ## Alternatives
 

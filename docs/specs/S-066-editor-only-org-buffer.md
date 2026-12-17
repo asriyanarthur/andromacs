@@ -191,14 +191,15 @@ Compose-key пути и отправляет `commitText`; для него об�
 Отсутствие у этого IME Android composition не объявляется SKIP и не выдаётся за
 composing session.
 
-**Memory-уточнение владельца 2026-12-12:** retained heap и PSS измеряются после
-cold warmup в пяти одинаковых stage-paired baseline→large циклах; канонический
-числовой критерий — median попарных deltas ≤3× размера файла на каждом stage.
-Для PSS сохраняются все raw positive/negative deltas; 5/5 либо воспроизводимое 4/5
-превышение при малом baseline spread — FAIL, единичные emulator outliers не
-переименовываются в отдельный per-sample бюджет. Continuous peaks обязательны как
-артефакты вместе с post-stage budget и leak assertions, но отдельного transient
-peak limit это уточнение не создаёт.
+**Memory-уточнение владельца 2026-12-12, пересмотрено T-394 2026-12-17:**
+retained heap и PSS измеряются после cold warmup в девяти одинаковых
+stage-paired baseline→large циклах. Median paired retained heap delta ≤3×file;
+для PSS на каждой стадии сохраняются несколько post-settle проб и все raw
+positive/negative deltas, а бюджет — 4×file. PSS FAIL требует одновременно
+median>budget и превышения минимум в 8 из 9 циклов; редкие emulator outliers
+остаются опубликованным шумом. Heap и absolute leak assertions не ослабляются.
+Continuous peaks обязательны как артефакты вместе с post-stage budget и leak
+assertions, но отдельного transient peak limit это уточнение не создаёт.
 
 **Go:** скрытые байты не меняются неоднозначными правками, composition/selection
 не теряются, echo/restart-циклов нет, матрица и действующие latency/ANR/
