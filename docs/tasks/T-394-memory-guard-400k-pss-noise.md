@@ -1,11 +1,11 @@
 # T-394: Memory-guard 400k — paired median PSS на грани шума (устойчивый вердикт)
 
 - **ID:** T-394
-- **Статус:** `in-progress` — владелец 2026-12-17 разрешил финальный
-  noise-aware verdict («разрешаю»): PSS **4×file**, FAIL только при
-  `median > budget` и **≥8 из 9** over-budget cycles; heap **3×file** и
-  absolute leak **0,5×file/cycle** не меняются. Raw positive/negative deltas
-  и редкие превышения публикуются, retry/skip нет.
+- **Статус:** `done` 2026-12-17 — AC-1…AC-4 выполнены; R-REVIEW-IND
+  **PASS 0/0/0** ([отчёт](../reviews/T-394-memory-guard-review.md)).
+  PSS **4×file**, FAIL только при `median > budget` и **≥8 из 9** over-budget
+  cycles; heap **3×file** и absolute leak **0,5×file/cycle** не изменены.
+  Raw positive/negative deltas публикуются, retry/skip нет.
 - **Milestone / связь:** M87 / сопровождение гейта T-387 (S-066, ADR-0027);
   блокирует AC-11 T-393 и полный гейт T-389.
 - **Движок:** `не применимо` (test-only, основной код не меняется).
@@ -80,7 +80,10 @@ scripts/avd.sh stop
   `build/T-394-connected-{1,2}.log`, артефакты
   `build/connected-shard/20261217-{223231,224746}/`.
 - `scripts/check.sh`: **SUCCESS** (docs-lint, Rust/JVM tests, lint, assembleDebug),
-  `build/T-394-check.log`. Независимое ревью — следующий шаг.
+  `build/T-394-check.log`.
+- Контрольный прогон на закоммиченном `39564c0a`: **2/2 PASS**, 0 skipped,
+  `build/T-394-postcommit*`.
+- R-REVIEW-IND: **PASS 0/0/0**, [отчёт](../reviews/T-394-memory-guard-review.md).
 
 ### AC-4: числа до/после (байты)
 
@@ -111,11 +114,10 @@ SKIP и retry отсутствуют.
 
 ## Точка возобновления
 
-2026-12-17: реализация и обязательные проверки завершены. Candidate-2 PASS;
-обе mutation controls RED и откачены; 5 isolated × 2/2 PASS, 0 skipped; два
-полных connected 768/768; `check.sh` SUCCESS. Следующий шаг — R-REVIEW-IND.
-При blocker/major — fix-forward и точечный/полный rerun по изменённой логике;
-после PASS — закрытие и fast-forward merge в `main`.
+2026-12-17: задача закрыта. AC-1…AC-4 подтверждены; независимое ревью PASS
+0/0/0. Контрольный прогон на закоммиченном коде — 2/2 PASS. Следующий шаг —
+fast-forward merge `task/T-394` в `main`; деплой и dogfood не применимы
+(test-only). Откат не требуется, mutation-код в финальном дереве отсутствует.
 
 ## Dogfood
 
@@ -136,4 +138,5 @@ SKIP и retry отсутствуют.
 | 2026-12-17 | Владелец: «делай как рекомендуешь» — вариант (c) принят: PSS 4×file для 400k и 1MiB+, heap 3×file и absolute heap leak 0,5×file/cycle сохранены. Продолжение: mutation controls, 5 isolated, 2 connected, check.sh и R-REVIEW-IND |
 | 2026-12-17 | PSS 4×file candidate-1: RED 400k/`save`, median=1 708 032 > budget=1 636 948, deltas=[1 731 584, 1 400 832, 1 997 824, 1 285 120, 1 708 032, 1 147 904, 1 851 392, 1 068 032, 2 654 208], spread=1 586 176; 1MiB+ и heap/leak-строки PASS. Дальше порог не повышался. Запрошен noise-aware verdict: FAIL при median>4×file и ≥8/9 over-budget cycles (`build/T-394-candidate-1*`) |
 | 2026-12-17 | Владелец: «разрешаю» — PSS FAIL = median>4×file и ≥8/9 over; standalone median-fail удаляется только для PSS. Heap 3×file/leak 0,5×file/cycle и raw logging неизменны; S-066 и ADR-0027 обновлены |
-| 2026-12-17 | Реализация: 9 measured cycles, 10 PSS probes/stage (min), PSS 4×file + 8/9 verdict; heap 3×file/leak guards сохранены. Candidate PASS 2/2; мутации large-editor/cycle и +1 MiB/cycle RED по absolute heap slope (929 792 и 1 066 325 > 204 618), откачены; 5 isolated ×2/2 PASS, 2 connected 768/768, `check.sh` SUCCESS. Ожидается R-REVIEW-IND |
+| 2026-12-17 | Реализация: 9 measured cycles, 10 PSS probes/stage (min), PSS 4×file + 8/9 verdict; heap 3×file/leak guards сохранены. Candidate PASS 2/2; мутации large-editor/cycle и +1 MiB/cycle RED по absolute heap slope (929 792 и 1 066 325 > 204 618), откачены; 5 isolated ×2/2 PASS, 2 connected 768/768, `check.sh` SUCCESS; post-commit 2/2 PASS |
+| 2026-12-17 | R-REVIEW-IND круг 1 (модель основной сессии): **PASS 0/0/0**, [отчёт](../reviews/T-394-memory-guard-review.md). Кругов: 1; причина дополнительных кругов — нет. Задача done |

@@ -21,7 +21,13 @@
 |---|---|---|---|
 | [T-390](tasks/T-390-clamped-caret-input-dropped.md) | **Баг:** ввод на клампнутый caret в окне отбрасывается (решение владельца 2026-12-13 — пока как есть) | S-029/S-066/ADR-0027 | todo |
 | [T-391](tasks/T-391-find-last-match-clamped-at-end.md) | **Баг:** последний матч поиска не поднимается на 10% от верха (S-043 FR-5, OQ-S066-3) | S-043/S-066 | todo |
-| [T-394](tasks/T-394-memory-guard-400k-pss-noise.md) | **Harness:** владелец разрешил PSS 4×file + FAIL при median>budget и ≥8/9 over; heap 3×/leak неизменны; mutation/5 isolated/2 connected впереди | ADR-0027 | in-progress |
+
+> **T-394 закрыта 2026-12-17:** устойчивый memory-guard 400k/1MiB+ —
+> 9 paired cycles, 10 PSS probes/stage, PSS 4×file и FAIL при median>budget
+> с ≥8/9 over; heap 3×file/leak неизменны. Мутации RED, 5 isolated ×2/2,
+> 2 connected 768/768, `check.sh` SUCCESS, R-REVIEW-IND PASS 0/0/0 —
+> [task](tasks/T-394-memory-guard-400k-pss-noise.md),
+> [ревью](reviews/T-394-memory-guard-review.md).
 
 > **T-400 закрыта 2026-12-16** (команда владельца «продолжай разработку»):
 > Agenda picker/IME restore (п.54, третье событие R-E2E). Root-cause
