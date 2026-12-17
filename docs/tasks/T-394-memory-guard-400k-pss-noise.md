@@ -1,11 +1,10 @@
 # T-394: Memory-guard 400k — paired median PSS на грани шума (устойчивый вердикт)
 
 - **ID:** T-394
-- **Статус:** `in-progress` — вариант (c) разрешён владельцем 2026-12-17
-  («делай как рекомендуешь»): PSS-бюджет **4× размера файла** для 400k и 1MiB+;
-  heap **3×** и leak guards не меняются. Заведена 2026-12-13 по R-E2E после пяти
-  повторов одного класса падения ([testing-flaky.md](../testing-flaky.md) п.50);
-  начата 2026-12-17 по команде «возьми следующую открытую задачу в работу».
+- **Статус:** `blocked` — вариант (c) с PSS **4×file** разрешён владельцем
+  2026-12-17 («делай как рекомендуешь»), но первый прогон снова RED:
+  400k/`save` median=1 708 032 при budget=1 636 948. Нужно решение о
+  noise-aware PSS verdict; heap **3×** и leak guards не меняются.
 - **Milestone / связь:** M87 / сопровождение гейта T-387 (S-066, ADR-0027);
   блокирует AC-11 T-393 и полный гейт T-389.
 - **Движок:** `не применимо` (test-only, основной код не меняется).
@@ -62,11 +61,14 @@ scripts/avd.sh stop
 
 ## Точка возобновления
 
-2026-12-17: владелец разрешил вариант (c), работа продолжена. В рабочем дереве
-намеренно оставлен только экспериментальный diff
-`EditorStateProjectionMemoryTest.kt`: 9 measured cycles, минимум десяти PSS-проб
-(три исходных + семь после settle с шагом 100 мс). Следующий шаг — отдельный
-PSS budget 4×file при неизменных heap 3×file и leak 0,5×file/cycle; затем обе
+2026-12-17: владелец разрешил PSS 4×file, но candidate-1 снова RED на
+400k/`save` (1 708 032 > 1 636 948). В рабочем дереве намеренно оставлен только
+экспериментальный diff `EditorStateProjectionMemoryTest.kt`: 9 measured cycles,
+минимум десяти PSS-проб (три исходных + семь после settle с шагом 100 мс),
+отдельные heap 3×file/PSS 4×file; он не готов к коммиту. Нужно решение:
+рекомендуемый noise-aware verdict — FAIL, когда median>4×file и превышение
+воспроизводится минимум в 8 из 9 циклов; редкие превышения остаются в raw log.
+Heap 3×file и absolute leak 0,5×file/cycle неизменны. После решения — обе
 mutation controls и все проверки AC-1.
 
 ## Dogfood
@@ -86,3 +88,4 @@ mutation controls и все проверки AC-1.
 | 2026-12-14 | Владелец согласился с рекомендацией: метод (b) + (a) сначала, (c) — только при недостижимой воспроизводимости и с отдельного решения; делать до полного гейта T-389. Старт — по команде |
 | 2026-12-17 | Исходный протокол: PASS, 400k median PSS по стадиям = [618 496, 672 768, 878 592, 868 352, 802 816, 1 170 432] (open…save), разброс save=519 168; бюджет=1 227 711. После (b)+(a), 7 дополнительных проб ×40 мс + 9 cycles: RED `scroll`, median=1 265 664, spread=1 114 112; 1MiB+ все строки PASS. После проб ×100 мс: RED `save`, median=1 257 472, spread=1 593 344. Heap median и absolute heap leak guards зелёные, retry/skip/production/threshold changes отсутствуют. AC-1 не достигнут; запрошено решение владельца по (c). Логи — `build/T-394-{baseline-1,after-1,after-2-400k}*` |
 | 2026-12-17 | Владелец: «делай как рекомендуешь» — вариант (c) принят: PSS 4×file для 400k и 1MiB+, heap 3×file и absolute heap leak 0,5×file/cycle сохранены. Продолжение: mutation controls, 5 isolated, 2 connected, check.sh и R-REVIEW-IND |
+| 2026-12-17 | PSS 4×file candidate-1: RED 400k/`save`, median=1 708 032 > budget=1 636 948, deltas=[1 731 584, 1 400 832, 1 997 824, 1 285 120, 1 708 032, 1 147 904, 1 851 392, 1 068 032, 2 654 208], spread=1 586 176; 1MiB+ и heap/leak-строки PASS. Дальше порог не повышался. Запрошен noise-aware verdict: FAIL при median>4×file и ≥8/9 over-budget cycles (`build/T-394-candidate-1*`) |

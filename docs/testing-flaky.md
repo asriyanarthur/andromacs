@@ -623,6 +623,10 @@
     AC-1 не достигнут, задача `blocked`: вариант (c) требует отдельного решения
     владельца. Логи — `build/T-394-baseline-1-logcat.txt`,
     `build/T-394-after-1-logcat.txt`, `build/T-394-after-2-400k-logcat.txt`.
+    После разрешения владельца на PSS 4×file первый candidate тоже RED:
+    400k/`save` median=1 708 032 при budget=1 636 948 (spread=1 586 176);
+    1MiB+ и heap/leak-строки PASS (`build/T-394-candidate-1*`). Числовой порог
+    дальше не повышался; требуется согласование noise-aware verdict.
 51. **IME-зависимые instrumented-тесты зависят от активной раскладки Gboard AVD**
     (2026-12-14, спайки dogfood T-393). После смены раскладки/языков Gboard на
     AVD `andromacs_test` (добавлена и удалена «Русский», активной осталась
