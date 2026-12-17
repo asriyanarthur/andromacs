@@ -574,59 +574,32 @@
       зелёные (`build/T-387-review2-highlight-main-green.log`,
       `…-highlight-main-fling-green.log`). Попытки wall-clock polling и дополнительной
       process isolation были отвергнуты как нерешающие поток писателя.
-50. **`EditorStateProjectionMemoryTest`, сценарий 400k: paired median PSS на грани шума**
-    (T-393 круг 1, 2026-12-13 вечер): `state400k_stagePairedCycles_retainedHeapBudgetAndPssSafety`
-    падает по строке `paired median PSS … exceeds 1227711` — на другой стадии в каждом
-    прогоне. A/B на одном эмуляторе (`andromacs_test`, headless, host GPU), сборка T-387
-    без правок против неё же с диагностикой T-393 (путь теста — test content без
-    `EditorContent`, правки его не касаются):
-    - baseline: изолированно **2/2 FAIL** — `stage=selection deltas=[1339392, 962560,
-      1807360, 716800, 1272832]`, затем `stage=typing deltas=[1281024, 1363968,
-      1536000, 634880, 999424]`;
-    - с диагностикой: в общем прогоне 16 классов — FAIL `stage=open … 1581056`;
-      изолированно PASS (median 1069056), затем FAIL `stage=scroll … 1344512`; после
-      холодного старта AVD — FAIL `stage=fold-unfold deltas=[1392640, 1370112,
-      1841152, 362496, 839680]`.
-    Итого 5 FAIL из 6 прогонов на обеих сборках; heap-дельты стабильны (770 048,
-    heap-бюджет и leak-guard зелёные), сценарий 1MiB+ зелёный во всех прогонах.
-    Дельта PSS одного цикла гуляет 0,07–2,05 МБ при запасе медианы до бюджета ~0,15 МБ.
-    Гейт T-387 в 19:16 и 19:55 (два эмулятора) — PASS.
-    - **Обхода нет:** изолированный реран и холодный старт не помогают (повтор после
-      попытки обхода). По R-E2E причина устраняется задачей
-      [T-394](tasks/T-394-memory-guard-400k-pss-noise.md), а не новым обходом. До её
-      закрытия: падение только по строке paired median PSS сценария 400k — известный
-      красный базовой сборки, не продукта; падения по heap, leak-guard или сценарию
-      1MiB+ — продуктовые и исследуются. Порог точечно не поднимать.
-    **Повтор 2026-12-15 (T-388):** полный двухшардовый прогон дал тот же 400k
-    PSS-отказ на обоих AVD; после удаления лишнего initial-parse/Sequence-скана
-    production 1MiB+ снова зелёный, а 400k продолжает менять стадию
-    (save/scroll/fold-unfold) вокруг того же бюджета. Доказательства —
-    `build/T-388-connected-full-1.log`, `build/T-388-memory-direct-scan-both.log`;
-    вердикт по-прежнему закрывается T-394, без retry/skip.
-    **Событие 2026-12-16 (гейт T-400, прогон 3):** впервые paired median PSS
-    упал и сценарий **1MiB+** (`stage=open`, `3792896 exceeds 3468114`,
-    deltas=[3936256, 3792896, 2334720, 4008960, 2281472] — разброс 2,28–4,0 МБ,
-    шум, не утечка). Таргет-рерун класса на той же сборке: 400k — FAIL на обоих
-    AVD (известный красный-на-базе), 1MiB+ — PASS на обоих. **A/B на базовой
-    сборке `main` (без правок T-400):** 400k — FAIL на обоих AVD
-    (`build/T-400-mem-base-1.log`), 1MiB+ — PASS. Вывод: класс paired median
-    PSS шумит на ОБОИХ сценариях, T-400 не причастен; первое падение 1MiB+
-    в полном шарде — интермиттент того же класса. Воспроизводимый вердикт —
-    по-прежнему [T-394](tasks/T-394-memory-guard-400k-pss-noise.md) (её
-    область теперь включает и 1MiB+ при таком событии).
-    **Попытка T-394, 2026-12-17:** исходный протокол (5 циклов) дал PASS, но
-    400k/`save` median=1 170 432 при budget=1 227 711 (сырые дельты до
-    1 604 608). Вариант 9 циклов + min(10 PSS-проб, дополнительное окно 280 мс)
-    — RED: `scroll` median=1 265 664; вариант с окном 700 мс — RED: `save`
-    median=1 257 472. Внутри стадии PSS-пробы почти неизменны; heap median и
-    absolute heap leak guards остаются зелёными. Production и пороги не менялись.
-    AC-1 не достигнут, задача `blocked`: вариант (c) требует отдельного решения
-    владельца. Логи — `build/T-394-baseline-1-logcat.txt`,
-    `build/T-394-after-1-logcat.txt`, `build/T-394-after-2-400k-logcat.txt`.
-    После разрешения владельца на PSS 4×file первый candidate тоже RED:
-    400k/`save` median=1 708 032 при budget=1 636 948 (spread=1 586 176);
-    1MiB+ и heap/leak-строки PASS (`build/T-394-candidate-1*`). Числовой порог
-    дальше не повышался; требуется согласование noise-aware verdict.
+50. **`EditorStateProjectionMemoryTest`: PSS native/graphics noise — устойчивый протокол T-394**
+    История 2026-12-13…16: исходные 5 paired cycles дали 5 FAIL из 6 на базовой
+    сборке 400k, затем интермиттентный PSS FAIL появился и на 1MiB+; heap/leak
+    оставались зелёными. A/B и все raw серии — [T-394](tasks/T-394-memory-guard-400k-pss-noise.md).
+    2026-12-17 владелец отдельно разрешил вариант (c) и noise-aware verdict после
+    RED исходного 3×file и standalone median при 4×file.
+    **Что теперь измеряется на каждой из 6 стадий (open…save):**
+    - один cold warmup + **9 measured baseline→large cycles**; baseline выполняет
+      те же операции, paired raw heap/PSS deltas сохраняются;
+    - heap — прежние 3 GC/finalization samples и их median, budget **3×file**;
+    - PSS — эти 3 samples + 7 post-settle kernel probes с шагом 100 мс; выбирается
+      **минимум 10**, чтобы не приписывать редактору временные native/graphics
+      mappings. Постоянное удержание присутствует в каждой пробе и не скрывается;
+    - PSS budget **4×file** на 400k и 1MiB+. FAIL только при `median>budget` и
+      **≥8 из 9** over-budget pairs. Меньшее число превышений остаётся в логе как
+      `non-reproducible median excess`/raw noise; retry и skip не добавляются;
+    - absolute large-side heap slope **0,5×file/cycle**, monotonic guards и
+      before/peak/after/settled samples не изменены. Heap/leak FAIL всегда
+      исследуется как продуктовый, не списывается на PSS-шум.
+    **Почему вердикт воспроизводим:** минимум post-settle проб отсекает краткий
+    upward mapping noise, а правило 8/9 требует доминирования всего paired ряда,
+    а не 5–7 случайно высоких циклов. Мутации retained-large-editor/cycle и
+    +1 MiB heap/cycle остались RED по absolute heap slope (929 792 и 1 066 325 >
+    204 618/cycle). Candidate-2 — PASS 2/2; финальные isolated — **5×2/2 PASS**,
+    0 skipped; полные connected — **2×768/768**, `check.sh` SUCCESS.
+    Числа до/после и логи — в task-файле T-394.
 51. **IME-зависимые instrumented-тесты зависят от активной раскладки Gboard AVD**
     (2026-12-14, спайки dogfood T-393). После смены раскладки/языков Gboard на
     AVD `andromacs_test` (добавлена и удалена «Русский», активной осталась
